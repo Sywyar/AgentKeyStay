@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { after, before, test } from "node:test";
+import { available, launch } from "./browser/chromium.mjs";
+import { start } from "../scripts/dev.mjs";
+
+const options = { skip: !available && "Chromium is not installed" };
+let service: Awaited<ReturnType<typeof start>>;
+let browser: Awaited<ReturnType<typeof launch>>;
+let page: Awaited<ReturnType<typeof browser.page>>;
+let passkey: Awaited<ReturnType<typeof page.authenticator>>;
+
+const newToken = () => {
+  const token = "aks_" + randomBytes(32).toString("base64url");
+  return { token, tokenDigest: createHash("sha256").update(token).digest("base64url") };
+};
+const call = async (path: string, body?: object, token?: string) => {
+  const response = await fetch(service.origin + path, {
+    method: body ? "POST" : "GET",
+    headers: { ...(body && { "content-type": "application/json" }), ...(token && { authorization: "Bearer " + token }) },
+    ...(body && { body: JSON.stringify(body) }),
+  });
+  return { status: response.status, body: (await response.json()) as Record<string, any> };
+};
+const device = newToken();
+const ask = async (over: object, paired = true) => {
+  const { token, tokenDigest } = newToken();
+  const { status, body } = await call("/v1/requests", { type: "git.branch", repository: "lin/weather-app", branch: "main", permissions: ["sign", "push"], reason: "Browser test", client: "Sandbox", tokenDigest, ...over }, paired ? device.token : undefined);
+  return { token, status, body, state: async () => (await call("/v1/requests/" + body.id, undefined, token)).body.status as string };
+};
+
+before(async () => {
+  if (!available) return;
+  [service, browser] = await Promise.all([start(), launch()]);
+  page = await browser.page();
+  await page.cdp("Emulation.setLocaleOverride", { locale: "en-US" });
+  await page.cdp("Network.setExtraHTTPHeaders", { headers: { "Accept-Language": "en" } });
+  passkey = await page.authenticator();
+});
+after(async () => {
+  await Promise.all([browser?.close(), service?.stop()]);
+});
+
+test("setup, pairing, approval, rules, pause and revocation work in a real browser", options, async () => {
+  // Setup: the one-time link registers the first passkey and signs in.
+  await page.open(service.origin + "/");
+  assert.match(await page.text(), /not set up yet/);
+  await page.open(service.setup);
+  await page.click("[data-setup]");
+  await page.until("location.pathname === '/manage/settings'");
+  assert.match(await page.text(), /Your only passkey cannot be removed/);
+
+  // Pairing: the page shows the same code as the terminal and accepts another name.
+  const pairing = await call("/v1/pairings", { name: "desk-01", system: "Linux", tokenDigest: device.tokenDigest });
+  assert.equal(pairing.status, 201);
+  await page.open(pairing.body.url);
+  assert.ok((await page.text()).includes(pairing.body.code));
+  await page.run("document.getElementById('device-name').value = 'Study desktop'");
+  await page.click("[data-intent]");
+  await page.until("document.querySelector('.tag.done h1')?.innerText === 'Paired'");
+
+  // An ordinary branch on a paired computer needs nobody.
+  const ordinary = await ask({ branch: "fix/login" });
+  assert.equal(ordinary.body.status, "approved");
+
+  // The default branch waits. A failed passkey check changes nothing.
+  const main = await ask({});
+  assert.equal(main.body.status, "pending");
+  await page.open(main.body.url);
+  assert.ok((await page.text()).includes(main.body.code));
+  assert.match(await page.text(), /Study desktop/);
+  await passkey.verified(false);
+  await page.click("[data-intent]");
+  await page.until("document.querySelector('.status.bad')?.innerText.includes('nothing changed')");
+  assert.equal(await main.state(), "pending");
+  await passkey.verified(true);
+  await page.click("[data-intent]");
+  await page.until("document.querySelector('.tag.done h1')?.innerText === 'Approved'");
+  assert.equal(await main.state(), "approved");
+
+  // Rejecting needs no passkey. An unpaired environment is marked as such.
+  const cloud = await ask({ branch: "feature/map" }, false);
+  assert.equal(cloud.body.status, "pending");
+  await page.open(cloud.body.url);
+  assert.match(await page.text(), /has not been paired/);
+  assert.match(await page.text(), /Sample commit/);
+  // Whoever sent it can open the page as well, but learns nothing about the repository.
+  const stranger = await (await fetch(cloud.body.url)).text();
+  assert.match(stranger, /lin\/weather-app/);
+  assert.doesNotMatch(stranger, /Sample commit|a1b2c3d/);
+  await page.click(".tag-body .plain");
+  await page.until("document.querySelector('.tag.closed h1')?.innerText === 'Rejected'");
+  assert.equal(await cloud.state(), "rejected");
+
+  // The overview shows both live grants. Revoking asks first.
+  await page.open(service.origin + "/manage");
+  assert.equal(await page.run("document.querySelectorAll('.hooks .tag').length"), 2);
+  await page.click(".hooks .tag button");
+  await page.click("#ask [value=no]");
+  assert.equal(await page.run("document.querySelectorAll('.hooks .tag').length"), 2);
+  await page.click(".hooks .tag button");
+  await page.click("#ask [value=yes]");
+  await page.until("document.querySelectorAll('.hooks .tag').length === 1");
+
+  // A rule change needs the passkey and then applies to the next request.
+  await page.open(service.origin + "/manage/rules");
+  await page.click("[data-rule*='default_branch'] label:has([value=auto])");
+  await page.click("[data-rule*='default_branch'] button");
+  await page.until("document.readyState === 'complete' && document.querySelector(\"[data-rule*='default_branch'] [value=auto]\")?.defaultChecked");
+  assert.equal((await ask({})).body.status, "approved");
+
+  // Pausing stops approval. Resuming needs the passkey.
+  await page.open(service.origin + "/manage/settings");
+  await page.click("[data-post='/api/signing/pause']");
+  await page.click("#ask [value=yes]");
+  await page.until("document.querySelector('.banner')?.innerText.includes('paused')");
+  const tag = await ask({ type: "git.tag", tag: "v1.0.0", permissions: ["tag"] });
+  if (tag.status === 201) {
+    await page.open(tag.body.url);
+    assert.equal(await page.run("!!document.querySelector('[data-intent]')"), false);
+  }
+  await page.open(service.origin + "/manage/settings");
+  await page.click("[data-intent*='signing.resume']");
+  await page.until("document.readyState === 'complete' && !!document.querySelector(\"[data-post='/api/signing/pause']\")");
+
+  // A request opened while signed out leads through the sign-in and back.
+  await page.click("[data-post='/api/session/end']");
+  await page.until("location.pathname === '/'");
+  const later = await ask({ branch: "feature/later" }, false);
+  await page.open(later.body.url);
+  await page.click(".facts a");
+  await page.until("location.pathname === '/' && !!document.querySelector('[data-intent]')");
+  await page.click("[data-intent]");
+  await page.until("location.pathname.startsWith('/r/') && document.querySelector('.facts')?.innerText.includes('Sample commit')");
+
+  await page.open(service.origin + "/manage/settings");
+  await page.click("[data-post='/api/session/end']");
+  await page.until("location.pathname === '/'");
+  await page.open(service.origin + "/manage/log");
+  assert.equal(await page.run("location.pathname"), "/");
+  await page.click("[data-intent]");
+  await page.until("location.pathname === '/manage/log' && document.querySelectorAll('.log li').length > 8");
+  assert.deepEqual(page.errors.filter((e: string) => !/status of 4\d\d/.test(e)), []);
+});
+
+test("a browser without passkeys explains the way out", options, async () => {
+  const other = await browser.page();
+  await other.cdp("Network.setExtraHTTPHeaders", { headers: { "Accept-Language": "zh-CN" } });
+  await other.cdp("Page.addScriptToEvaluateOnNewDocument", { source: "delete window.PublicKeyCredential" });
+  const request = await ask({ branch: "feature/map" }, false);
+  await other.open(request.body.url);
+  assert.match(await other.text(), /这个浏览器不支持 passkey/);
+  assert.equal(await other.run("!!document.querySelector('[data-intent]')"), false);
+  await other.cdp("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36 MicroMessenger/8.0" });
+  await other.open(request.body.url);
+  assert.match(await other.text(), /请换到系统浏览器打开/);
+});

@@ -1,0 +1,287 @@
+const text = JSON.parse(document.getElementById("text").textContent);
+const $ = (selector, from = document) => from.querySelector(selector);
+const $$ = (selector, from = document) => [...from.querySelectorAll(selector)];
+const fill = (template, values) => template.replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all);
+
+class Problem extends Error {}
+
+const bytes = (value) =>
+  Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const base64url = (buffer) =>
+  btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+// Server error codes that deserve their own explanation.
+const messages = {
+  changed: text.changed,
+  conflict: text.changed,
+  not_pending: text.changed,
+  not_found: text.changed,
+  device_removed: text.deviceRemoved,
+  last_passkey: text.lastPasskey,
+  unknown_passkey: text.unknownPasskey,
+  sign_count: text.signCount,
+  user_not_verified: text.notVerified,
+  push_failed: text.pushFailed,
+  push_gone: text.pushGone,
+  intent_expired: text.expired,
+  intent_not_found: text.expired,
+  no_session: text.signedOut,
+  invalid_setup_code: text.setupCode,
+  setup_closed: text.setupCode,
+  signing_paused: text.paused,
+  signing_off: text.paused,
+};
+
+async function post(url, body = {}) {
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      credentials: "same-origin",
+    });
+  } catch {
+    throw new Problem(text.offline);
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Problem(messages[result.error] ?? text.failed);
+  return result;
+}
+
+async function passkey(operation) {
+  try {
+    const credential = await operation();
+    if (!credential) throw new Problem(text.cancelled);
+    return credential;
+  } catch (error) {
+    if (error instanceof Problem) throw error;
+    if (error.name === "SecurityError") throw new Problem(text.wrongAddress);
+    if (error.name === "InvalidStateError") throw new Problem(text.duplicate);
+    // Browsers report a cancelled, timed-out or refused check the same way.
+    throw new Problem(text.cancelled);
+  }
+}
+
+async function confirm(intent) {
+  const { id, publicKey } = await post("/api/intents", intent);
+  const credential = await passkey(() =>
+    navigator.credentials.get({ publicKey: { ...publicKey, challenge: bytes(publicKey.challenge) } }),
+  );
+  const { response } = credential;
+  return post(`/api/intents/${id}/confirm`, {
+    id: credential.id,
+    clientDataJSON: base64url(response.clientDataJSON),
+    authenticatorData: base64url(response.authenticatorData),
+    signature: base64url(response.signature),
+  });
+}
+
+async function register({ registrationId, publicKey }, name) {
+  const credential = await passkey(() =>
+    navigator.credentials.create({
+      publicKey: {
+        ...publicKey,
+        challenge: bytes(publicKey.challenge),
+        user: { ...publicKey.user, id: bytes(publicKey.user.id) },
+        excludeCredentials: publicKey.excludeCredentials.map((c) => ({ ...c, id: bytes(c.id) })),
+      },
+    }),
+  );
+  const { response } = credential;
+  return post("/api/passkeys", {
+    registrationId,
+    name,
+    id: credential.id,
+    clientDataJSON: base64url(response.clientDataJSON),
+    authenticatorData: base64url(response.getAuthenticatorData()),
+    publicKey: base64url(response.getPublicKey()),
+    publicKeyAlgorithm: response.getPublicKeyAlgorithm(),
+  });
+}
+
+/** Runs one action at a time and reports next to the button that started it. */
+let busy = false;
+async function run(button, waiting, action) {
+  if (busy) return;
+  // Buttons in the page header have no status line of their own.
+  const place = button.closest("fieldset, section, .tag-body, main") ?? document;
+  const status = $(".status", place) ?? $(".status");
+  const say = (message, bad = false) => {
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle("bad", bad);
+  };
+  busy = true;
+  button.setAttribute("aria-disabled", "true");
+  say(waiting);
+  try {
+    const done = await action();
+    say(typeof done === "string" ? done : "");
+    if (typeof done === "string") return;
+    if (button.dataset.go) location.assign(button.dataset.go);
+    else location.reload();
+  } catch (error) {
+    say(error instanceof Problem ? error.message : text.failed, true);
+  } finally {
+    busy = false;
+    button.removeAttribute("aria-disabled");
+  }
+}
+
+function ask(button) {
+  const dialog = $("#ask");
+  if (!button.dataset.ask || !dialog) return Promise.resolve(true);
+  $("h2", dialog).textContent = button.dataset.ask;
+  $("p", dialog).textContent = button.dataset.askNote;
+  $("[value=yes]", dialog).textContent = button.textContent;
+  dialog.returnValue = "no";
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.onclose = () => {
+      // The event of an earlier dialog can arrive after this one has opened.
+      if (!dialog.open) resolve(dialog.returnValue === "yes");
+    };
+  });
+}
+
+const system = () => {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
+  return /Android/.exec(ua)?.[0] ?? (/Windows/.test(ua) ? "Windows" : /Mac/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "");
+};
+const deviceName = () => {
+  const ua = navigator.userAgent;
+  const browser = /Edg/.test(ua) ? "Edge" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /OPR/.test(ua) ? "Opera"
+    : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "";
+  const where = system();
+  return browser && where ? fill(text.device, { browser, system: where }) : where || browser || text.unknownDevice;
+};
+const nameFor = (button) => {
+  const input = button.dataset.nameFrom && document.getElementById(button.dataset.nameFrom);
+  return input ? input.value.trim() || deviceName() : undefined;
+};
+
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  const { intent, post: url, done } = button.dataset;
+  if (intent) {
+    if (!(await ask(button))) return;
+    const name = nameFor(button);
+    run(button, text.working, async () => {
+      const result = await confirm({ ...JSON.parse(intent), ...(name && { name }) });
+      if (result.registration) await register(result.registration, name);
+    });
+  } else if (url) {
+    if (!(await ask(button))) return;
+    run(button, text.sending, async () => {
+      await post(url);
+      return done;
+    });
+  } else if ("setup" in button.dataset) {
+    run(button, text.working, async () =>
+      void (await register(await post("/api/setup/start", { code: location.hash.slice(1) }), nameFor(button))),
+    );
+  } else if (button.parentElement.matches("[data-rule]")) {
+    const mode = $("input:checked", button.parentElement).value;
+    run(button, text.working, async () => {
+      await confirm({ ...JSON.parse(button.parentElement.dataset.rule), mode });
+    });
+  }
+});
+
+// Rules: offer to save only when the choice differs from the saved one.
+for (const rule of $$("[data-rule]"))
+  rule.addEventListener("change", () => {
+    $("button", rule).hidden = $("input:checked", rule).defaultChecked;
+  });
+
+// Times are sent as UTC and shown in local time.
+const format = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
+for (const time of $$("time")) time.textContent = format.format(new Date(time.dateTime));
+
+for (const input of $$("[data-device-name]")) input.value ||= deviceName();
+
+// Keep the one-time setup code when switching language. It never reaches the server in a URL.
+for (const link of $$("[data-keep-hash]")) if (location.hash) link.hash = location.hash;
+
+for (const node of $$("[data-expires]")) {
+  const tick = () => {
+    const left = Number(node.dataset.expires) - Math.floor(Date.now() / 1000);
+    if (left < 0) return location.reload();
+    const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    node.textContent = fill(node.dataset.template, { time: clock });
+    setTimeout(tick, 1000);
+  };
+  tick();
+}
+
+// Without passkeys, replace the buttons with a way out.
+const usable = "PublicKeyCredential" in window && !!navigator.credentials?.get &&
+  "getPublicKey" in (window.AuthenticatorAttestationResponse?.prototype ?? {});
+if (!usable)
+  for (const place of $$("[data-needs-passkey]")) {
+    const inApp = /MicroMessenger|QQ\/|Weibo|DingTalk|Lark|Feishu|AlipayClient|FBAN|FBAV|Instagram|Line\/|; wv\)/.test(navigator.userAgent);
+    const swap = document.createElement("div");
+    swap.className = "swap";
+    const title = document.createElement("h2");
+    title.textContent = inApp ? text.inApp : text.noPasskey;
+    const note = document.createElement("p");
+    note.textContent = inApp ? text.inAppNote : text.noPasskeyNote;
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const copy = document.createElement("button");
+    copy.className = "button primary";
+    copy.textContent = text.copy;
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(location.href);
+        copy.textContent = text.copied;
+      } catch {
+        // Clipboard access needs a newer browser. Select the address instead.
+        const field = document.createElement("input");
+        field.readOnly = true;
+        field.value = location.href;
+        copy.replaceWith(field);
+        field.select();
+      }
+    });
+    actions.append(copy);
+    swap.append(title, note, actions);
+    place.replaceWith(swap);
+  }
+
+if ($("[data-setup]") && !location.hash) {
+  $("[data-needs-passkey]").hidden = true;
+  $("[data-no-code]").hidden = false;
+}
+
+const push = $("[data-push=ready]");
+if (push) {
+  const { state, enable, disable } = await import(text.push);
+  const on = $("[data-push-on]", push);
+  const off = $("[data-push-off]", push);
+  const show = async () => {
+    // The browser is not told when this device was removed from the list, so compare with it.
+    const now = await state(push.dataset.pushIds.split(" "));
+    $("[data-push-state]", push).textContent = text.pushState[now];
+    $("[data-push-steps]", push).hidden = now !== "needs-home-screen";
+    on.hidden = now !== "off";
+    off.hidden = now !== "on";
+  };
+  const reasons = { denied: text.pushDenied, dismissed: text.pushDenied, "push-unreachable": text.pushUnreachable, "signed-out": text.signedOut };
+  // The browser only shows its permission prompt while the click is being handled.
+  on.addEventListener("click", () =>
+    run(on, text.sending, async () => {
+      const result = await enable({ name: deviceName(), language: text.lang });
+      if (!result.ok) {
+        await show();
+        throw new Problem(reasons[result.reason] ?? text.failed);
+      }
+    }),
+  );
+  off.addEventListener("click", () => run(off, text.sending, async () => void (await disable())));
+  await show();
+}

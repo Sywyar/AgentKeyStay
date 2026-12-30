@@ -1,0 +1,118 @@
+import { assets, version } from "virtual:assets";
+import { handleApi } from "./api/index.ts";
+import { reportInvalid } from "./api/push.ts";
+import { loadDashboard, loadPairing, loadRequest, loadSession, needsSetup } from "./api/views.ts";
+import { cleanup } from "./core/cleanup.ts";
+import { loadSettings, switchedOff } from "./core/settings.ts";
+import type { Env, Language, RequestKind } from "./core/types.ts";
+import { createNotifier, vapidPublicKey } from "./push/index.ts";
+import { manifest, messagePage, pairingPage, requestPage, setupPage, signInPage } from "./web/focus.ts";
+import type { Html } from "./web/html.ts";
+import { computersPage, logPage, overviewPage, rulesPage, settingsPage } from "./web/manage.ts";
+import { language, texts } from "./web/text.ts";
+
+const security = {
+  "Content-Security-Policy":
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Permissions-Policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), camera=(), microphone=(), geolocation=()",
+  "Referrer-Policy": "no-referrer",
+  "Strict-Transport-Security": "max-age=31536000",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+};
+
+const page = (body: Html, status = 200) =>
+  new Response(body.value, {
+    status,
+    headers: { ...security, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", Vary: "Accept-Language, Cookie" },
+  });
+
+const redirect = (to: string, cookie?: string) =>
+  new Response(null, { status: 303, headers: { ...security, Location: to, "Cache-Control": "no-store", ...(cookie && { "Set-Cookie": cookie }) } });
+
+function asset(name: string, cache: string): Response | null {
+  const file = Object.hasOwn(assets, name) ? assets[name] : undefined;
+  if (!file) return null;
+  const body = file.base64 ? Uint8Array.from(atob(file.body), (c) => c.charCodeAt(0)) : file.body;
+  return new Response(body, { headers: { ...security, "Content-Type": file.type, "Cache-Control": cache } });
+}
+
+const managePages = {
+  "": overviewPage,
+  computers: computersPage,
+  rules: rulesPage,
+  log: logPage,
+  settings: settingsPage,
+};
+
+async function show(req: Request, env: Env, url: URL, lang: Language): Promise<Response> {
+  const { pathname: path } = url;
+  const at = { lang, path };
+  const notFound = () => {
+    const t = texts[lang].errorPage;
+    return page(messagePage(at, "closed", t.title, t.note, { href: "/", text: t.home }), 404);
+  };
+
+  const [, kind, id] = /^\/([rp])\/([A-Za-z0-9_-]{22})$/.exec(path) ?? [];
+  if (kind === "r" && id) {
+    const [found, settings, session] = await Promise.all([loadRequest(env, id), loadSettings(env), loadSession(env, req)]);
+    return page(requestPage(at, found, settings.paused || switchedOff(env), session !== null), found ? 200 : 404);
+  }
+  if (kind === "p" && id) {
+    const found = await loadPairing(env, id);
+    return page(pairingPage(at, found), found ? 200 : 404);
+  }
+  if (path === "/setup") return page(setupPage(at, await needsSetup(env)));
+
+  const session = await loadSession(env, req);
+  if (path === "/") {
+    if (session) return redirect("/manage");
+    // Only a page of this site may follow the sign-in.
+    const next = url.searchParams.get("next") ?? "";
+    return page(signInPage(at, await needsSetup(env), /^\/(manage(\/[a-z]+)?|r\/[\w-]{22})$/.test(next) ? next : "/manage"));
+  }
+  const section = /^\/manage(?:\/([a-z]+))?$/.exec(path);
+  const name = section && (section[1] ?? "");
+  if (name === null || !Object.hasOwn(managePages, name)) return notFound();
+  if (!session) return redirect("/?next=" + path);
+  const [dashboard, key] = await Promise.all([loadDashboard(env), vapidPublicKey(env)]);
+  const context = { ...at, now: Math.floor(Date.now() / 1000), off: switchedOff(env), pushKey: !!key };
+  return page(managePages[name as keyof typeof managePages](context, dashboard));
+}
+
+/** The kinds of request this deployment accepts are passed in, so the rest stays free of Git. */
+export function createApp(kinds: RequestKind[]): ExportedHandler<Env> {
+  return {
+    async fetch(req, env, ctx) {
+      const url = new URL(req.url);
+      const path = url.pathname;
+      const notifier = createNotifier(env);
+      const api = await handleApi(req, env, ctx, kinds, notifier);
+      if (api) return api;
+      if (req.method !== "GET" && req.method !== "HEAD") return new Response(null, { status: 405, headers: { ...security, Allow: "GET, HEAD" } });
+
+      if (path.startsWith("/assets/")) {
+        const current = url.searchParams.get("v") === version;
+        const file = asset(path.slice(8), current ? "public, max-age=31536000, immutable" : "no-cache");
+        if (file) return file;
+      }
+      if (path === "/sw.js") return asset("sw.js", "no-cache")!;
+      if (path === "/favicon.ico") return redirect("/assets/mark.svg");
+      const lang = language(req);
+      if (path === "/manifest.webmanifest")
+        return Response.json(manifest(lang), { headers: { ...security, "Content-Type": "application/manifest+json", "Cache-Control": "no-cache", Vary: "Accept-Language, Cookie" } });
+
+      const chosen = url.searchParams.get("lang");
+      if (chosen === "zh" || chosen === "en")
+        return redirect(path, `lang=${chosen}; Path=/; Max-Age=31536000; SameSite=Lax${url.protocol === "https:" ? "; Secure" : ""}`);
+      const shown = await show(req, env, url, lang);
+      reportInvalid(env, ctx, notifier);
+      return shown;
+    },
+    async scheduled(_event, env) {
+      await cleanup(env);
+    },
+  };
+}

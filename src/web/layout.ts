@@ -1,0 +1,71 @@
+import { version } from "virtual:assets";
+import type { Language } from "../core/types.ts";
+import { data, html, type Html } from "./html.ts";
+import { texts, type Text } from "./text.ts";
+
+export type Page = { lang: Language; path: string };
+
+export const asset = (name: string) => `/assets/${name}?v=${version}`;
+
+const mark = html`<svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path class="mark-tag" d="M21 5h22l13 13v35a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6V18z"/><path class="mark-hole" d="M32 19a9 9 0 0 0-4.6 16.7L25 48h14l-2.4-12.3A9 9 0 0 0 32 19z"/></svg>`;
+
+const brand = (href: string) =>
+  html`<a class="brand" href="${href}" aria-label="AgentKeyStay">${mark}<span>Agent<b>KeyStay</b></span></a>`;
+
+function shell(page: Page, title: string, kind: string, body: Html): Html {
+  const t = texts[page.lang];
+  return html`<!doctype html>
+<html lang="${t.htmlLang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${title} · AgentKeyStay</title>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131210" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="KeyStay">
+<link rel="icon" href="${asset("mark.svg")}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="${asset("icon-180.png")}">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="${asset("app.css")}">
+<script type="module" src="${asset("app.js")}"></script>
+</head>
+<body class="${kind}">
+<a class="skip" href="#main">${t.skip}</a>
+${body}
+${data("text", { lang: page.lang, push: asset("push.js"), ...t.client, pushState: t.manage.pushState })}
+</body>
+</html>`;
+}
+
+const languageLink = (page: Page, t: Text) => {
+  const other = page.lang === "zh" ? "en" : "zh";
+  return html`<a class="quiet" href="${page.path}?lang=${other}" lang="${texts[other].htmlLang}" hreflang="${texts[other].htmlLang}" data-keep-hash>${t.other}</a>`;
+};
+
+/** One decision on one screen: approval, pairing, sign-in, setup. */
+export function focusPage(page: Page, title: string, body: Html): Html {
+  const t = texts[page.lang];
+  return shell(page, title, "focus", html`<header class="top">${brand("/")}${languageLink(page, t)}</header>
+<main id="main" tabindex="-1">${body}
+<noscript><p class="note note-flag">${t.noscript}</p></noscript></main>`);
+}
+
+export type Section = keyof Text["manage"]["nav"];
+const sections: Section[] = ["overview", "computers", "rules", "log", "settings"];
+
+export function managePage(page: Page, current: Section, body: Html): Html {
+  const t = texts[page.lang];
+  return shell(page, t.manage.nav[current], "manage", html`<header class="top">${brand("/manage")}
+<div class="top-end">${languageLink(page, t)}<button class="quiet" data-post="/api/session/end" data-go="/">${t.manage.signOut}</button></div></header>
+<nav class="tabs" aria-label="AgentKeyStay">${sections.map((name) => html`<a href="${name === "overview" ? "/manage" : "/manage/" + name}"${name === current ? html` aria-current="page"` : ""}>${t.manage.nav[name]}</a>`)}</nav>
+<main id="main" tabindex="-1">${body}</main>
+<dialog id="ask"><form method="dialog"><h2></h2><p></p><div class="actions"><button value="no" class="button plain">${t.client.cancel}</button><button value="yes" class="button danger"></button></div></form></dialog>`);
+}
+
+export const time = (at: number) => {
+  const iso = new Date(at * 1000).toISOString();
+  return html`<time datetime="${iso}">${iso.slice(0, 16).replace("T", " ")} UTC</time>`;
+};
+
+/** Where the script reports progress and problems. */
+export const status = html`<p class="status" role="status" aria-live="polite"></p>`;
