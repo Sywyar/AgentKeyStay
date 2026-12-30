@@ -1,0 +1,289 @@
+// Everything the command line says, in English and Chinese. It follows the language of the system.
+type Named = { name: string; email: string };
+
+const en = {
+  help: `agentkeystay setup [--name NAME] [--recover]
+
+  Creates the service in your Cloudflare account. Run it yourself, not through an agent.
+  With --recover, removes every passkey and creates a new setup link.
+
+agentkeystay pair --server ADDRESS [--name NAME] [--global]
+
+  Pairs this computer with your service and sets up signing for the current repository,
+  or for all repositories with --global. Afterwards use git commit as usual.`,
+  unexpected: (type: string) => `unexpected error (${type}). Nothing was signed.`,
+  cancelled: "Cancelled.",
+  needsTerminal: "Run this command yourself in a terminal. It handles access to your Cloudflare account, which no agent should see.",
+
+  service: {
+    refused: (code: string) => `The service refused this: ${code}.`,
+    badAddress: (address: string) => `Not the address of a service: ${address}`,
+    noAnswer: (server: string) => `No usable answer from ${server}. Check the network. Behind a proxy, set HTTPS_PROXY.`,
+    errors: {
+      commit_not_on_github: "This commit is not on a branch of the repository on GitHub. Push it first.",
+      conflict: "Several commits were signed at the same moment. Run the command again.",
+      github_not_connected: "The service is not connected to GitHub. Open its management page and connect it.",
+      github_unavailable: "The service cannot reach GitHub right now. Try again in a moment.",
+      grant_used: "This grant was for one first commit, which has already been signed.",
+      identity_mismatch: "The author and committer must both be the owner of the key.",
+      invalid_message: "The commit message is empty or contains control characters.",
+      invalid_name: "This branch or tag name cannot be used.",
+      not_configured: "The service is not fully set up. Run the setup command again.",
+      refused_by_rule: "The owner's rules do not allow this for this repository.",
+      repository_not_available: "The repository is not available. The owner has to give the GitHub App access to it.",
+      repository_not_empty: "The repository on GitHub already has commits. Fetch them and build on them.",
+      signing_off: "Signing is turned off in Cloudflare.",
+      signing_paused: "The owner has paused signing. It can be resumed on the management page.",
+      too_large: "The commit message is too long.",
+      too_many_pending: "Too many requests are waiting for the owner. Try again later.",
+      unknown_device: "This computer is not paired any more. Pair it again.",
+      unknown_parent: "The parent commit is neither on GitHub nor signed by this service. Push the earlier commits first, or start from a commit that is on GitHub.",
+      unsupported_commit: "Only plain commits with at most two parents can be signed.",
+    } as Record<string, string>,
+  },
+
+  git: {
+    notStarted: "Git could not be started.",
+    noBranch: "HEAD is not on a branch. Create one first, for example with git switch -c NAME.",
+    notGitHub: "The remote is not a GitHub address. If it is an alias, run: git config agentkeystay.repository OWNER/NAME",
+    noRemote: (name: string) => `There is no remote named ${name}. Add the GitHub repository first.`,
+    unreadable: "A merged commit could not be read.",
+    badSetting: (name: string) => `Git did not accept the setting ${name}.`,
+  },
+
+  link: (url: string, code: string) => `  Open:         ${url}\n  Pairing code: ${code}\n`,
+  waiting: "Waiting for your answer...",
+
+  pair: {
+    noRepository: "Run this in a repository, or add --global to use it for all of them.",
+    noAddress: "Add the address of your service: npx agentkeystay pair --server https://keys.example.com",
+    start: (server: string) => `Pair this computer with ${server}`,
+    compare: "Continue only if the page shows the same code.",
+    rejected: "The pairing was rejected.",
+    expired: "The pairing expired. Run the command again.",
+    badKey: "The service returned an invalid public key.",
+    done: (all: boolean) => `Paired. ${all ? "All repositories on this computer now sign" : "This repository now signs"} commits through the service.`,
+    otherIdentity: ({ name, email }: Named) => `Only commits by ${name} <${email}> are signed, and Git uses a different name or email here. To change it:`,
+  },
+
+  sign: {
+    needed: (branch: string, repository: string) => `Approval needed to sign on ${branch} of ${repository}.`,
+    again: "After it is approved, run the same command again. Your changes are kept.",
+    rejected: "The request was rejected. Ask the owner before you try again.",
+    expired: "The request expired. Run the same command again to send a new one.",
+    unsignedMerge: (commit: string) => `The merged branch contains ${commit}, which is not on GitHub and not signed by this service. Push that branch first, or recreate the commit.`,
+    notPaired: "This computer is not paired. The owner has to run: npx agentkeystay pair --server ADDRESS",
+    onlyCommits: "Only commits can be signed this way. A tag needs its own approval.",
+    otherKey: "user.signingKey is not the key of this service. Pair this computer again to correct it.",
+    otherIdentity: ({ name, email }: Named) => `Only commits by ${name} <${email}> are signed. Check user.name, user.email and the author of this commit.`,
+    wrongSignature: "The service returned a wrong signature, so nothing was committed. Check the service before you continue.",
+  },
+
+  cloudflare: {
+    refused: "Cloudflare refused the token. Run the command again, and leave all permissions in the form as they are.",
+    unknown: "unknown error",
+    noAnswer: "No usable answer from Cloudflare. Run the same command again in a moment. It continues where it stopped.",
+  },
+
+  setup: {
+    incomplete: "Parts of the program are missing. Start it with: npx agentkeystay setup",
+    badName: "The name can only have lowercase letters, digits and hyphens.",
+    step: (number: number, title: string) => `\n[${number}/3] ${title}\n`,
+    number: "Number",
+
+    tokenTitle: "Create a Cloudflare token",
+    tokenHow: (url: string) => `  The form that opens in your browser is filled in already.
+  Choose "Continue to summary", then "Create Token", and copy the token.\n\n  ${url}\n`,
+    token: "Paste the token (it stays hidden)",
+    notToken: "This is not a Cloudflare token.",
+    noAccount: "The token has no access to an account.",
+    account: "Account",
+
+    createTitle: "Create the service",
+    continueTitle: (origin: string) => `Continue the setup of ${origin}`,
+    recoverTitle: (origin: string) => `Recover ${origin}`,
+    otherWorker: (name: string) => `Your account already has another Worker named ${name}. Choose a different name with --name.`,
+    exists: (origin: string) => `The service is already set up: ${origin}\nIf you lost every passkey, add --recover.`,
+    noService: (name: string) => `Your account has no service named ${name}.`,
+    remove: (count: number) => `Remove ${count === 1 ? "the only passkey" : `all ${count} passkeys`}?`,
+    unchanged: "Nothing was changed.",
+    address: "Address of the service. Passkeys only work there, so it cannot change later.",
+    freeName: "a name you choose",
+    addressNumber: "Number, or any other name on your domains",
+    badAddress: "This is not a number from the list or a name on one of your domains in Cloudflare.",
+    addressUsed: (host: string, worker: string) => `${host} already belongs to the Worker ${worker}.`,
+    subdomain: "Name for all your workers.dev addresses",
+    author: "Author of every signed commit",
+    name: "Name",
+    email: "Email that is verified on GitHub",
+    badIdentity: "Enter a name and an email address.",
+    summary: (account: string, name: string, origin: string, author: Named) =>
+      `\n  Account   ${account}\n  Worker    ${name}\n  Database  ${name}\n  Address   ${origin}\n  Commits   ${author.name} <${author.email}>\n`,
+    create: "Create this service?",
+    notCreated: "Nothing was created.",
+    leftover: (name: string) => `The database ${name} holds the records of a service that was deleted. They are of no use without its Worker. Delete the database in Cloudflare, or choose a different name with --name.`,
+    databaseReady: "Database ready",
+    workerReady: "Signing key and Worker ready",
+    addressReady: "Address ready",
+    addressLate: "The address does not answer yet. A new one can take a few minutes.",
+    notConnected: (host: string) => `${host} could not be connected. If it has a DNS record, remove that in Cloudflare and run the command again.`,
+    noCleanup: "The daily cleanup is off.",
+
+    deleteTitle: "Delete the Cloudflare token",
+    deleteHow: (url: string) => `  The service no longer needs the token, but anyone who has it could replace the service.
+  In the list that opens in your browser, find "AgentKeyStay setup".
+  Open the three dots to its right and choose "Delete".\n\n  ${url}\n`,
+    deleteWait: "Waiting until it is deleted. Press Enter to skip.",
+    deleted: "The token is gone.",
+    kept: "The token still works. Delete it later.",
+
+    done: (link: string) => `\nDone. Open this link within an hour to register your passkey. The page then guides you.\n\n  ${link}\n`,
+  },
+};
+
+const zh: typeof en = {
+  help: `agentkeystay setup [--name 名称] [--recover]
+
+  在你的 Cloudflare 账号中创建服务。请亲自运行，不要交给 Agent。
+  加上 --recover 会清除全部 passkey，并生成新的安装链接。
+
+agentkeystay pair --server 地址 [--name 名称] [--global]
+
+  把这台电脑与你的服务配对，并为当前仓库启用签名。
+  加上 --global 则对所有仓库生效。之后照常使用 git commit。`,
+  unexpected: (type) => `意外错误（${type}）。没有签署任何内容。`,
+  cancelled: "已取消。",
+  needsTerminal: "请亲自在终端里运行这个命令。它会用到你的 Cloudflare 账号权限，不能让 Agent 接触。",
+
+  service: {
+    refused: (code) => `服务拒绝了这次操作：${code}。`,
+    badAddress: (address) => `这不是服务的地址：${address}`,
+    noAnswer: (server) => `没有收到 ${server} 的有效响应。请检查网络，使用代理时请设置 HTTPS_PROXY。`,
+    errors: {
+      commit_not_on_github: "这个提交不在 GitHub 仓库的任何分支上，请先推送。",
+      conflict: "同时有多个提交在签名，请重新运行命令。",
+      github_not_connected: "服务还没有连接 GitHub，请在管理页连接。",
+      github_unavailable: "服务暂时连不上 GitHub，请稍后再试。",
+      grant_used: "这项授权只用于一个首个提交，已经签过了。",
+      identity_mismatch: "作者和提交者都必须是密钥的所有者。",
+      invalid_message: "提交说明为空，或含有控制字符。",
+      invalid_name: "不能使用这个分支名或标签名。",
+      not_configured: "服务还没有配置完整，请重新运行 setup 命令。",
+      refused_by_rule: "所有者的规则不允许在这个仓库进行此操作。",
+      repository_not_available: "仓库不可用，需要所有者让 GitHub App 能访问它。",
+      repository_not_empty: "GitHub 上的仓库已经有提交，请先拉取，再在其基础上提交。",
+      signing_off: "签名已在 Cloudflare 中关闭。",
+      signing_paused: "所有者已暂停签名，可以在管理页恢复。",
+      too_large: "提交说明太长。",
+      too_many_pending: "等待处理的申请太多，请稍后再试。",
+      unknown_device: "这台电脑的配对已失效，请重新配对。",
+      unknown_parent: "父提交既不在 GitHub 上，也不是由这个服务签署的。请先推送之前的提交，或从 GitHub 上已有的提交开始。",
+      unsupported_commit: "只能签署普通提交，父提交最多两个。",
+    },
+  },
+
+  git: {
+    notStarted: "无法启动 Git。",
+    noBranch: "当前不在任何分支上。请先创建分支，例如 git switch -c 名称。",
+    notGitHub: "远程地址不是 GitHub。如果用了别名，请运行：git config agentkeystay.repository 所有者/仓库名",
+    noRemote: (name) => `没有名为 ${name} 的远程仓库，请先添加 GitHub 仓库。`,
+    unreadable: "无法读取要合并的提交。",
+    badSetting: (name) => `Git 没有接受设置 ${name}。`,
+  },
+
+  link: (url, code) => `  打开：  ${url}\n  配对码：${code}\n`,
+  waiting: "正在等待你的答复...",
+
+  pair: {
+    noRepository: "请在仓库里运行，或加上 --global 对所有仓库生效。",
+    noAddress: "请加上服务的地址：npx agentkeystay pair --server https://keys.example.com",
+    start: (server) => `把这台电脑与 ${server} 配对`,
+    compare: "确认页面上的配对码与这里一致后再继续。",
+    rejected: "配对已被拒绝。",
+    expired: "配对已过期，请重新运行命令。",
+    badKey: "服务返回的公钥无效。",
+    done: (all) => `已配对。${all ? "这台电脑上的所有仓库" : "这个仓库"}现在通过服务签署提交。`,
+    otherIdentity: ({ name, email }) => `服务只签署 ${name} <${email}> 的提交，而这里的 Git 使用了不同的姓名或邮箱。修改方法：`,
+  },
+
+  sign: {
+    needed: (branch, repository) => `在 ${repository} 的 ${branch} 分支上签名需要同意。`,
+    again: "同意后重新运行同样的命令即可，你的改动都还在。",
+    rejected: "申请已被拒绝。再次尝试前，请先询问所有者。",
+    expired: "申请已过期。重新运行同样的命令会发出新的申请。",
+    unsignedMerge: (commit) => `要合并的分支包含 ${commit}，它不在 GitHub 上，也不是由这个服务签署的。请先推送那个分支，或重新创建这个提交。`,
+    notPaired: "这台电脑还没有配对。需要所有者运行：npx agentkeystay pair --server 地址",
+    onlyCommits: "这种方式只能签署提交，标签需要单独申请。",
+    otherKey: "user.signingKey 不是这个服务的密钥，请重新配对来修正。",
+    otherIdentity: ({ name, email }) => `服务只签署 ${name} <${email}> 的提交。请检查 user.name、user.email 和这个提交的作者。`,
+    wrongSignature: "服务返回的签名不正确，因此没有提交。请先检查服务，再继续使用。",
+  },
+
+  cloudflare: {
+    refused: "Cloudflare 拒绝了这个令牌。请重新运行命令，表单里的权限保持原样。",
+    unknown: "未知错误",
+    noAnswer: "没有收到 Cloudflare 的有效响应。请稍后重新运行同样的命令，会从中断处继续。",
+  },
+
+  setup: {
+    incomplete: "程序文件不完整，请这样启动：npx agentkeystay setup",
+    badName: "名称只能包含小写字母、数字和连字符。",
+    step: (number, title) => `\n[${number}/3] ${title}\n`,
+    number: "编号",
+
+    tokenTitle: "创建 Cloudflare 令牌",
+    tokenHow: (url) => `  浏览器会打开已经填好的表单。
+  点“继续以显示摘要”（Continue to summary），再点“创建令牌”（Create Token），然后复制令牌。\n\n  ${url}\n`,
+    token: "粘贴令牌（不会显示）",
+    notToken: "这不是 Cloudflare 令牌。",
+    noAccount: "这个令牌不能访问任何账号。",
+    account: "账号",
+
+    createTitle: "创建服务",
+    continueTitle: (origin) => `继续安装 ${origin}`,
+    recoverTitle: (origin) => `恢复 ${origin}`,
+    otherWorker: (name) => `账号里已有另一个名为 ${name} 的 Worker，请用 --name 换一个名称。`,
+    exists: (origin) => `服务已经安装好了：${origin}\n如果 passkey 全部丢失，请加上 --recover。`,
+    noService: (name) => `账号里没有名为 ${name} 的服务。`,
+    remove: (count) => (count === 1 ? "清除唯一的 passkey？" : `清除全部 ${count} 个 passkey？`),
+    unchanged: "没有做任何改动。",
+    address: "服务地址。passkey 只在这个地址有效，以后不能更换。",
+    freeName: "由你命名",
+    addressNumber: "编号，或你的域名下的其他名称",
+    badAddress: "这不是列表中的编号，也不是你在 Cloudflare 上的域名。",
+    addressUsed: (host, worker) => `${host} 已被 Worker ${worker} 使用。`,
+    subdomain: "为你所有的 workers.dev 地址取一个名称",
+    author: "提交署名",
+    name: "姓名",
+    email: "在 GitHub 上验证过的邮箱",
+    badIdentity: "请填写姓名和邮箱地址。",
+    summary: (account, name, origin, author) =>
+      `\n  账号    ${account}\n  Worker  ${name}\n  数据库  ${name}\n  地址    ${origin}\n  署名    ${author.name} <${author.email}>\n`,
+    create: "创建这个服务？",
+    notCreated: "没有创建任何内容。",
+    leftover: (name) => `数据库 ${name} 里是一个已删除服务的记录，没有原来的 Worker 就无法使用。请在 Cloudflare 上删除这个数据库，或用 --name 换一个名称。`,
+    databaseReady: "数据库已就绪",
+    workerReady: "签名密钥和 Worker 已就绪",
+    addressReady: "地址已生效",
+    addressLate: "地址还没有响应，新地址可能需要几分钟才能生效。",
+    notConnected: (host) => `无法连接 ${host}。如果它已有 DNS 记录，请先在 Cloudflare 上删除，再重新运行命令。`,
+    noCleanup: "每日清理没有启用。",
+
+    deleteTitle: "删除 Cloudflare 令牌",
+    deleteHow: (url) => `  服务已经不需要这个令牌了，但拿到它的人可以替换整个服务。
+  浏览器会打开令牌列表，找到“AgentKeyStay setup”，点它右侧的三点图标，选“删除”（Delete）。\n\n  ${url}\n`,
+    deleteWait: "正在等待令牌被删除，按回车可以跳过。",
+    deleted: "令牌已失效。",
+    kept: "令牌仍然有效，记得稍后删除。",
+
+    done: (link) => `\n完成。请在一小时内打开这个链接注册 passkey，之后按页面操作。\n\n  ${link}\n`,
+  },
+};
+
+export type Language = "en" | "zh";
+const { AGENTKEYSTAY_LANG, LC_ALL, LC_MESSAGES, LANG } = process.env;
+const system = AGENTKEYSTAY_LANG || LC_ALL || LC_MESSAGES || LANG || Intl.DateTimeFormat().resolvedOptions().locale;
+
+export let text = en;
+export const useLanguage = (language: Language): void => void (text = language === "zh" ? zh : en);
+useLanguage(/^zh\b|^zh_/i.test(system) ? "zh" : "en");

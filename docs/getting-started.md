@@ -35,10 +35,12 @@ Run this yourself in a trusted terminal, not through an agent. The command will:
 2. Ask for the address and for the name and email of your commits, then show everything before it creates anything.
 3. Create a D1 database and a Worker.
 4. Generate an Ed25519 signing key in memory and store it in the Worker as a non-exportable key. The private key is not written to disk.
-5. Print the public key and a one-time setup link.
-6. Ask you to delete the token and wait until it no longer works. The token could replace the service, so do not keep it.
+5. Ask you to delete the token and wait until it no longer works: open the three dots next to **AgentKeyStay setup** and choose **Delete**. The token could replace the service, so do not keep it.
+6. Print the one-time setup link.
 
 If something interrupts the command, run it again. It continues where it stopped and never replaces an existing service. To run a second service, for example for testing, add `--name`.
+
+The command speaks English or Chinese, depending on your system. To choose, set the environment variable `AGENTKEYSTAY_LANG` to `en` or `zh`.
 
 There is no copy of the private key. If the Worker is deleted, the key is gone and you [create a new one](security.md#replacing-the-signing-key).
 

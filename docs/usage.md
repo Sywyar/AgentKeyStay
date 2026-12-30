@@ -90,6 +90,7 @@ When you are at the computer, the link in the conversation is enough. For the ti
 | Android | Chrome, Edge or Firefox |
 | iPhone, iPad | iOS or iPadOS 16.4 or later. Add the page to your Home Screen and open it from there first |
 
+- The page does not have to be open, but on a computer Chrome and usually Firefox have to be running. If they are closed, the notification appears when you start them again, as long as the request is still valid. Safari, and Edge on Windows, can also deliver notifications while closed. Turn them on for your phone as well, so that you do not depend on a computer.
 - A notification says that a request is waiting and opens it. It does not name the repository, and there is no approve button.
 - Only paired computers can trigger one, and each request sends one at most. Temporary environments only show the link in the conversation, so strangers cannot flood you.
 - You are also told when a computer or passkey is added, a rule changes, or a stored record fails its check.
@@ -125,6 +126,7 @@ Agents need little instruction, because Git does the work. This is a starting po
 | Problem | What to do |
 | --- | --- |
 | The browser does not support passkeys | Use current Chrome, Edge or Safari, or open the link on your phone |
+| Notifications arrive only while the browser is open | Chrome and usually Firefox work this way on computers. In Chrome, **Settings > System** has an option to keep running in the background, which can help. Turning on notifications on a phone is more reliable |
 | Turning on notifications fails | The browser may be unable to reach its push service. Chrome relies on Google, which some networks block. Try Edge, Firefox or Safari |
 | The passkey prompt never appears | Leave the chat app's built-in browser. Some phones without Google services may not work, so try another device |
 | The repository is not available | Give the GitHub App access to it and check that you own the repository |

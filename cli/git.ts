@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { Problem } from "./service.ts";
+import { text } from "./text.ts";
 
 /** Runs git. Null when it fails, which often just means that a value is not set. */
 export function git(args: string[], input?: string | Uint8Array): Buffer | null {
   const { status, stdout, error } = spawnSync("git", args, { input, maxBuffer: 1 << 30, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
-  if (error) throw new Problem("Git could not be started.");
+  if (error) throw new Problem(text.git.notStarted);
   return status === 0 ? stdout : null;
 }
 export const gitText = (...args: string[]): string => git(args)?.toString().replace(/\r?\n$/, "") ?? "";
@@ -23,7 +24,7 @@ export function currentBranch(): string {
       // No rebase of this kind.
     }
   const found = names.find((name) => name.startsWith("refs/heads/"));
-  if (!found) throw new Problem("HEAD is not on a branch. Create one first, for example with git switch -c NAME.");
+  if (!found) throw new Problem(text.git.noBranch);
   return found.slice("refs/heads/".length);
 }
 
@@ -36,9 +37,7 @@ export function currentRepository(branch: string): string {
   const url = gitText("remote", "get-url", "--push", remote);
   const [, name] = /^(?:https:\/\/(?:[^/@]+@)?github\.com\/|(?:ssh:\/\/)?git@(?:ssh\.)?github\.com(?::\d+)?[:/])([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i.exec(url) ?? [];
   if (!name)
-    throw new Problem(url
-      ? "The remote is not a GitHub address. If it is an alias, run: git config agentkeystay.repository OWNER/NAME"
-      : `There is no remote named ${remote}. Add the GitHub repository first.`);
+    throw new Problem(url ? text.git.notGitHub : text.git.noRemote(remote));
   return name;
 }
 
@@ -49,7 +48,7 @@ export function readCommits(ids: string[]): Map<string, Buffer> {
   for (let at = 0; output && at < output.length; ) {
     const end = output.indexOf(10, at);
     const [id, type, size] = output.toString("latin1", at, end).split(" ");
-    if (type !== "commit") throw new Problem("A merged commit could not be read.");
+    if (type !== "commit") throw new Problem(text.git.unreadable);
     found.set(id!, output.subarray(end + 1, end + 1 + Number(size)));
     at = end + 1 + Number(size) + 1;
   }

@@ -6,6 +6,7 @@ import { parseKeyLine, verifyMessage } from "../src/git/ssh.ts";
 import { currentBranch, currentRepository, gitText, readCommits } from "./git.ts";
 import { call, decision, newToken, Problem, readOrigin, ServiceError } from "./service.ts";
 import { dropTicket, loadServer, loadTicket, saveTicket, type Server, type Ticket } from "./store.ts";
+import { text } from "./text.ts";
 
 type Target = { server: Server; repository: string; branch: string; type: "git.branch" | "git.initial" };
 
@@ -28,10 +29,10 @@ async function approval(target: Target, ticket: Ticket): Promise<Ticket> {
   const { server, repository, branch } = target;
   const path = "/v1/requests/" + ticket.id;
   let { status } = await call(server.url, path, ticket.token);
-  const link = `Approval needed to sign on ${branch} of ${repository}.\n  Open:         ${ticket.url}\n  Pairing code: ${ticket.code}\n`;
+  const link = `${text.sign.needed(branch, repository)}\n${text.link(ticket.url, ticket.code)}`;
   if (status === "pending") {
-    if (!process.stdout.isTTY) throw new Problem(`${link}After it is approved, run the same command again. Your changes are kept.`);
-    process.stdout.write(`AgentKeyStay: ${link}Waiting for your answer...\n`);
+    if (!process.stdout.isTTY) throw new Problem(link + text.sign.again);
+    process.stdout.write(`AgentKeyStay: ${link}${text.waiting}\n`);
     status = await decision(server.url, path, ticket.token);
   }
   if (status === "approved") {
@@ -40,7 +41,7 @@ async function approval(target: Target, ticket: Ticket): Promise<Ticket> {
     return ready;
   }
   dropTicket(keyOf(target));
-  throw new Problem(status === "rejected" ? "The request was rejected. Ask the owner before you try again." : "The request expired. Run the same command again to send a new one.");
+  throw new Problem(status === "rejected" ? text.sign.rejected : text.sign.expired);
 }
 
 // The grant is over. A new one may be possible, so this is not an error yet.
@@ -70,28 +71,27 @@ async function checkMerged(first: string, second: string, publicKey: Uint8Array)
   for (const [id, commit] of readCommits(ids)) {
     const parts = splitSignature(commit);
     if (!parts || !(await verifyMessage(publicKey, parts.payload, parts.signature)))
-      throw new Problem(`The merged branch contains ${id.slice(0, 7)}, which is not on GitHub and not signed by this service. Push that branch first, or recreate the commit.`);
+      throw new Problem(text.sign.unsignedMerge(id.slice(0, 7)));
   }
 }
 
 export function findServer(): Server {
   const address = gitText("config", "agentkeystay.server");
   const server = address ? loadServer(readOrigin(address)) : null;
-  if (!server) throw new Problem("This computer is not paired. The owner has to run: npx agentkeystay pair --server ADDRESS");
+  if (!server) throw new Problem(text.sign.notPaired);
   return server;
 }
 
 async function sign(args: string[]): Promise<void> {
   const file = args.at(-1)!;
   const payload = readFileSync(file);
-  if (!payload.subarray(0, 5).equals(Buffer.from("tree "))) throw new Problem("Only commits can be signed this way. A tag needs its own approval.");
+  if (!payload.subarray(0, 5).equals(Buffer.from("tree "))) throw new Problem(text.sign.onlyCommits);
   const server = findServer();
   const publicKey = parseKeyLine(server.publicKey);
   const chosen = parseKeyLine(readFileSync(args[args.indexOf("-f") + 1]!, "utf8"));
-  if (!publicKey || !chosen || !Buffer.from(publicKey).equals(chosen)) throw new Problem("user.signingKey is not the key of this service. Pair this computer again to correct it.");
+  if (!publicKey || !chosen || !Buffer.from(publicKey).equals(chosen)) throw new Problem(text.sign.otherKey);
 
-  const text = payload.toString();
-  const [header = "", ...rest] = text.split("\n\n");
+  const [header = "", ...rest] = payload.toString().split("\n\n");
   const parents = [...header.matchAll(/^parent (\w+)$/gm)].map(([, id]) => id!);
   const branch = currentBranch();
   const target: Target = { server, repository: currentRepository(branch), branch, type: parents.length ? "git.branch" : "git.initial" };
@@ -101,13 +101,13 @@ async function sign(args: string[]): Promise<void> {
     answer = await signature(target, payload, rest.join("\n\n").trim().split("\n")[0]!);
   } catch (error) {
     if (error instanceof ServiceError && error.code === "identity_mismatch")
-      throw new Problem(`Only commits by ${server.name} <${server.email}> are signed. Check user.name, user.email and the author of this commit.`);
+      throw new Problem(text.sign.otherIdentity(server));
     throw error;
   }
   // Trust nothing: the answer has to be this key's signature for exactly this commit.
   const right = typeof answer.signature === "string" && (await verifyMessage(publicKey, payload, answer.signature)) &&
     (await objectId("commit", withSignature(payload, answer.signature))) === answer.commit;
-  if (!right) throw new Problem("The service returned a wrong signature, so nothing was committed. Check the service before you continue.");
+  if (!right) throw new Problem(text.sign.wrongSignature);
   writeFileSync(file + ".sig", answer.signature, { flag: "wx" });
 }
 

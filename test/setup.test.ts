@@ -10,7 +10,9 @@ import { afterEach, before, beforeEach, mock, test } from "node:test";
 import { NEW_TOKEN_PAGE } from "../cli/cloudflare.ts";
 import { setup, type Release } from "../cli/setup.ts";
 import { openTerminal, type Terminal } from "../cli/terminal.ts";
+import { useLanguage } from "../cli/text.ts";
 import { bundle, bundleCli } from "../scripts/build.mjs";
+import { keyLine } from "../src/git/ssh.ts";
 import { authenticator, type Authenticator } from "./helpers/authenticator.ts";
 import { fakeCloudflare, TOKEN } from "./helpers/cloudflare.ts";
 
@@ -25,6 +27,7 @@ before(async () => {
   release = { worker: outputFiles![0]!.text, migrations: await Promise.all(names.map(async (name) => ({ name, sql: await readFile(folder + name, "utf8") }))) };
 });
 beforeEach(async () => {
+  useLanguage("en");
   cloud = await fakeCloudflare();
   mock.method(globalThis, "fetch", cloud.handle);
 });
@@ -33,8 +36,8 @@ afterEach(async () => {
   await cloud.stop();
 });
 
-/** Answers the questions in order. The token is deleted when the command asks for it. */
-async function run(answers: string[], options: Parameters<typeof setup>[0] = {}, token = TOKEN) {
+/** Answers the questions in order. The token is deleted when the command waits for it, unless told otherwise. */
+async function run(answers: string[], options: Parameters<typeof setup>[0] = {}, token = TOKEN, atEnd: "delete" | "skip" | "cancel" | "offline" = "delete") {
   cloud.state.tokenDeleted = false;
   let text = "";
   const left = [...answers];
@@ -44,9 +47,14 @@ async function run(answers: string[], options: Parameters<typeof setup>[0] = {},
     return left.shift()!;
   };
   const terminal: Terminal = {
-    say: (line) => {
-      text += line + "\n";
-      if (line.includes("Delete the token")) cloud.state.tokenDeleted = true;
+    say: (line) => void (text += line + "\n"),
+    waitFor: async (note, check) => {
+      text += note + "\n";
+      assert.equal(await check(), false, "the token works until it is deleted");
+      if (atEnd === "cancel") throw new Error("Cancelled.");
+      cloud.state.tokenDeleted = atEnd === "delete";
+      if (atEnd === "offline") cloud.state.before = () => "lost";
+      return check();
     },
     ask: async (question, fallback = "") => next(question) || fallback,
     askHidden: async (question) => ((text += question + "\n"), token),
@@ -71,6 +79,7 @@ async function register(link: string, passkey: Authenticator) {
   return post(origin, "/api/passkeys", { registrationId: started.body.registrationId, name: "Test", ...passkey.create(started.body.publicKey.challenge) });
 }
 const binding = (name: string) => cloud.state.bindings!.find((one) => one.name === name)!;
+const publicLine = () => keyLine(Buffer.from(binding("SIGNING_PUBLIC_KEY").text!, "base64url"));
 const stored = async (kind: string) => (await (await cloud.database()).prepare("SELECT count(*) AS n FROM records WHERE kind = ?").bind(kind).first<{ n: number }>())!.n;
 
 test("setup creates a service that accepts the first passkey from the link", async () => {
@@ -78,15 +87,17 @@ test("setup creates a service that accepts the first passkey from the link", asy
   assert.equal(done.problem, null);
   assert.deepEqual(done.unused, []);
   assert.equal(new URL(done.link!).origin, free);
-  assert.match(done.text, /ssh-ed25519 AAAA\S+ AgentKeyStay/);
-  assert.match(done.text, /The token is gone/);
+  assert.doesNotMatch(done.text, /ssh-ed25519/, "the public key is only on the page");
+  // One thing at a time: the link comes when the token is dealt with, and nothing follows it.
+  assert.match(done.text, /\[1\/3\][^]*\[2\/3\][^]*\[3\/3\][^]*three dots[^]*The token is gone\.[^]*Done\.[^]*\/setup#[\w-]{43}\s*$/);
+  assert.equal(done.text.match(/\/setup#/g)!.length, 1);
 
   const answer = await register(done.link!, authenticator({ origin: free }));
   assert.equal(answer.status, 200, JSON.stringify(answer.body));
   const page = await cloud.handle(free + "/manage/github", { headers: { Cookie: answer.cookie } });
   const body = await page.text();
   assert.equal(page.status, 200);
-  assert.ok(body.includes(/ssh-ed25519 \S+/.exec(done.text)![0]), "the page shows the same key");
+  assert.ok(body.includes(publicLine()), "the page shows the key");
   assert.match(body, /Lin Example[^]*lin@example\.com/);
   assert.equal((await register(done.link!, authenticator({ origin: free }))).status, 403, "the link works once");
   assert.equal(cloud.state.schedules.length, 1);
@@ -134,7 +145,7 @@ test("an interrupted setup continues with the same key and a new link", async ()
   const key = binding("SIGNING_KEY").key_base64;
   const done = await run([]);
   assert.equal(done.problem, null);
-  assert.match(done.text, /Continuing the setup of https:\/\/agentkeystay\.lin\.workers\.dev/);
+  assert.match(done.text, /Continue the setup of https:\/\/agentkeystay\.lin\.workers\.dev/);
   assert.equal(binding("SIGNING_KEY").key_base64, key);
   assert.deepEqual([cloud.state.uploads, cloud.state.databases.length], [1, 1]);
   const newer = await run([]);
@@ -143,18 +154,21 @@ test("an interrupted setup continues with the same key and a new link", async ()
 });
 
 test("an upload whose answer got lost is repeated with the same key", async () => {
-  let lost = 0;
+  const bodies: string[] = [];
   const { handle } = cloud;
   mock.restoreAll();
   mock.method(globalThis, "fetch", async (input: string, init?: RequestInit) => {
+    const upload = init?.method === "PUT" && input.endsWith("/scripts/agentkeystay");
+    if (upload) bodies.push(await ((init.body as FormData).get("metadata") as unknown as Blob).text());
     const response = await handle(input, init);
-    if (init?.method === "PUT" && input.endsWith("/scripts/agentkeystay") && !lost++) throw new TypeError("fetch failed");
+    if (upload && bodies.length === 1) throw new TypeError("fetch failed");
     return response;
   });
   const done = await run(create);
   assert.equal(done.problem, null);
   assert.equal(cloud.state.uploads, 2);
-  assert.ok(done.text.includes(/ssh-ed25519 \S+/.exec(await (await handle(free + "/manage/github", { headers: { Cookie: (await register(done.link!, authenticator({ origin: free }))).cookie } })).text())![0]));
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[0], bodies[1], "the same key");
 });
 
 test("recovery removes every passkey, ends sessions and keeps the rest", async () => {
@@ -222,6 +236,44 @@ test("a missing cleanup does not stop the setup", async () => {
   assert.match(done.text, /daily cleanup is off\. Cloudflare: Too many cron triggers\. \(10072\)/);
 });
 
+test("the link appears whatever happens to the token", async () => {
+  const skipped = await run(create, {}, TOKEN, "skip");
+  assert.match(skipped.text, /still works\. Delete it later/);
+  assert.ok(skipped.link);
+  const cancelled = await run([], {}, TOKEN, "cancel");
+  assert.match(cancelled.text, /still works\. Delete it later/);
+  assert.equal((await register(cancelled.link!, authenticator({ origin: free }))).status, 200);
+});
+
+test("a token counts as deleted only when Cloudflare refuses it", async () => {
+  const offline = await run(create, {}, TOKEN, "offline");
+  assert.match(offline.text, /still works\. Delete it later/);
+  assert.ok(offline.link);
+});
+
+test("the setup speaks Chinese as well", async () => {
+  useLanguage("zh");
+  const done = await run(create);
+  assert.equal(done.problem, null);
+  assert.match(done.text, /\[1\/3\] 创建 Cloudflare 令牌[^]*\[2\/3\] 创建服务[^]*\[3\/3\] 删除 Cloudflare 令牌[^]*三点图标[^]*令牌已失效[^]*完成。/);
+  // Only names, addresses and the labels of Cloudflare's own buttons stay in English.
+  const rest = done.text.replace(/https:\S+|"?AgentKeyStay setup"?|Continue to summary|Create Token|Lin's Account|Lin Example|lin@example\.com|[\w.-]+\.(dev|com)/g, "");
+  assert.deepEqual([...new Set(rest.match(/[A-Za-z]{3,}/g))].sort(), ["Cloudflare", "Delete", "GitHub", "Worker", "agentkeystay", "passkey"]);
+  assert.match((await run([], {}, "hello")).problem!, /这不是 Cloudflare 令牌/);
+});
+
+test("the language follows the system and can be chosen", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "aks-language-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const program = join(folder, "cli.mjs");
+  await bundleCli({ outfile: program });
+  const help = (env: Record<string, string>) => spawnSync(process.execPath, [program, "--help"], { encoding: "utf8", env: { PATH: process.env.PATH, ...env } }).stdout;
+  for (const env of [{ LANG: "zh_CN.UTF-8" }, { LANG: "zh-TW" }, { LC_ALL: "zh_CN.UTF-8", LANG: "en_US.UTF-8" }, { AGENTKEYSTAY_LANG: "zh", LC_ALL: "C.UTF-8" }] as Record<string, string>[])
+    assert.match(help(env), /在你的 Cloudflare 账号中创建服务/, JSON.stringify(env));
+  for (const env of [{ LANG: "C.UTF-8" }, { LANG: "ja_JP.UTF-8" }, { LC_ALL: "en_US.UTF-8", LANG: "zh_CN.UTF-8" }, { AGENTKEYSTAY_LANG: "en", LANG: "zh_CN.UTF-8" }] as Record<string, string>[])
+    assert.match(help(env), /Creates the service in your Cloudflare account/, JSON.stringify(env));
+});
+
 test("the token link asks for no more than the setup needs", () => {
   const { origin, searchParams } = new URL(NEW_TOKEN_PAGE);
   assert.equal(origin, "https://dash.cloudflare.com");
@@ -246,11 +298,36 @@ test("a hidden answer never reaches the screen", async () => {
   await assert.rejects(terminal.pause(60_000), /Cancelled/);
 });
 
+test("waiting ends with the check, with Enter or with Ctrl+C", async () => {
+  const open = () => {
+    const [input, output] = [Object.assign(new PassThrough(), { isTTY: true }), Object.assign(new PassThrough(), { isTTY: true })];
+    output.resume();
+    return { input, terminal: openTerminal(input, output) };
+  };
+  const first = open();
+  assert.equal(await first.terminal.waitFor("Wait", async () => true), true);
+  const next = first.terminal.ask("Name");
+  first.input.write("Lin\r");
+  assert.equal(await next, "Lin", "questions still work afterwards");
+  const skipped = first.terminal.waitFor("Wait", async () => false);
+  first.input.write("\r");
+  assert.equal(await skipped, false);
+  first.terminal.close();
+  const second = open();
+  const cancelled = second.terminal.waitFor("Wait", async () => false);
+  setTimeout(() => second.input.write("\x03"), 20);
+  await assert.rejects(cancelled, /Cancelled/);
+  const third = open();
+  const paused = third.terminal.pause(60_000);
+  third.input.write("\x03");
+  await assert.rejects(paused, /Cancelled/, "a pause ends at once");
+});
+
 test("setup refuses to run where no person is at the terminal", async (t) => {
   const folder = await mkdtemp(join(tmpdir(), "aks-setup-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
   await bundleCli({ outfile: join(folder, "dist", "cli.mjs") });
-  const start = () => spawnSync(process.execPath, [join(folder, "dist", "cli.mjs"), "setup"], { encoding: "utf8", input: "" });
+  const start = () => spawnSync(process.execPath, [join(folder, "dist", "cli.mjs"), "setup"], { encoding: "utf8", input: "", env: { PATH: process.env.PATH, LC_ALL: "C.UTF-8" } });
   assert.match(start().stderr, /Parts of the program are missing/);
   await cp(new URL("../migrations", import.meta.url).pathname, join(folder, "migrations"), { recursive: true });
   await writeFile(join(folder, "dist", "worker.js"), "");

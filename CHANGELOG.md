@@ -8,7 +8,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rele
 
 - Approval with passkeys, for single requests and for paired computers
 - Rules for each repository, grants that expire, and a switch that pauses all signing
-- Management pages in English and Chinese, with a light and a dark theme
+- Management pages and command line in English and Chinese, pages with a light and a dark theme
 - Connection to GitHub through a private app that you create and own
 - Signing of commits, including merges, rebases, and the first commit of an empty repository
 - Push tokens for a single repository, and signed tags that never replace an existing one

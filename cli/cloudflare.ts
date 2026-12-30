@@ -1,5 +1,6 @@
 // Requests to the Cloudflare API with a token that is only kept in memory.
 import { Problem } from "./service.ts";
+import { text } from "./text.ts";
 
 const permissions = [
   { key: "workers_scripts", type: "edit" },
@@ -16,8 +17,8 @@ export class CloudflareError extends Problem {
   constructor(status: number, errors: { code?: number; message?: string }[]) {
     const [first] = errors;
     super(status === 401 || status === 403 || first?.code === 6003 // The last one means that it has the wrong form.
-      ? "Cloudflare refused the token. Create it with the link above, and do not remove any of the permissions."
-      : `Cloudflare: ${first?.message ?? "unknown error"} (${first?.code ?? status})`);
+      ? text.cloudflare.refused
+      : `Cloudflare: ${first?.message ?? text.cloudflare.unknown} (${first?.code ?? status})`);
     this.status = status;
   }
 }
@@ -46,7 +47,7 @@ export const cloudflare = (token: string): Cloudflare => async (method, path, bo
     if (answer.success) return answer.result as never;
     const temporary = !answer.errors || status === 429 || status >= 500;
     if (!temporary) throw new CloudflareError(status, answer.errors!);
-    if (!left) throw new Problem("No usable answer from Cloudflare. Run the same command again in a moment. It continues where it stopped.");
+    if (!left) throw new Problem(text.cloudflare.noAnswer);
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
 };

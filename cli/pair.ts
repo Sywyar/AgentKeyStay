@@ -6,8 +6,9 @@ import { parseKeyLine } from "../src/git/ssh.ts";
 import { git, gitText, isRepository } from "./git.ts";
 import { call, decision, newToken, Problem, readOrigin } from "./service.ts";
 import { folder, saveServer, writePrivate } from "./store.ts";
+import { text } from "./text.ts";
 
-const quote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`;
+const quote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 const slashes = (path: string) => path.replace(/\\/g, "/");
 
 /** Keeps a copy that outlives the npx cache, and a small script that Git can start on every system. */
@@ -28,23 +29,23 @@ exec "$node" ${quote(slashes(program))} "$@"
 
 function configure(scope: "--local" | "--global", values: Record<string, string>): void {
   for (const [name, value] of Object.entries(values))
-    if (!git(["config", scope, name, value])) throw new Problem(`Git did not accept the setting ${name}.`);
+    if (!git(["config", scope, name, value])) throw new Problem(text.git.badSetting(name));
 }
 
 export async function pair(options: { server?: string; name?: string; global?: boolean }): Promise<void> {
-  if (!options.global && !isRepository()) throw new Problem("Run this in a repository, or add --global to use it for all of them.");
+  if (!options.global && !isRepository()) throw new Problem(text.pair.noRepository);
   const address = options.server ?? gitText("config", "agentkeystay.server");
-  if (!address) throw new Problem("Add the address of your service: npx agentkeystay pair --server https://keys.example.com");
+  if (!address) throw new Problem(text.pair.noAddress);
   const url = readOrigin(address);
   const { token, tokenDigest } = newToken();
   const systems: Partial<Record<NodeJS.Platform, string>> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
   const started = await call(url, "/v1/pairings", null, { name: options.name ?? hostname(), system: `${systems[platform()] ?? platform()} ${release()}`, tokenDigest });
-  console.log(`Pair this computer with ${url}\n  Open:         ${started.url}\n  Pairing code: ${started.code}\nContinue only if the page shows the same code. Waiting for your answer...`);
+  console.log(`${text.pair.start(url)}\n${text.link(started.url, started.code)}${text.pair.compare}\n${text.waiting}`);
   const status = await decision(url, "/v1/pairings/" + started.id, token);
-  if (status !== "approved") throw new Problem(status === "rejected" ? "The pairing was rejected." : "The pairing expired. Run the command again.");
+  if (status !== "approved") throw new Problem(status === "rejected" ? text.pair.rejected : text.pair.expired);
 
   const { name, email, publicKey } = await call(url, "/v1/signer", token);
-  if (!parseKeyLine(publicKey)) throw new Problem("The service returned an invalid public key.");
+  if (!parseKeyLine(publicKey)) throw new Problem(text.pair.badKey);
   saveServer({ url, token, name, email, publicKey });
   const allowed = join(folder, "allowed_signers");
   writePrivate(allowed, `${email} namespaces="git" ${publicKey}\n`);
@@ -57,7 +58,7 @@ export async function pair(options: { server?: string; name?: string; global?: b
     // Lets git log --show-signature recognize the key. An existing list is left alone.
     ...(!gitText("config", "gpg.ssh.allowedSignersFile") && { "gpg.ssh.allowedSignersFile": slashes(allowed) }),
   });
-  console.log(`Paired. ${options.global ? "All repositories on this computer" : "This repository"} now signs commits through the service.`);
+  console.log(text.pair.done(!!options.global));
   if (gitText("config", "user.name") !== name || gitText("config", "user.email") !== email)
-    console.log(`Only commits by ${name} <${email}> are signed, and Git uses a different name or email here. To change it:\n  git config user.name ${quote(name)}\n  git config user.email ${quote(email)}`);
+    console.log(`${text.pair.otherIdentity({ name, email })}\n  git config user.name ${quote(name)}\n  git config user.email ${quote(email)}`);
 }

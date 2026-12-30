@@ -4,18 +4,18 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validIdentity, type Identity } from "../src/git/object.ts";
-import { keyLine } from "../src/git/ssh.ts";
 import { cloudflare, CloudflareError, NEW_TOKEN_PAGE, TOKENS_PAGE, type Cloudflare } from "./cloudflare.ts";
 import { gitText } from "./git.ts";
 import { Problem } from "./service.ts";
 import type { Terminal } from "./terminal.ts";
+import { text } from "./text.ts";
 
 export type Release = { worker: string; migrations: { name: string; sql: string }[] };
 type Named = { id: string; name: string };
 type Binding = { type: string; name: string; text?: string; id?: string; database_id?: string };
 /** What is needed to work on one service. */
 type Target = { api: Cloudflare; account: string; name: string; script: string; zones: Named[] };
-type Service = { origin: string; publicKey: string; database: string };
+type Service = { origin: string; database: string };
 
 const COMPATIBILITY_DATE = "2026-12-08";
 const SETUP_LIFETIME = 3600;
@@ -32,15 +32,15 @@ export function loadRelease(): Release {
       migrations: names.map((name) => ({ name, sql: readFileSync(join(folder, name), "utf8") })),
     };
   } catch {
-    throw new Problem("Parts of the program are missing. Start it with: npx agentkeystay setup");
+    throw new Problem(text.setup.incomplete);
   }
 }
 
 async function choose<T extends Named>(terminal: Terminal, title: string, options: T[]): Promise<T> {
   if (options.length === 1) return options[0]!;
-  terminal.say(`\n${title}\n${options.map(({ name }, index) => `  ${index + 1}  ${name}`).join("\n")}`);
+  terminal.say(`${title}\n${options.map(({ name }, index) => `  ${index + 1}  ${name}`).join("\n")}`);
   for (;;) {
-    const chosen = options[Number(await terminal.ask("Number", "1")) - 1];
+    const chosen = options[Number(await terminal.ask(text.setup.number, "1")) - 1];
     if (chosen) return chosen;
   }
 }
@@ -58,10 +58,9 @@ async function findService({ api, script, name }: Target): Promise<Service | nul
   if (!settings) return null;
   const binding = (type: string, wanted: string) => settings.bindings.find((one) => one.type === type && one.name === wanted);
   const database = binding("d1", "DB");
-  const [origin, publicKey, id] = [binding("plain_text", "ORIGIN")?.text, binding("plain_text", "SIGNING_PUBLIC_KEY")?.text, database?.id ?? database?.database_id];
-  if (!origin || !publicKey || !id || !binding("secret_key", "SIGNING_KEY"))
-    throw new Problem(`Your account already has another Worker named ${name}. Choose a different name with --name.`);
-  return { origin, publicKey, database: id };
+  const [origin, id] = [binding("plain_text", "ORIGIN")?.text, database?.id ?? database?.database_id];
+  if (!origin || !id || !binding("secret_key", "SIGNING_KEY")) throw new Problem(text.setup.otherWorker(name));
+  return { origin, database: id };
 }
 
 const query = <T>({ api, account }: Target, database: string, sql: string) =>
@@ -74,25 +73,26 @@ async function count(target: Target, database: string, what: string): Promise<nu
 
 /** Host names are bound to passkeys, so the choice is made once. */
 async function chooseAddress({ api, account, name, zones }: Target, terminal: Terminal): Promise<string> {
+  const t = text.setup;
   const path = `/accounts/${account}/workers/subdomain`;
   let free = (await api<{ subdomain: string } | null>("GET", path).catch(unlessMissing))?.subdomain;
   const own = zones.slice(0, 5).map((zone) => `keys.${zone.name}`);
-  const options = [`${name}.${free ?? "<a name you choose>"}.workers.dev`, ...own];
-  terminal.say(`\nAddress of the service. Passkeys only work there, so it cannot change later.\n${options.map((host, index) => `  ${index + 1}  ${host}`).join("\n")}`);
+  const options = [`${name}.${free ?? `<${t.freeName}>`}.workers.dev`, ...own];
+  terminal.say(`${t.address}\n${options.map((host, index) => `  ${index + 1}  ${host}`).join("\n")}`);
   for (;;) {
-    const answer = (await terminal.ask(zones.length ? "Number, or any other name on your domains" : "Number", "1")).toLowerCase();
+    const answer = (await terminal.ask(zones.length ? t.addressNumber : t.number, "1")).toLowerCase();
     if (answer === "1") break;
     const host = own[Number(answer) - 2] ?? answer;
     if (!/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,}$/.test(host) || !zoneOf(zones, host)) {
-      terminal.say("  This is not a number from the list or a name on one of your domains in Cloudflare.");
+      terminal.say("  " + t.badAddress);
       continue;
     }
     const [used] = await api<{ service: string }[]>("GET", `/accounts/${account}/workers/domains?hostname=${host}`);
     if (!used || used.service === name) return host;
-    terminal.say(`  ${host} already belongs to the Worker ${used.service}.`);
+    terminal.say("  " + t.addressUsed(host, used.service));
   }
   while (!free) {
-    const wanted = (await terminal.ask("Name for all your workers.dev addresses")).toLowerCase();
+    const wanted = (await terminal.ask(t.subdomain)).toLowerCase();
     free = await api<{ subdomain: string }>("PUT", path, { subdomain: wanted }).then((made) => made.subdomain, (error) => {
       if (!(error instanceof CloudflareError) || error.status === 401 || error.status === 403) throw error;
       terminal.say("  " + error.message);
@@ -112,12 +112,13 @@ async function chooseIdentity(terminal: Terminal): Promise<Identity> {
       return ""; // Git is not needed for the setup itself.
     }
   };
-  terminal.say("\nAuthor of every signed commit");
+  const t = text.setup;
+  terminal.say(`\n${t.author}`);
   for (;;) {
-    const name = await terminal.ask("Name", known("user.name"));
-    const email = await terminal.ask("Email that is verified on GitHub", known("user.email"));
+    const name = await terminal.ask(t.name, known("user.name"));
+    const email = await terminal.ask(t.email, known("user.email"));
     if (validIdentity({ name, email })) return { name, email };
-    terminal.say("  Enter a name and an email address.");
+    terminal.say("  " + t.badIdentity);
   }
 }
 
@@ -131,7 +132,7 @@ async function prepareDatabase(target: Target, migrations: Release["migrations"]
   const [done] = await query<{ name: string }>(target, id, "SELECT name FROM migrations");
   const applied = new Set(done!.results.map((row) => row.name));
   if (applied.size && (await count(target, id, "records")))
-    throw new Problem(`The database ${name} holds the records of a service that was deleted. They are of no use without its Worker. Delete the database in Cloudflare, or choose a different name with --name.`);
+    throw new Problem(text.setup.leftover(name));
   // Each file and its entry in the list take effect together.
   for (const migration of migrations.filter((one) => !applied.has(one.name)))
     await query(target, id, `${migration.sql}\nINSERT INTO migrations (name) VALUES ('${migration.name}');`);
@@ -177,7 +178,7 @@ async function deploy({ api, script }: Target, release: Release, database: strin
   form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
   form.append("worker.js", new Blob([release.worker], { type: "application/javascript+module" }), "worker.js");
   await api("PUT", script, form);
-  return { code: setup.code, publicKey };
+  return setup.code;
 }
 
 /** Makes the service reachable at its one address and starts the daily cleanup. */
@@ -188,11 +189,11 @@ async function publish({ api, account, name, script, zones }: Target, origin: st
   if (!free)
     await api("PUT", `/accounts/${account}/workers/domains`, { hostname, service: name, zone_id: zoneOf(zones, hostname)?.id }).catch((error) => {
       if (!(error instanceof CloudflareError)) throw error;
-      throw new Problem(`${error.message}\n${hostname} could not be connected. If it has a DNS record, remove that in Cloudflare and run the command again.`);
+      throw new Problem(`${error.message}\n${text.setup.notConnected(hostname)}`);
     });
   await api("PUT", script + "/schedules", [{ cron: "17 3 * * *" }]).catch((error) => {
     if (!(error instanceof CloudflareError)) throw error;
-    terminal.say(`  The daily cleanup is off. ${error.message}`);
+    terminal.say(`  ${text.setup.noCleanup} ${error.message}`);
   });
 }
 
@@ -219,63 +220,59 @@ async function answers(origin: string, terminal: Terminal): Promise<boolean> {
   return false;
 }
 
-/** The token could replace the whole service, so it should not outlive the setup. */
-async function untilDeleted(api: Cloudflare, terminal: Terminal): Promise<void> {
-  terminal.say(`\nDelete the token "AgentKeyStay setup" now. It could replace the service.\n  ${TOKENS_PAGE}\nWaiting until it is gone. Press Ctrl+C to skip this check.`);
-  for (let tries = 300; tries; tries--) {
-    await terminal.pause(3000);
-    try {
-      await api("GET", "/accounts?per_page=5");
-    } catch (error) {
-      if (error instanceof CloudflareError) return terminal.say("The token is gone.");
-    }
-  }
-}
-
 export async function setup(options: { name?: string; recover?: boolean }, terminal: Terminal, release: Release): Promise<void> {
+  const t = text.setup;
   const name = options.name ?? "agentkeystay";
-  if (!/^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$/.test(name)) throw new Problem("The name can only have lowercase letters, digits and hyphens.");
+  if (!/^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$/.test(name)) throw new Problem(t.badName);
 
-  terminal.say(`Create a token in Cloudflare. The form is filled in: choose "Continue to summary", then "Create Token".\n  ${NEW_TOKEN_PAGE}`);
+  terminal.say(t.step(1, t.tokenTitle) + "\n" + t.tokenHow(NEW_TOKEN_PAGE));
   terminal.browse(NEW_TOKEN_PAGE);
-  const token = await terminal.askHidden("Paste the token, it stays hidden");
-  if (!/^[\w-]{20,}$/.test(token)) throw new Problem("This is not a Cloudflare token.");
+  const token = await terminal.askHidden(t.token);
+  if (!/^[\w-]{20,}$/.test(token)) throw new Problem(t.notToken);
   const api = cloudflare(token);
   const accounts = await api<Named[]>("GET", "/accounts?per_page=50");
-  if (!accounts.length) throw new Problem("The token has no access to an account.");
-  const account = await choose(terminal, "Account", accounts);
+  if (!accounts.length) throw new Problem(t.noAccount);
+  const account = await choose(terminal, t.account, accounts);
   const zones = await api<Named[]>("GET", `/zones?account.id=${account.id}&status=active&per_page=50`);
   const target: Target = { api, account: account.id, name, script: `/accounts/${account.id}/workers/scripts/${name}`, zones };
 
-  let service = await findService(target);
+  const service = await findService(target);
+  let origin: string;
   let code: string;
   if (service) {
+    ({ origin } = service);
     const passkeys = await count(target, service.database, "records WHERE kind = 'passkey'");
-    if (passkeys && !options.recover)
-      throw new Problem(`The service is already set up: ${service.origin}\nIf you lost every passkey, add --recover.`);
+    if (passkeys && !options.recover) throw new Problem(t.exists(origin));
+    terminal.say(t.step(2, passkeys ? t.recoverTitle(origin) : t.continueTitle(origin)));
     if (passkeys) {
-      if (!(await agreed(terminal, `\nRemove ${passkeys === 1 ? "the passkey" : `all ${passkeys} passkeys`} of ${service.origin}?`))) throw new Problem("Nothing was changed.");
+      if (!(await agreed(terminal, t.remove(passkeys)))) throw new Problem(t.unchanged);
       await query(target, service.database, "DELETE FROM records WHERE kind IN ('passkey', 'session', 'intent')");
-    } else terminal.say(`\nContinuing the setup of ${service.origin}`);
-    await publish(target, service.origin, terminal);
+    }
+    await publish(target, origin, terminal);
     code = await renewSetup(target);
   } else {
-    if (options.recover) throw new Problem(`Your account has no service named ${name}.`);
-    const host = await chooseAddress(target, terminal);
-    const identity = await chooseIdentity(terminal);
-    const origin = "https://" + host;
-    terminal.say(`\n  Account   ${account.name}\n  Worker    ${name}\n  Database  ${name}\n  Address   ${origin}\n  Commits   ${identity.name} <${identity.email}>`);
-    if (!(await agreed(terminal, "Create this service?"))) throw new Problem("Nothing was created.");
+    if (options.recover) throw new Problem(t.noService(name));
+    terminal.say(t.step(2, t.createTitle));
+    origin = "https://" + (await chooseAddress(target, terminal));
+    const author = await chooseIdentity(terminal);
+    terminal.say(t.summary(account.name, name, origin, author));
+    if (!(await agreed(terminal, t.create))) throw new Problem(t.notCreated);
     const database = await prepareDatabase(target, release.migrations);
-    const made = await deploy(target, release, database, origin, identity);
-    service = { origin, database, publicKey: made.publicKey };
-    code = made.code;
+    terminal.say("  " + t.databaseReady);
+    code = await deploy(target, release, database, origin, author);
+    terminal.say("  " + t.workerReady);
     await publish(target, origin, terminal);
   }
+  terminal.say("  " + ((await answers(origin, terminal)) ? t.addressReady : t.addressLate));
 
-  terminal.say("\nWaiting for the address to work...");
-  const ready = await answers(service.origin, terminal);
-  terminal.say(`${ready ? "Ready." : "It does not answer yet. A new address can take a few minutes."} Open this link within an hour and register your passkey:\n\n  ${service.origin}/setup#${code}\n
-Public key for GitHub, also on the management page:\n  ${keyLine(Buffer.from(service.publicKey, "base64url"))} AgentKeyStay`);
-  await untilDeleted(api, terminal);
+  // The token could replace the whole service, so it should not outlive the setup.
+  terminal.say(t.step(3, t.deleteTitle) + "\n" + t.deleteHow(TOKENS_PAGE));
+  terminal.browse(TOKENS_PAGE);
+  const refused = () => api("GET", "/accounts?per_page=5").then(() => false, (error) => error instanceof CloudflareError);
+  // The service exists now, so its link has to appear even after Ctrl+C.
+  const gone = await terminal.waitFor(t.deleteWait, refused).catch(() => false);
+  terminal.say("  " + (gone ? t.deleted : t.kept));
+
+  // Last, so that it is the only thing left to do.
+  terminal.say(t.done(`${origin}/setup#${code}`));
 }
