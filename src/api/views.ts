@@ -1,0 +1,42 @@
+import { now } from "../core/encoding.ts";
+import { latestEvents } from "../core/events.ts";
+import { activeGrants } from "../core/grants.ts";
+import { statusOf } from "../core/pairings.ts";
+import { list, read, type Kind } from "../core/records.ts";
+import { findSession } from "../core/sessions.ts";
+import { loadSettings } from "../core/settings.ts";
+import type { AccessRequest, Device, Env, Pairing, Passkey, PushSubscriptionRecord, Rules } from "../core/types.ts";
+import { sessionToken } from "./http.ts";
+
+export { needsSetup } from "../core/passkeys.ts";
+
+const DAY = 86400;
+
+/** The status is computed. Decided and expired ones stay readable for a day after their time. */
+async function load<T extends AccessRequest | Pairing>(env: Env, kind: Kind, id: string): Promise<T | null> {
+  const value = (await read<T>(env, kind, id))?.value;
+  return value && value.expiresAt + DAY > now() ? { ...value, status: statusOf(value) } : null;
+}
+
+export const loadRequest = (env: Env, id: string) => load<AccessRequest>(env, "request", id);
+export const loadPairing = (env: Env, id: string) => load<Pairing>(env, "pairing", id);
+export const loadSession = (env: Env, req: Request) => findSession(env, sessionToken(env, req));
+
+const values = async <T extends { createdAt?: number }>(env: Env, kind: Kind): Promise<T[]> =>
+  (await list<T>(env, kind)).map(({ value }) => value).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+
+export async function loadDashboard(env: Env) {
+  const [settings, grants, requests, devices, passkeys, rules, push] = await Promise.all([
+    loadSettings(env),
+    activeGrants(env),
+    values<AccessRequest>(env, "request"),
+    values<Device>(env, "device"),
+    values<Passkey>(env, "passkey"),
+    values<Rules & { createdAt?: number }>(env, "rules"),
+    values<PushSubscriptionRecord>(env, "push"),
+  ]);
+  const paired = new Set(devices.map(({ id }) => id));
+  const pending = requests.filter((r) => statusOf(r) === "pending" && (!r.deviceId || paired.has(r.deviceId)));
+  // Read last, so that an invalid record found above is already in the log.
+  return { settings, grants, pending, devices, passkeys, rules, push, events: await latestEvents(env, 50) };
+}

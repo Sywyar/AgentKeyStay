@@ -1,0 +1,134 @@
+import { equal, tokenDigest } from "../core/encoding.ts";
+import { Refused } from "../core/errors.ts";
+import { endGrant, revokeGrant, whyEnded } from "../core/grants.ts";
+import { confirmIntent, createIntent } from "../core/intents.ts";
+import { createPairing, rejectPairing, removeDevice } from "../core/pairings.ts";
+import { finishRegistration, siteOrigin, startSetup } from "../core/passkeys.ts";
+import { read } from "../core/records.ts";
+import { createRequest, rejectRequest } from "../core/requests.ts";
+import { endSession } from "../core/sessions.ts";
+import { setPaused } from "../core/settings.ts";
+import type { AccessRequest, Env, Grant, Notifier, Pairing, RequestKind } from "../core/types.ts";
+import { vapidPublicKey } from "../push/index.ts";
+import { bearer, json, readJson, sessionCookie } from "./http.ts";
+import { notify, reportInvalid, sendTest, subscribe, unsubscribe } from "./push.ts";
+import { loadPairing, loadRequest, loadSession } from "./views.ts";
+
+type Session = { id: string; expiresAt: number };
+type Call = {
+  req: Request;
+  env: Env;
+  ctx: ExecutionContext;
+  kinds: RequestKind[];
+  notifier: Notifier;
+  id: string;
+  body: Record<string, unknown>;
+  session: Session | null;
+};
+
+/**
+ * client: tokens, never cookies. public: the browser without signing in. session: signed in.
+ * Every browser POST must come from this site.
+ */
+type Route = [method: "GET" | "POST", path: string, access: "client" | "public" | "session", run: (call: Call) => Promise<Response>];
+
+const done = async (work: Promise<unknown>) => {
+  await work;
+  return json({ ok: true });
+};
+
+const waiting = (env: Env, page: "r" | "p", { id, status, code, expiresAt }: AccessRequest | Pairing) =>
+  json({ id, status, url: `${siteOrigin(env)}/${page}/${id}`, code, expiresAt }, 201);
+
+/** A client may only follow what its own token asked for. */
+async function requireOwn<T extends AccessRequest | Pairing>(req: Request, found: T | null): Promise<T> {
+  const digest = await tokenDigest(bearer(req));
+  if (!digest || !found || !equal(digest, found.tokenDigest)) throw new Refused(401, "invalid_token");
+  return found;
+}
+
+const routes: Route[] = [
+  ["POST", "/v1/requests", "client", async ({ req, env, ctx, kinds, notifier, body }) => {
+    const request = await createRequest(env, kinds, body, bearer(req));
+    if (request.deviceId && request.status === "pending")
+      notify(env, ctx, notifier, { kind: "request", requestId: request.id, expiresAt: request.expiresAt });
+    return waiting(env, "r", request);
+  }],
+  ["GET", "/v1/requests/:id", "client", async ({ req, env, id }) => {
+    const { status, expiresAt } = await requireOwn(req, await loadRequest(env, id));
+    const grant = status === "approved" ? (await read<Grant>(env, "grant", id))?.value : undefined;
+    const live = grant && !(await whyEnded(env, grant));
+    return json({ id, status, expiresAt, ...(live && { grant: { expiresAt: grant.expiresAt } }) });
+  }],
+  ["POST", "/v1/pairings", "client", async ({ env, body }) => waiting(env, "p", await createPairing(env, body))],
+  ["GET", "/v1/pairings/:id", "client", async ({ req, env, id }) => {
+    const { status, expiresAt } = await requireOwn(req, await loadPairing(env, id));
+    return json({ id, status, expiresAt });
+  }],
+  ["POST", "/v1/grants/end", "client", async ({ req, env }) => {
+    await endGrant(env, bearer(req));
+    return json({ ended: true });
+  }],
+
+  ["POST", "/api/intents", "public", async ({ env, body, session }) => json(await createIntent(env, body, session))],
+  ["POST", "/api/intents/:id/confirm", "public", async ({ env, ctx, notifier, id, body, session }) => {
+    const { reply, session: started, alert } = await confirmIntent(env, id, body, session);
+    if (alert) notify(env, ctx, notifier, { kind: "alert", event: alert });
+    return json({ ok: true, ...reply }, 200, started && sessionCookie(env, started));
+  }],
+  ["POST", "/api/setup/start", "public", async ({ env, body }) => json(await startSetup(env, body.code))],
+  ["POST", "/api/passkeys", "public", async ({ env, ctx, notifier, body, session }) => {
+    const { session: started } = await finishRegistration(env, body, session?.id ?? null);
+    notify(env, ctx, notifier, { kind: "alert", event: "passkey.added" });
+    return json({ ok: true }, 200, started && sessionCookie(env, started));
+  }],
+  ["POST", "/api/requests/:id/reject", "public", ({ env, id }) => done(rejectRequest(env, id))],
+  ["POST", "/api/pairings/:id/reject", "public", ({ env, id }) => done(rejectPairing(env, id))],
+
+  ["POST", "/api/grants/:id/revoke", "session", ({ env, id }) => done(revokeGrant(env, id))],
+  ["POST", "/api/devices/:id/remove", "session", ({ env, id }) => done(removeDevice(env, id))],
+  ["POST", "/api/signing/pause", "session", ({ env }) => done(setPaused(env, true))],
+  ["POST", "/api/session/end", "session", async ({ env, session }) => {
+    await endSession(env, session!.id);
+    return json({ ok: true }, 200, sessionCookie(env, null));
+  }],
+  ["GET", "/api/push/key", "session", async ({ env }) => {
+    const key = await vapidPublicKey(env);
+    if (!key) throw new Refused(404, "push_off");
+    return json({ key });
+  }],
+  ["POST", "/api/push", "session", async ({ env, body }) => json({ ok: true, id: await subscribe(env, body) })],
+  ["POST", "/api/push/:id/remove", "session", ({ env, id }) => done(unsubscribe(env, id))],
+  ["POST", "/api/push/:id/test", "session", ({ env, notifier, id }) => done(sendTest(env, notifier, id))],
+];
+
+const table = routes.map(([method, path, access, run]) => ({
+  method, access, run, pattern: new RegExp("^" + path.replace(":id", "([A-Za-z0-9_-]{22})") + "$"),
+}));
+
+/** Answers the client and browser endpoints. Null when the path is not one of them. */
+export async function handleApi(
+  req: Request, env: Env, ctx: ExecutionContext, kinds: RequestKind[], notifier: Notifier,
+): Promise<Response | null> {
+  const path = new URL(req.url).pathname;
+  const matches = table.filter(({ pattern }) => pattern.test(path));
+  if (!matches.length) return null;
+  try {
+    const route = matches.find(({ method }) => method === req.method);
+    if (!route) return json({ error: "method_not_allowed" }, 405, { Allow: matches.map(({ method }) => method).join(", ") });
+    const { method, access, run, pattern } = route;
+    const browser = access !== "client";
+    if (browser && method === "POST" && req.headers.get("Origin") !== siteOrigin(env)) throw new Refused(403, "wrong_origin");
+    const session = browser ? await loadSession(env, req) : null;
+    if (access === "session" && !session) throw new Refused(401, "no_session");
+    const body = method === "POST" && path !== "/v1/grants/end" ? await readJson(req) : {};
+    return await run({ req, env, ctx, kinds, notifier, id: pattern.exec(path)![1] ?? "", body, session });
+  } catch (error) {
+    if (error instanceof Refused) return json({ error: error.code }, error.status);
+    // The error itself could contain request data, so only its type is logged.
+    console.error("request failed:", error instanceof Error ? error.name : "unknown");
+    return json({ error: "internal_error" }, 500);
+  } finally {
+    reportInvalid(env, ctx, notifier);
+  }
+}
