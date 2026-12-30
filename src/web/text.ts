@@ -57,7 +57,8 @@ const zh = {
     approved: "已同意，回到对话继续",
     rejected: "已拒绝",
     expired: "申请已过期，让 Agent 重新申请",
-    manage: "查看或撤销授权",
+    ended: "授权已结束",
+    undo: "撤销授权",
     missing: "找不到这个申请，让 Agent 重新申请",
   },
 
@@ -71,8 +72,11 @@ const zh = {
     approved: "已配对，回到终端提交吧",
     expired: "配对已过期，在终端重新运行命令",
     missing: "找不到这个配对，在终端重新运行命令",
-    manage: "管理电脑",
+    removed: "电脑已移除",
+    undo: "取消配对",
   },
+
+  close: { ready: "可以关闭页面了", counts: "可以关闭页面了 · {n} 秒后自动关闭", stay: "不关闭" },
 
   signIn: {
     title: "你的签名服务",
@@ -318,7 +322,8 @@ const en: Text = {
     approved: "Approved. Back to your conversation",
     rejected: "Rejected",
     expired: "Request expired. Ask the agent for a new one",
-    manage: "View or revoke access",
+    ended: "Access ended",
+    undo: "Undo approval",
     missing: "Request not found. Ask the agent for a new one",
   },
 
@@ -332,8 +337,11 @@ const en: Text = {
     approved: "Paired. Back to your terminal",
     expired: "Pairing expired. Run the command again",
     missing: "Pairing not found. Run the command again",
-    manage: "Manage computers",
+    removed: "Computer removed",
+    undo: "Undo pairing",
   },
+
+  close: { ready: "You can close this page", counts: "You can close this page · closing in {n} s", stay: "Keep open" },
 
   signIn: {
     title: "Your signing service",

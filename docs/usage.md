@@ -57,6 +57,10 @@ The approval page shows:
 
 **Compare the pairing code with the one in your conversation before approving.** If they differ, or you did not start the task, reject the request.
 
+After your decision the page closes itself in 30 seconds. Any click on it, such as **Keep open**, stops the countdown. A browser closes only tabs that have not shown another page before. Any other tab stays open, and you can close it yourself.
+
+Changed your mind? Choose **Undo approval** on the same page. The grant ends at once, but commits that were already signed stay signed. The page of a newly paired computer has **Undo pairing** in the same place.
+
 A request expires after 15 minutes. The agent keeps its changes and can ask again.
 
 | Action | Default |

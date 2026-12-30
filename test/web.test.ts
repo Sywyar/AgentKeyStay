@@ -64,6 +64,16 @@ test("only undecided requests offer approval, and a paused service offers none",
   for (const name of ["request-tag", "request-workflow", "request-initial"]) assert.match(s[name]!(), /class="tag risk"/, name);
 });
 
+test("a decided page can be left or taken back, and says what became of it", () => {
+  const s = samples("en");
+  for (const name of ["request-approved", "request-ended", "request-rejected", "pairing-done", "pairing-removed"]) assert.match(s[name]!(), /data-close/, name);
+  for (const name of ["request", "request-expired", "request-missing", "pairing"]) assert.doesNotMatch(s[name]!(), /data-close/, name);
+  assert.match(s["request-approved"]!(), /data-post="\/api\/grants\/[\w-]+\/revoke">Undo approval/);
+  assert.match(s["pairing-done"]!(), /data-post="\/api\/devices\/[\w-]+\/remove">Undo pairing/);
+  for (const name of ["request-ended", "request-rejected", "pairing-removed"]) assert.doesNotMatch(s[name]!(), /class="[^"]*done|data-post/, name);
+  assert.match(s["request-ended"]!(), /Access ended[^]*Signed 1/);
+});
+
 test("commit details of an unpaired request are shown to the owner only", () => {
   for (const lang of ["zh", "en"] as const) {
     const s = samples(lang);

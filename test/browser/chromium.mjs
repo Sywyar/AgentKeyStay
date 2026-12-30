@@ -40,8 +40,8 @@ export async function launch() {
       socket.send(JSON.stringify({ id: last, method, params, sessionId }));
     });
 
-  async function page() {
-    const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+  async function page(url = "about:blank") {
+    const { targetId } = await send("Target.createTarget", { url });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const cdp = (method, params) => send(method, params, sessionId);
     const errors = [];
@@ -82,7 +82,8 @@ export async function launch() {
       });
       return { verified: (isUserVerified) => cdp("WebAuthn.setUserVerified", { authenticatorId, isUserVerified }) };
     };
-    return { cdp, run, until, open, click, authenticator, errors, text: () => run("document.querySelector('main').innerText") };
+    const closed = async () => !(await send("Target.getTargets")).targetInfos.some((one) => one.targetId === targetId);
+    return { cdp, closed, run, until, open, click, authenticator, errors, text: () => run("document.querySelector('main').innerText") };
   }
 
   async function close() {

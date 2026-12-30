@@ -126,8 +126,10 @@ async function run(button, waiting, action) {
     const done = await action();
     say(typeof done === "string" ? done : "");
     if (typeof done === "string") return;
-    if (button.dataset.go) location.assign(button.dataset.go);
-    else location.reload();
+    // Neither adds to the history. A tab with an earlier page in it could not close itself.
+    if (button.dataset.go) return location.replace(button.dataset.go);
+    history.replaceState({ decided: true }, "");
+    location.reload();
   } catch (error) {
     say(error instanceof Problem ? error.message : text.failed, true);
   } finally {
@@ -183,6 +185,7 @@ document.addEventListener("click", async (event) => {
   } else if (url) {
     if (!(await ask(button))) return;
     run(button, text.sending, async () => {
+      if ("signIn" in button.dataset) await confirm({ kind: "sign_in" });
       await post(url);
       return done;
     });
@@ -245,6 +248,31 @@ for (const node of $$("[data-expires]")) {
     setTimeout(tick, 1000);
   };
   tick();
+}
+
+// After a decision nothing is left to do here, so the page closes itself unless someone clicks on it.
+const end = $("[data-close]");
+const { decided } = history.state ?? {};
+if (decided) history.replaceState(null, "");
+if (decided && end && history.length === 1 && !matchMedia("(display-mode: standalone)").matches) {
+  const [line, stay] = end.children;
+  const calm = line.textContent;
+  const at = Date.now() + 30_000;
+  const stop = () => {
+    clearInterval(timer);
+    line.textContent = calm;
+    stay.hidden = true;
+  };
+  const tick = () => {
+    const left = Math.ceil((at - Date.now()) / 1000);
+    if (left > 0) return void (line.textContent = fill(end.dataset.template, { n: left }));
+    stop();
+    window.close(); // Where this is refused, the page still says that it can be closed.
+  };
+  const timer = setInterval(tick, 1000);
+  tick();
+  stay.hidden = false;
+  document.addEventListener("click", stop, { once: true });
 }
 
 // Without passkeys, replace the buttons with a way out.

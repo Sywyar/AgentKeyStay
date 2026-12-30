@@ -102,6 +102,7 @@ Write both languages from the meaning. Do not translate word for word.
 ## Rules for pages
 
 - Loosening access needs a new passkey check. Tightening it, such as revoking or pausing, needs only a signed-in session.
+- After a decision, the page offers to take it back and then closes itself. Any click stops that.
 - Text from an agent or a repository is always shown as plain text, with a mark that it is not verified.
 - Notifications never contain a repository name or an approve button.
 - Pages have no third-party scripts, fonts, analytics or inline code.

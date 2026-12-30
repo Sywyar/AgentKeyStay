@@ -1,11 +1,11 @@
 import { now } from "../core/encoding.ts";
 import { latestEvents } from "../core/events.ts";
-import { activeGrants } from "../core/grants.ts";
+import { activeGrants, whyEnded } from "../core/grants.ts";
 import { statusOf } from "../core/pairings.ts";
 import { list, read, type Kind } from "../core/records.ts";
 import { findSession } from "../core/sessions.ts";
 import { loadSettings } from "../core/settings.ts";
-import type { AccessRequest, Device, Env, Pairing, Passkey, PushSubscriptionRecord, Rules } from "../core/types.ts";
+import type { AccessRequest, Device, Env, Grant, Pairing, Passkey, PushSubscriptionRecord, Rules } from "../core/types.ts";
 import { sessionToken } from "./http.ts";
 
 export { needsSetup } from "../core/passkeys.ts";
@@ -20,6 +20,16 @@ async function load<T extends AccessRequest | Pairing>(env: Env, kind: Kind, id:
 
 export const loadRequest = (env: Env, id: string) => load<AccessRequest>(env, "request", id);
 export const loadPairing = (env: Env, id: string) => load<Pairing>(env, "pairing", id);
+
+/** What became of an approved request. Its grant has the same id. */
+export async function loadOutcome(env: Env, id: string): Promise<{ live: boolean; signed: number }> {
+  const grant = (await read<Grant>(env, "grant", id))?.value;
+  return { live: !!grant && !(await whyEnded(env, grant)), signed: grant?.signed ?? 0 };
+}
+
+/** A paired computer has the id of its pairing. */
+export const isPaired = async (env: Env, id: string) => (await read<Device>(env, "device", id)) !== null;
+
 export const loadSession = (env: Env, req: Request) => findSession(env, sessionToken(env, req));
 
 const values = async <T extends { createdAt?: number }>(env: Env, kind: Kind): Promise<T[]> =>

@@ -21,7 +21,7 @@ function requestTitle(r: AccessRequest, t: Text) {
   return r.subject.permissions.includes("workflow") ? t.request.title.workflow : t.request.title.branch;
 }
 
-function facts(r: AccessRequest, t: Text, lang: Language, signedIn: boolean): Html {
+function facts(r: AccessRequest, t: Text, lang: Language, signedIn: boolean, signed = 0): Html {
   const { subject: s } = r;
   const q = t.request;
   // Anyone can send a request without a paired computer and open its page. Commit details come from
@@ -37,6 +37,7 @@ ${s.tag ? fact("tag", q.tag, html`<b>${s.tag}</b>`) : null}
 ${fact("branch", q.branch, html`<b>${s.branch}</b>${s.defaultBranch ? html` <span class="chip">${q.defaultBranch}</span>` : ""}`)}
 ${fact("commit", s.tag ? q.pointsTo : q.latest, latest)}
 ${fact("clock", q.lasts, duration(r.duration, lang))}
+${signed > 0 && fact("sign", q.powers.sign!, fill(t.manage.signed, { n: signed }))}
 </dl>`;
 }
 
@@ -57,15 +58,26 @@ function powers({ type, subject: { permissions } }: AccessRequest, t: Text): Htm
   return html`<h2>${q.can}</h2><ul class="powers">${list.map(([shape, label, state]) => html`<li class="${state}">${icon(shape)}${state === "off" ? html`<span class="sr">${q.cannot} </span><s>${label}</s>` : label}</li>`)}</ul>`;
 }
 
-export function requestPage(page: Page, r: AccessRequest | null, paused: boolean, signedIn: boolean): Html {
+/** Taking something back needs no passkey check of its own, only a signed-in owner. */
+const undo = (label: string, url: string, signedIn: boolean) =>
+  html`<div class="actions"><button class="button plain" data-post="${url}"${signedIn ? "" : html` data-sign-in`}>${label}</button></div>`;
+
+/** Nothing is left to do. The script turns this into a countdown right after a decision, where the browser lets a page close itself. */
+const closing = ({ close }: Text) =>
+  html`<p class="waits" data-close data-template="${close.counts}"><span>${close.ready}</span> <button class="quiet" hidden>${close.stay}</button></p>`;
+
+export function requestPage(page: Page, r: AccessRequest | null, paused: boolean, signedIn: boolean, outcome: { live: boolean; signed: number } | null = null): Html {
   const t = texts[page.lang];
   const q = t.request;
   if (!r) return messagePage(page, "closed", q.missing);
 
   if (r.status !== "pending") {
-    const approved = r.status === "approved";
-    return focusPage(page, q[r.status], tag(approved ? "done" : "closed", html`<h1>${q[r.status]}</h1>`,
-      html`${facts(r, t, page.lang, signedIn)}${approved && html`<div class="actions"><a class="button plain" href="/manage">${q.manage}</a></div>`}`));
+    const title = outcome && !outcome.live ? q.ended : q[r.status];
+    return focusPage(page, title, tag(outcome?.live ? "done" : "closed", html`<h1>${title}</h1>`,
+      html`${facts(r, t, page.lang, signedIn, outcome?.signed)}
+${outcome?.live && undo(q.undo, `/api/grants/${r.id}/revoke`, signedIn)}
+${status}
+${r.status !== "expired" && closing(t)}`));
   }
 
   const title = requestTitle(r, t);
@@ -80,13 +92,18 @@ ${status}
 <p class="waits" data-expires="${r.expiresAt}" data-template="${q.waits}">${fill(q.waits, { time: "15:00" })}</p>`));
 }
 
-export function pairingPage(page: Page, p: Pairing | null): Html {
+export function pairingPage(page: Page, p: Pairing | null, signedIn: boolean, paired: boolean): Html {
   const t = texts[page.lang];
   const q = t.pairing;
   const { actions } = t.manage;
   if (!p) return messagePage(page, "closed", q.missing);
-  if (p.status === "approved") return messagePage(page, "done", q.approved, { href: "/manage/computers", text: q.manage });
-  if (p.status === "rejected") return messagePage(page, "closed", t.request.rejected);
+  if (p.status === "approved" || p.status === "rejected") {
+    const title = p.status === "rejected" ? t.request.rejected : paired ? q.approved : q.removed;
+    return focusPage(page, title, tag(paired ? "done" : "closed", html`<h1>${title}</h1>`,
+      html`${paired && undo(q.undo, `/api/devices/${p.id}/remove`, signedIn)}
+${status}
+${closing(t)}`));
+  }
   if (p.status === "expired") return messagePage(page, "closed", q.expired);
   return focusPage(page, q.title, tag("waiting", html`<h1>${q.title}</h1>${codeBlock(p.code, q.compare)}`,
     html`<label class="field">${q.name}<input id="device-name" name="name" value="${p.name}" maxlength="60" autocomplete="off"></label>

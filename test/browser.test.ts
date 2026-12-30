@@ -109,6 +109,16 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.until("document.querySelector('.tag.done h1')?.innerText.startsWith('Approved')");
   assert.equal(await main.state(), "approved");
 
+  // A second approval is taken back on the same page.
+  const regretted = await ask({});
+  await page.open(regretted.body.url);
+  await page.click("[data-intent]");
+  await page.until("document.querySelector('.tag.done h1')?.innerText.startsWith('Approved')");
+  assert.match(await page.text(), /You can close this page$/, "no countdown in a tab that cannot close itself");
+  await page.click("[data-post$='/revoke']");
+  await page.until("document.querySelector('.tag.closed h1')?.innerText === 'Access ended'");
+  assert.equal((await call("/v1/requests/" + regretted.body.id, undefined, regretted.token)).body.grant, undefined);
+
   // Rejecting needs no passkey. An unpaired environment is marked as such.
   const cloud = await ask({ branch: "feature/map" }, false);
   assert.equal(cloud.body.status, "pending");
@@ -158,8 +168,10 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.open(later.body.url);
   await page.click(".facts a");
   await page.until("location.pathname === '/' && !!document.querySelector('[data-intent]')");
+  const pages = await page.run("history.length");
   await page.click("[data-intent]");
   await page.until("location.pathname.startsWith('/r/') && document.querySelector('.facts')?.innerText.includes('Sample commit')");
+  assert.equal(await page.run("history.length"), pages, "signing in leaves nothing to go back to");
 
   await page.open(service.origin + "/manage/settings");
   await page.click("[data-post='/api/session/end']");
@@ -169,6 +181,45 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.click("[data-intent]");
   await page.until("location.pathname === '/manage/log' && document.querySelectorAll('.log li').length > 8");
   assert.deepEqual(page.errors.filter((e: string) => !/status of 4\d\d/.test(e)), []);
+});
+
+test("a page closes itself after a decision, unless someone wants to keep it", options, async () => {
+  const decide = async () => {
+    const request = await ask({ branch: "feature/map" }, false);
+    const tab = await browser.page(request.body.url); // Like a link that was clicked in another program.
+    await tab.cdp("Page.addScriptToEvaluateOnNewDocument", { source: "{ const from = Date.now(), real = Date.now; Date.now = () => from + (real() - from) * 8; }" });
+    await tab.click("[data-post$='/reject']");
+    await tab.until("/closing in \\d+ s|\\d+ 秒后自动关闭/.test(document.querySelector('[data-close]')?.innerText)");
+    return tab;
+  };
+  const [left, kept] = [await decide(), await decide()];
+  await kept.click("[data-close] button");
+  assert.doesNotMatch(await kept.text(), /\d+ s\b|\d+ 秒/);
+  for (const end = Date.now() + 8000; !(await left.closed()); await new Promise((done) => setTimeout(done, 100))) assert.ok(Date.now() < end, "the page did not close");
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.equal(await kept.closed(), false);
+  // Coming back to it later starts no new countdown.
+  await kept.run("location.reload()");
+  await kept.until("document.readyState === 'complete' && !!document.querySelector('[data-close]')");
+  assert.equal(await kept.run("document.querySelector('[data-close] button').hidden"), true);
+  assert.deepEqual(kept.errors, []);
+});
+
+test("taking back an approval while signed out asks for the passkey first", options, async () => {
+  const mine = newToken();
+  await page.open(service.origin + "/manage/settings");
+  const pairing = await call("/v1/pairings", { name: "desk-02", system: "Linux", tokenDigest: mine.tokenDigest });
+  await page.click("[data-post='/api/session/end']");
+  await page.until("location.pathname === '/'");
+  await page.open(pairing.body.url);
+  await page.click("[data-intent]");
+  await page.until("document.querySelector('.tag.done h1')?.innerText.startsWith('Paired')");
+  await passkey.verified(false);
+  await page.click("[data-post$='/remove']");
+  await page.until("document.querySelector('.status.bad')?.innerText.includes('nothing changed')");
+  await passkey.verified(true);
+  await page.click("[data-post$='/remove']");
+  await page.until("document.querySelector('.tag.closed h1')?.innerText === 'Computer removed'");
 });
 
 test("a browser without passkeys explains the way out", options, async () => {

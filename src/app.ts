@@ -1,7 +1,7 @@
 import { assets, version } from "virtual:assets";
 import { createApi } from "./api/index.ts";
 import { reportInvalid } from "./api/push.ts";
-import { loadDashboard, loadPairing, loadRequest, loadSession, needsSetup } from "./api/views.ts";
+import { isPaired, loadDashboard, loadOutcome, loadPairing, loadRequest, loadSession, needsSetup } from "./api/views.ts";
 import { cleanup } from "./core/cleanup.ts";
 import { siteOrigin } from "./core/passkeys.ts";
 import { loadSettings, switchedOff } from "./core/settings.ts";
@@ -65,11 +65,12 @@ async function show(req: Request, env: Env, url: URL, lang: Language): Promise<R
   const [, kind, id] = /^\/([rp])\/([A-Za-z0-9_-]{22})$/.exec(path) ?? [];
   if (kind === "r" && id) {
     const [found, settings, session] = await Promise.all([loadRequest(env, id), loadSettings(env), loadSession(env, req)]);
-    return page(requestPage(at, found, settings.paused || switchedOff(env), session !== null), found ? 200 : 404);
+    const outcome = found?.status === "approved" ? await loadOutcome(env, id) : null;
+    return page(requestPage(at, found, settings.paused || switchedOff(env), session !== null, outcome), found ? 200 : 404);
   }
   if (kind === "p" && id) {
-    const found = await loadPairing(env, id);
-    return page(pairingPage(at, found), found ? 200 : 404);
+    const [found, session, paired] = await Promise.all([loadPairing(env, id), loadSession(env, req), isPaired(env, id)]);
+    return page(pairingPage(at, found, session !== null, paired), found ? 200 : 404);
   }
   if (path === "/setup") return page(setupPage(at, await needsSetup(env)));
   if (path === "/github") return page(finishGitHubPage(at));
