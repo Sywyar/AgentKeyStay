@@ -1,4 +1,4 @@
-// A stand-in for the parts of Cloudflare that the setup command uses. It runs what was uploaded.
+// A stand-in for the parts of Cloudflare that the setup and upgrade commands use. It runs what was uploaded.
 import assert from "node:assert/strict";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
@@ -76,7 +76,14 @@ export async function fakeCloudflare() {
       const metadata = JSON.parse(await text("metadata"));
       assert.equal(metadata.main_module, "worker.js");
       assert.equal(metadata.compatibility_date, base.compatibilityDate);
-      state.bindings = metadata.bindings;
+      const strict = url.searchParams.get("bindings_inherit") === "strict";
+      state.bindings = (metadata.bindings as (Binding & { version_id?: string })[]).flatMap((one) => {
+        if (one.type !== "inherit") return [one];
+        assert.equal(one.version_id, "latest");
+        const kept = state.bindings?.find(({ name }) => name === one.name);
+        if (!kept && strict) throw { status: 400, code: 10057, message: `The binding ${one.name} cannot be inherited.` };
+        return kept ? [kept] : [];
+      });
       state.uploads++;
       script = await text("worker.js");
       await start(script);

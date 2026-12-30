@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { hostname, platform, release } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,9 +11,10 @@ import { text } from "./text.ts";
 const quote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 const slashes = (path: string) => path.replace(/\\/g, "/");
 
+const program = join(folder, "bin", "agentkeystay.mjs");
+
 /** Keeps a copy that outlives the npx cache, and a small script that Git can start on every system. */
 function install(): string {
-  const program = join(folder, "bin", "agentkeystay.mjs");
   const script = join(folder, "bin", "git-sign");
   const current = fileURLToPath(import.meta.url);
   if (current !== program) writePrivate(program, readFileSync(current));
@@ -26,6 +27,9 @@ exec "$node" ${quote(slashes(program))} "$@"
 `, 0o700);
   return slashes(script);
 }
+
+/** Replaces the program that Git starts. False when this computer has none. */
+export const replaceProgram = (): boolean => existsSync(program) && install() !== "";
 
 function configure(scope: "--local" | "--global", values: Record<string, string>): void {
   for (const [name, value] of Object.entries(values))

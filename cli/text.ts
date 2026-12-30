@@ -7,6 +7,11 @@ const en = {
   Creates the service in your Cloudflare account. Run it yourself, not through an agent.
   With --recover, removes every passkey and creates a new setup link.
 
+agentkeystay upgrade [--name NAME] [--local]
+
+  Brings the service to the version of this program and keeps its keys and settings.
+  With --local, only replaces the signing program on this computer.
+
 agentkeystay pair --server ADDRESS [--name NAME] [--global]
 
   Pairs this computer with your service and sets up signing for the current repository,
@@ -136,6 +141,13 @@ agentkeystay pair --server ADDRESS [--name NAME] [--global]
     deleteWait: "Waiting until it is deleted. Press Enter to skip.",
     deleted: "The token is gone.",
     kept: "The token still works. Delete it later.",
+    leftToken: "The token still works. Use it to try again, or delete it:",
+
+    upgradeTitle: (origin: string) => `Upgrade ${origin}`,
+    newer: "The service is newer than this program. Run: npx agentkeystay@latest upgrade",
+    workerUpgraded: "Worker upgraded, keys and settings kept",
+    upgraded: (origin: string) => `\nDone. ${origin} is up to date.\n`,
+    localUpgraded: "The signing program on this computer is up to date.",
 
     done: (link: string) => `\nDone. Open this link within an hour to register your passkey. The page then guides you.\n\n  ${link}\n`,
   },
@@ -146,6 +158,11 @@ const zh: typeof en = {
 
   在你的 Cloudflare 账号中创建服务。请亲自运行，不要交给 Agent。
   加上 --recover 会清除全部 passkey，并生成新的安装链接。
+
+agentkeystay upgrade [--name 名称] [--local]
+
+  把服务更新到这个程序的版本，保留全部密钥和设置。
+  加上 --local 则只更新这台电脑上的签名程序。
 
 agentkeystay pair --server 地址 [--name 名称] [--global]
 
@@ -275,6 +292,13 @@ agentkeystay pair --server 地址 [--name 名称] [--global]
     deleteWait: "正在等待令牌被删除，按回车可以跳过。",
     deleted: "令牌已失效。",
     kept: "令牌仍然有效，记得稍后删除。",
+    leftToken: "令牌仍然有效，可以用来重试，不用时请删除：",
+
+    upgradeTitle: (origin) => `更新 ${origin}`,
+    newer: "服务的版本比这个程序新，请运行：npx agentkeystay@latest upgrade",
+    workerUpgraded: "Worker 已更新，密钥和设置都已保留",
+    upgraded: (origin) => `\n完成。${origin} 已是最新版本。\n`,
+    localUpgraded: "这台电脑上的签名程序已是最新版本。",
 
     done: (link) => `\n完成。请在一小时内打开这个链接注册 passkey，之后按页面操作。\n\n  ${link}\n`,
   },

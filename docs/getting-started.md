@@ -71,10 +71,18 @@ Add a branch ruleset in GitHub for the default branch of each repository you con
 ## Update
 
 ```bash
-npx agentkeystay upgrade
+npx agentkeystay@latest upgrade
 ```
 
-This replaces the code and updates the database. The signing key, passkeys, paired computers and rules are kept.
+Run it yourself, like `setup`. With a new Cloudflare token it updates the database, replaces the code and asks you to delete the token. The signing key, passkeys, paired computers, rules and settings are kept. If Cloudflare cannot keep all of them, it refuses the upgrade and the old version stays.
+
+If you deployed under another name, add `--name`. If something interrupts the command, run it again.
+
+The command also replaces the signing program on this computer. On every other paired computer, run:
+
+```bash
+npx agentkeystay@latest upgrade --local
+```
 
 ## Remove
 

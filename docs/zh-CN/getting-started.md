@@ -71,10 +71,18 @@ npx agentkeystay setup
 ## 更新
 
 ```bash
-npx agentkeystay upgrade
+npx agentkeystay@latest upgrade
 ```
 
-此命令会替换代码并更新数据库，保留签名密钥、passkey、已配对的电脑和规则。
+和 `setup` 一样，请亲自运行。它凭一枚新的 Cloudflare 令牌更新数据库、替换代码，最后请你删除令牌。签名密钥、passkey、已配对的电脑、规则和设置都会保留。如果 Cloudflare 无法全部保留，就会拒绝更新，旧版本继续运行。
+
+部署时用了其他名称的，加上 `--name`。命令中断后重新运行即可。
+
+这台电脑上的签名程序会一并更新。其他已配对的电脑请分别运行：
+
+```bash
+npx agentkeystay@latest upgrade --local
+```
 
 ## 卸载
 

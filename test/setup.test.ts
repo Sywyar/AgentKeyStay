@@ -2,13 +2,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createPublicKey, verify, webcrypto } from "node:crypto";
-import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, before, beforeEach, mock, test } from "node:test";
 import { NEW_TOKEN_PAGE } from "../cli/cloudflare.ts";
-import { setup, type Release } from "../cli/setup.ts";
+import { setup, upgrade, type Release } from "../cli/setup.ts";
 import { openTerminal, type Terminal } from "../cli/terminal.ts";
 import { useLanguage } from "../cli/text.ts";
 import { bundle, bundleCli } from "../scripts/build.mjs";
@@ -37,7 +37,7 @@ afterEach(async () => {
 });
 
 /** Answers the questions in order. The token is deleted when the command waits for it, unless told otherwise. */
-async function run(answers: string[], options: Parameters<typeof setup>[0] = {}, token = TOKEN, atEnd: "delete" | "skip" | "cancel" | "offline" = "delete") {
+async function run(answers: string[], options: Parameters<typeof setup>[0] = {}, token = TOKEN, atEnd: "delete" | "skip" | "cancel" | "offline" = "delete", command: typeof setup = setup) {
   cloud.state.tokenDeleted = false;
   let text = "";
   const left = [...answers];
@@ -62,7 +62,7 @@ async function run(answers: string[], options: Parameters<typeof setup>[0] = {},
     pause: async () => {},
     close: () => {},
   };
-  const problem = await setup(options, terminal, release).then(() => null, (error: Error) => error.message);
+  const problem = await command(options, terminal, release).then(() => null, (error: Error) => error.message);
   assert.ok(!text.includes(TOKEN) && !problem?.includes(TOKEN), "the token is never shown");
   return { text, problem, unused: left, link: /https:\/\/\S+\/setup#[\w-]{43}/.exec(text)?.[0] };
 }
@@ -272,6 +272,91 @@ test("the language follows the system and can be chosen", async (t) => {
     assert.match(help(env), /在你的 Cloudflare 账号中创建服务/, JSON.stringify(env));
   for (const env of [{ LANG: "C.UTF-8" }, { LANG: "ja_JP.UTF-8" }, { LC_ALL: "en_US.UTF-8", LANG: "zh_CN.UTF-8" }, { AGENTKEYSTAY_LANG: "en", LANG: "zh_CN.UTF-8" }] as Record<string, string>[])
     assert.match(help(env), /Creates the service in your Cloudflare account/, JSON.stringify(env));
+});
+
+const runUpgrade = (options: Parameters<typeof upgrade>[0] = {}) => run([], options, TOKEN, "delete", upgrade);
+/** A later release with another page title and one more table. */
+const later = () => ({ worker: release.worker.replaceAll("Your signing service", "Your upgraded service"), migrations: [...release.migrations, { name: "0002.sql", sql: "CREATE TABLE extra (id INTEGER PRIMARY KEY) STRICT;" }] });
+const migrated = async () => (await (await cloud.database()).prepare("SELECT name FROM migrations ORDER BY name").all<{ name: string }>()).results.map((row) => row.name);
+
+test("an upgrade replaces the code and keeps every key, setting and record", async (t) => {
+  const before = release;
+  t.after(() => void (release = before));
+  const { cookie } = await register((await run(create)).link!, authenticator({ origin: free }));
+  binding("SIGNING").text = "off"; // Changed by hand in Cloudflare.
+  const kept = structuredClone(cloud.state.bindings);
+  cloud.state.schedules = [];
+  release = later();
+  cloud.state.calls = [];
+  const done = await runUpgrade();
+  assert.equal(done.problem, null);
+  assert.deepEqual(cloud.state.bindings, kept);
+  assert.deepEqual(await migrated(), ["0001.sql", "0002.sql"]);
+  assert.equal(cloud.state.schedules.length, 1);
+  assert.match(await (await cloud.handle(free + "/", {})).text(), /Your upgraded service/);
+  assert.equal((await cloud.handle(free + "/manage", { headers: { Cookie: cookie } })).status, 200, "the records are still valid");
+  assert.match(done.text, /\[2\/3\] Upgrade https:[^]*keys and settings kept[^]*\[3\/3\][^]*The token is gone\.\s+Done\. https:\S+ is up to date\.\s*$/);
+  assert.equal(done.link, undefined);
+  const upload = cloud.state.calls.findIndex((call) => /^PUT .*\/scripts\/agentkeystay$/.test(call));
+  assert.ok(cloud.state.calls.findLastIndex((call) => call.endsWith("/query")) < upload, "the tables come before the code");
+  // Doing it again changes nothing.
+  assert.equal((await runUpgrade()).problem, null);
+  assert.deepEqual([cloud.state.bindings, await migrated()], [kept, ["0001.sql", "0002.sql"]]);
+});
+
+test("an upgrade that could lose a key is refused as a whole", async () => {
+  await run(create);
+  const key = binding("SIGNING_KEY");
+  // The key disappears between looking and uploading.
+  cloud.state.before = (call) => {
+    if (/^PUT .*\/scripts\/agentkeystay$/.test(call)) cloud.state.bindings = cloud.state.bindings!.filter((one) => one !== key);
+    return null;
+  };
+  const refused = await runUpgrade();
+  assert.match(refused.problem!, /SIGNING_KEY cannot be inherited.*10057/);
+  assert.match(refused.text, /The token still works[^]*api-tokens\s*$/);
+  assert.equal(cloud.state.uploads, 1);
+});
+
+test("an interrupted upgrade can be repeated", async (t) => {
+  const before = release;
+  t.after(() => void (release = before));
+  await run(create);
+  release = later();
+  cloud.state.before = (call) => (/^PUT .*\/scripts\/agentkeystay$/.test(call) ? "lost" : null);
+  assert.match((await runUpgrade()).problem!, /No usable answer from Cloudflare/);
+  assert.match(await (await cloud.handle(free + "/", {})).text(), /AgentKeyStay/, "the old code runs with the new tables");
+  cloud.state.before = null;
+  assert.equal((await runUpgrade()).problem, null);
+  assert.deepEqual(await migrated(), ["0001.sql", "0002.sql"]);
+});
+
+test("an upgrade needs a service of the same age or older", async (t) => {
+  assert.match((await runUpgrade()).problem!, /no service named agentkeystay/);
+  assert.deepEqual([cloud.state.uploads, cloud.state.databases.length], [0, 0]);
+  assert.match((await runUpgrade({ name: "taken" })).problem!, /another Worker named taken/);
+  await run(create);
+  const before = release;
+  t.after(() => void (release = before));
+  release = later();
+  await runUpgrade();
+  release = before;
+  assert.match((await runUpgrade()).problem!, /newer than this program/);
+  assert.equal(cloud.state.uploads, 2);
+});
+
+test("the program on a paired computer is replaced without a token", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "aks-local-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const program = join(home, "dist", "cli.mjs");
+  await bundleCli({ outfile: program });
+  const start = () => spawnSync(process.execPath, [program, "upgrade", "--local"], { encoding: "utf8", env: { PATH: process.env.PATH, LC_ALL: "C.UTF-8", APPDATA: home, XDG_CONFIG_HOME: home } });
+  assert.match(start().stderr, /This computer is not paired/);
+  const installed = join(home, "agentkeystay", "bin", "agentkeystay.mjs");
+  await mkdir(dirname(installed), { recursive: true });
+  await writeFile(installed, "old");
+  assert.match(start().stdout, /signing program on this computer is up to date/);
+  assert.equal(await readFile(installed, "utf8"), await readFile(program, "utf8"));
 });
 
 test("the token link asks for no more than the setup needs", () => {

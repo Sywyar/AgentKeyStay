@@ -1,20 +1,31 @@
 #!/usr/bin/env node
 import http from "node:http";
 import { parseArgs } from "node:util";
-import { pair } from "./pair.ts";
+import { pair, replaceProgram } from "./pair.ts";
 import { Problem, ServiceError } from "./service.ts";
-import { loadRelease, setup } from "./setup.ts";
+import { loadRelease, setup, upgrade } from "./setup.ts";
 import { actAsSshKeygen } from "./sign.ts";
 import { openTerminal } from "./terminal.ts";
 import { text } from "./text.ts";
+
+async function atTerminal<T>(change: (options: T, ...rest: [ReturnType<typeof openTerminal>, ReturnType<typeof loadRelease>]) => Promise<void>, options: T): Promise<void> {
+  const release = loadRelease();
+  const terminal = openTerminal();
+  await change(options, terminal, release).finally(terminal.close);
+}
 
 async function main(args: string[]): Promise<number> {
   if (args[0] === "-Y") return actAsSshKeygen(args);
   if (args[0] === "setup") {
     const { values } = parseArgs({ args: args.slice(1), options: { name: { type: "string" }, recover: { type: "boolean" } } });
-    const release = loadRelease();
-    const terminal = openTerminal();
-    await setup(values, terminal, release).finally(terminal.close);
+    await atTerminal(setup, values);
+    return 0;
+  }
+  if (args[0] === "upgrade") {
+    const { values } = parseArgs({ args: args.slice(1), options: { name: { type: "string" }, local: { type: "boolean" } } });
+    if (!values.local) await atTerminal(upgrade, values);
+    if (replaceProgram()) console.log(text.setup.localUpgraded);
+    else if (values.local) throw new Problem(text.sign.notPaired);
     return 0;
   }
   if (args[0] !== "pair") {

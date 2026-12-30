@@ -52,6 +52,7 @@ Every commit must be signed. If signing or verification fails, stop and find the
 - Add tests. For security checks, include a test showing that the invalid case is refused.
 - Update the documents that the change affects, and the [changelog](CHANGELOG.md) if users will notice it. User documents exist in English and Chinese. If you can write only one, say so and a maintainer will help with the other.
 - Report only checks that you ran. Leave the others open and say why.
+- A change to the database is a new file in `migrations/`. The previous release has to keep working with it, because an upgrade changes the database first. Never edit a file that was released.
 - Never include real tokens, keys, database IDs or private repository names, even in tests.
 
 Rebase your branch on the latest `master` before review, and do not merge `master` into it. Maintainers merge with a merge commit titled `chore(merge): 合并<主题>分支`.

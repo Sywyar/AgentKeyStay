@@ -1,4 +1,4 @@
-// Creates the service in the owner's Cloudflare account. Every step can be repeated after an interruption.
+// Creates and upgrades the service in the owner's Cloudflare account. Every step can be repeated after an interruption.
 import { createHash, randomBytes, webcrypto } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -15,7 +15,7 @@ type Named = { id: string; name: string };
 type Binding = { type: string; name: string; text?: string; id?: string; database_id?: string };
 /** What is needed to work on one service. */
 type Target = { api: Cloudflare; account: string; name: string; script: string; zones: Named[] };
-type Service = { origin: string; database: string };
+type Service = { origin: string; database: string; bindings: string[] };
 
 const COMPATIBILITY_DATE = "2026-12-08";
 const SETUP_LIFETIME = 3600;
@@ -60,7 +60,7 @@ async function findService({ api, script, name }: Target): Promise<Service | nul
   const database = binding("d1", "DB");
   const [origin, id] = [binding("plain_text", "ORIGIN")?.text, database?.id ?? database?.database_id];
   if (!origin || !id || !binding("secret_key", "SIGNING_KEY")) throw new Problem(text.setup.otherWorker(name));
-  return { origin, database: id };
+  return { origin, database: id, bindings: settings.bindings.map((one) => one.name) };
 }
 
 const query = <T>({ api, account }: Target, database: string, sql: string) =>
@@ -122,20 +122,28 @@ async function chooseIdentity(terminal: Terminal): Promise<Identity> {
   }
 }
 
-/** Finds or creates the database and brings its tables up to date. */
+/** Brings the tables up to date. Refuses a database that a newer release has already changed. */
+async function migrate(target: Target, id: string, migrations: Release["migrations"], check?: (applied: number) => Promise<void>): Promise<void> {
+  await query(target, id, "CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY) STRICT");
+  const [done] = await query<{ name: string }>(target, id, "SELECT name FROM migrations");
+  const applied = new Set(done!.results.map((row) => row.name));
+  await check?.(applied.size);
+  const known = new Set(migrations.map((one) => one.name));
+  if ([...applied].some((one) => !known.has(one))) throw new Problem(text.setup.newer);
+  // Each file and its entry in the list take effect together.
+  for (const migration of migrations.filter((one) => !applied.has(one.name)))
+    await query(target, id, `${migration.sql}\nINSERT INTO migrations (name) VALUES ('${migration.name}');`);
+}
+
+/** Finds or creates the database for a new service. */
 async function prepareDatabase(target: Target, migrations: Release["migrations"]): Promise<string> {
   const { api, account, name } = target;
   const path = `/accounts/${account}/d1/database`;
   const found = (await api<{ uuid: string; name: string }[]>("GET", `${path}?name=${name}`)).find((one) => one.name === name);
   const id = (found ?? (await api<{ uuid: string }>("POST", path, { name }))).uuid;
-  await query(target, id, "CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY) STRICT");
-  const [done] = await query<{ name: string }>(target, id, "SELECT name FROM migrations");
-  const applied = new Set(done!.results.map((row) => row.name));
-  if (applied.size && (await count(target, id, "records")))
-    throw new Problem(text.setup.leftover(name));
-  // Each file and its entry in the list take effect together.
-  for (const migration of migrations.filter((one) => !applied.has(one.name)))
-    await query(target, id, `${migration.sql}\nINSERT INTO migrations (name) VALUES ('${migration.name}');`);
+  await migrate(target, id, migrations, async (applied) => {
+    if (applied && (await count(target, id, "records"))) throw new Problem(text.setup.leftover(name));
+  });
   return id;
 }
 
@@ -144,8 +152,15 @@ function newSetupCode() {
   return { code, digest: createHash("sha256").update(code).digest("base64url"), expires: String(Math.floor(Date.now() / 1000) + SETUP_LIFETIME) };
 }
 
+async function upload({ api, script }: Target, release: Release, bindings: object[], options = ""): Promise<void> {
+  const form = new FormData();
+  form.append("metadata", new Blob([JSON.stringify({ main_module: "worker.js", compatibility_date: COMPATIBILITY_DATE, bindings })], { type: "application/json" }));
+  form.append("worker.js", new Blob([release.worker], { type: "application/javascript+module" }), "worker.js");
+  await api("PUT", script + options, form);
+}
+
 /** Makes all keys in memory and hands them over together with the code. Only Cloudflare has them afterwards. */
-async function deploy({ api, script }: Target, release: Release, database: string, origin: string, { name, email }: Identity) {
+async function deploy(target: Target, release: Release, database: string, origin: string, { name, email }: Identity) {
   const { subtle } = webcrypto;
   const [signing, push] = await Promise.all([
     subtle.generateKey("Ed25519", true, ["sign", "verify"]) as Promise<webcrypto.CryptoKeyPair>,
@@ -161,28 +176,27 @@ async function deploy({ api, script }: Target, release: Release, database: strin
     SETUP_DIGEST: setup.digest,
     SETUP_EXPIRES: setup.expires,
   };
-  const metadata = {
-    main_module: "worker.js",
-    compatibility_date: COMPATIBILITY_DATE,
-    bindings: [
-      { type: "d1", name: "DB", id: database },
-      ...Object.entries(plain).map(([key, text]) => ({ type: "plain_text", name: key, text })),
-      ...Object.entries(secret).map(([key, text]) => ({ type: "secret_text", name: key, text })),
-      {
-        type: "secret_key", name: "SIGNING_KEY", format: "pkcs8", algorithm: { name: "Ed25519" }, usages: ["sign"],
-        key_base64: Buffer.from(await subtle.exportKey("pkcs8", signing.privateKey)).toString("base64"),
-      },
-    ],
-  };
-  const form = new FormData();
-  form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
-  form.append("worker.js", new Blob([release.worker], { type: "application/javascript+module" }), "worker.js");
-  await api("PUT", script, form);
+  await upload(target, release, [
+    { type: "d1", name: "DB", id: database },
+    ...Object.entries(plain).map(([key, text]) => ({ type: "plain_text", name: key, text })),
+    ...Object.entries(secret).map(([key, text]) => ({ type: "secret_text", name: key, text })),
+    {
+      type: "secret_key", name: "SIGNING_KEY", format: "pkcs8", algorithm: { name: "Ed25519" }, usages: ["sign"],
+      key_base64: Buffer.from(await subtle.exportKey("pkcs8", signing.privateKey)).toString("base64"),
+    },
+  ]);
   return setup.code;
 }
 
-/** Makes the service reachable at its one address and starts the daily cleanup. */
-async function publish({ api, account, name, script, zones }: Target, origin: string, terminal: Terminal): Promise<void> {
+async function startCleanup({ api, script }: Target, terminal: Terminal): Promise<void> {
+  await api("PUT", script + "/schedules", [{ cron: "17 3 * * *" }]).catch((error) => {
+    if (!(error instanceof CloudflareError)) throw error;
+    terminal.say(`  ${text.setup.noCleanup} ${error.message}`);
+  });
+}
+
+/** Makes the service reachable at its one address. */
+async function publish({ api, account, name, script, zones }: Target, origin: string): Promise<void> {
   const { hostname } = new URL(origin);
   const free = hostname.endsWith(".workers.dev");
   await api("POST", script + "/subdomain", { enabled: free, previews_enabled: false });
@@ -191,10 +205,6 @@ async function publish({ api, account, name, script, zones }: Target, origin: st
       if (!(error instanceof CloudflareError)) throw error;
       throw new Problem(`${error.message}\n${text.setup.notConnected(hostname)}`);
     });
-  await api("PUT", script + "/schedules", [{ cron: "17 3 * * *" }]).catch((error) => {
-    if (!(error instanceof CloudflareError)) throw error;
-    terminal.say(`  ${text.setup.noCleanup} ${error.message}`);
-  });
 }
 
 /** A new code for a service that has none in use. The digest comes first: an old code must not get more time. */
@@ -220,9 +230,9 @@ async function answers(origin: string, terminal: Terminal): Promise<boolean> {
   return false;
 }
 
-export async function setup(options: { name?: string; recover?: boolean }, terminal: Terminal, release: Release): Promise<void> {
+/** Has the owner create a token, changes one service with it, and waits until the token is deleted again. */
+async function withToken(name = "agentkeystay", terminal: Terminal, change: (target: Target, account: string) => Promise<string>): Promise<void> {
   const t = text.setup;
-  const name = options.name ?? "agentkeystay";
   if (!/^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$/.test(name)) throw new Problem(t.badName);
 
   terminal.say(t.step(1, t.tokenTitle) + "\n" + t.tokenHow(NEW_TOKEN_PAGE));
@@ -231,48 +241,79 @@ export async function setup(options: { name?: string; recover?: boolean }, termi
   if (!/^[\w-]{20,}$/.test(token)) throw new Problem(t.notToken);
   const api = cloudflare(token);
   const accounts = await api<Named[]>("GET", "/accounts?per_page=50");
-  if (!accounts.length) throw new Problem(t.noAccount);
-  const account = await choose(terminal, t.account, accounts);
-  const zones = await api<Named[]>("GET", `/zones?account.id=${account.id}&status=active&per_page=50`);
-  const target: Target = { api, account: account.id, name, script: `/accounts/${account.id}/workers/scripts/${name}`, zones };
-
-  const service = await findService(target);
-  let origin: string;
-  let code: string;
-  if (service) {
-    ({ origin } = service);
-    const passkeys = await count(target, service.database, "records WHERE kind = 'passkey'");
-    if (passkeys && !options.recover) throw new Problem(t.exists(origin));
-    terminal.say(t.step(2, passkeys ? t.recoverTitle(origin) : t.continueTitle(origin)));
-    if (passkeys) {
-      if (!(await agreed(terminal, t.remove(passkeys)))) throw new Problem(t.unchanged);
-      await query(target, service.database, "DELETE FROM records WHERE kind IN ('passkey', 'session', 'intent')");
-    }
-    await publish(target, origin, terminal);
-    code = await renewSetup(target);
-  } else {
-    if (options.recover) throw new Problem(t.noService(name));
-    terminal.say(t.step(2, t.createTitle));
-    origin = "https://" + (await chooseAddress(target, terminal));
-    const author = await chooseIdentity(terminal);
-    terminal.say(t.summary(account.name, name, origin, author));
-    if (!(await agreed(terminal, t.create))) throw new Problem(t.notCreated);
-    const database = await prepareDatabase(target, release.migrations);
-    terminal.say("  " + t.databaseReady);
-    code = await deploy(target, release, database, origin, author);
-    terminal.say("  " + t.workerReady);
-    await publish(target, origin, terminal);
+  let last: string;
+  try {
+    if (!accounts.length) throw new Problem(t.noAccount);
+    const account = await choose(terminal, t.account, accounts);
+    const zones = await api<Named[]>("GET", `/zones?account.id=${account.id}&status=active&per_page=50`);
+    last = await change({ api, account: account.id, name, script: `/accounts/${account.id}/workers/scripts/${name}`, zones }, account.name);
+  } catch (error) {
+    terminal.say(`\n${t.leftToken}\n  ${TOKENS_PAGE}\n`);
+    throw error;
   }
-  terminal.say("  " + ((await answers(origin, terminal)) ? t.addressReady : t.addressLate));
 
-  // The token could replace the whole service, so it should not outlive the setup.
+  // The token could replace the whole service, so it should not outlive the change.
   terminal.say(t.step(3, t.deleteTitle) + "\n" + t.deleteHow(TOKENS_PAGE));
   terminal.browse(TOKENS_PAGE);
   const refused = () => api("GET", "/accounts?per_page=5").then(() => false, (error) => error instanceof CloudflareError);
-  // The service exists now, so its link has to appear even after Ctrl+C.
+  // The change is made, so its result has to appear even after Ctrl+C.
   const gone = await terminal.waitFor(t.deleteWait, refused).catch(() => false);
   terminal.say("  " + (gone ? t.deleted : t.kept));
 
   // Last, so that it is the only thing left to do.
-  terminal.say(t.done(`${origin}/setup#${code}`));
+  terminal.say(last);
 }
+
+export const setup = (options: { name?: string; recover?: boolean }, terminal: Terminal, release: Release): Promise<void> =>
+  withToken(options.name, terminal, async (target, account) => {
+    const t = text.setup;
+    const { name } = target;
+    const service = await findService(target);
+    let origin: string;
+    let code: string;
+    if (service) {
+      ({ origin } = service);
+      const passkeys = await count(target, service.database, "records WHERE kind = 'passkey'");
+      if (passkeys && !options.recover) throw new Problem(t.exists(origin));
+      terminal.say(t.step(2, passkeys ? t.recoverTitle(origin) : t.continueTitle(origin)));
+      if (passkeys) {
+        if (!(await agreed(terminal, t.remove(passkeys)))) throw new Problem(t.unchanged);
+        await query(target, service.database, "DELETE FROM records WHERE kind IN ('passkey', 'session', 'intent')");
+      }
+      await publish(target, origin);
+      await startCleanup(target, terminal);
+      code = await renewSetup(target);
+    } else {
+      if (options.recover) throw new Problem(t.noService(name));
+      terminal.say(t.step(2, t.createTitle));
+      origin = "https://" + (await chooseAddress(target, terminal));
+      const author = await chooseIdentity(terminal);
+      terminal.say(t.summary(account, name, origin, author));
+      if (!(await agreed(terminal, t.create))) throw new Problem(t.notCreated);
+      const database = await prepareDatabase(target, release.migrations);
+      terminal.say("  " + t.databaseReady);
+      code = await deploy(target, release, database, origin, author);
+      terminal.say("  " + t.workerReady);
+      await publish(target, origin);
+      await startCleanup(target, terminal);
+    }
+    terminal.say("  " + ((await answers(origin, terminal)) ? t.addressReady : t.addressLate));
+    return t.done(`${origin}/setup#${code}`);
+  });
+
+export const upgrade = (options: { name?: string }, terminal: Terminal, release: Release): Promise<void> =>
+  withToken(options.name, terminal, async (target) => {
+    const t = text.setup;
+    const service = await findService(target);
+    if (!service) throw new Problem(t.noService(target.name));
+    terminal.say(t.step(2, t.upgradeTitle(service.origin)));
+    // The tables come first: the old code works with the new ones, but not the other way round.
+    await migrate(target, service.database, release.migrations);
+    terminal.say("  " + t.databaseReady);
+    // Nobody has a copy of the keys. Cloudflare carries everything over, or refuses the whole upload.
+    await upload(target, release, service.bindings.map((name) => ({ type: "inherit", name, version_id: "latest" })), "?bindings_inherit=strict");
+    terminal.say("  " + t.workerUpgraded);
+    await startCleanup(target, terminal);
+    terminal.say("  " + ((await answers(service.origin, terminal)) ? t.addressReady : t.addressLate));
+    return t.upgraded(service.origin);
+  });
