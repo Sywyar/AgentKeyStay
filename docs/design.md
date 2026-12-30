@@ -52,9 +52,26 @@ The page follows the system's light or dark setting. Text has a contrast of at l
 
 - Use the system's own fonts. Pages load nothing from other sites.
 - Pairing codes and commit IDs use a monospaced font.
+- No text is smaller than 15 px. Grey is for details such as times, never for instructions.
 - One screen asks for one decision. The code to compare comes first, then the facts, then the buttons.
 - Pages work from 320 px wide. Buttons are at least 44 px high.
 - Movement is limited to the tag settling when a page opens, and is off when the system asks for less motion.
+
+## Show, do not explain
+
+A page has no introductions, hints or footnotes. If something needs a sentence to be understood, change how it is shown.
+
+| To say | Show |
+| --- | --- |
+| Which name and email end up in commits, and whether they are Verified | A commit as GitHub lists it, with its badge |
+| What an agent gets and does not get | One label for each ability, with the missing ones struck through |
+| What an app may do | A table of permissions with switches |
+| What to enter on another site | The same fields, with the names they have there |
+| That a choice is not possible | The choice, disabled |
+| That something is missing | An empty place for it, or a tile that names the next action |
+| What a button will do | A question that names the effect: "Stop every agent from signing?" |
+
+Explanations appear in one case only: something went wrong or needs attention now. They stand next to the action that solves it.
 
 ## Voice
 
@@ -63,10 +80,10 @@ Calm, exact and brief. Write for someone who was interrupted and has ten seconds
 | Do | Avoid |
 | --- | --- |
 | Name the action: "Approve with passkey", "Revoke" | "OK", "Confirm", "Submit" |
-| Say what stays the same: "Its changes are still there" | Leaving people to wonder what was lost |
-| Say what is not verified: "Reason given by the agent · Not verified" | Repeating an agent's words as fact |
-| Say what to do next: "Run the pairing command again" | Error codes and "Something went wrong" |
-| State limits plainly: "You have only one passkey" | "100% secure", "military-grade", alarm for its own sake |
+| After a failure, say what stays the same: "Nothing changed" | Leaving people to wonder what was lost |
+| Mark what is not verified: "The agent says · Not verified" | Repeating an agent's words as fact |
+| Say what to do next: "Pairing expired. Run the command again" | Error codes and "Something went wrong" |
+| State limits plainly: "Signing is paused" | "100% secure", "military-grade", alarm for its own sake |
 
 Use one word for one thing:
 

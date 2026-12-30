@@ -37,7 +37,7 @@ flowchart LR
 6. **Use.** For each commit, the Worker checks the grant, the parent commit and the identity, then signs. It records the signature before returning it.
 7. **End.** The grant ends when the client ends it, you revoke it or it expires.
 
-If a reply is lost, the client can send the same commit again and receives the same signature.
+If a reply is lost, the client can send the same request or commit again and receives the same answer.
 
 ## Request types
 
@@ -120,6 +120,6 @@ The Worker sees only the commit itself. When a merge brings in local commits tha
 
 ## Open questions
 
-- **Free plan.** Passkey checks and GitHub App tokens need cryptography within the plan's CPU limit of 10 ms per request. This has to be measured.
+- **Free plan.** The plan allows 10 ms of CPU time per request. In a first trial on that plan, most requests took 1 to 5 ms, but passkey checks, signing and requests that ask GitHub took 7 to 40 ms. None was stopped, but they have to become faster to fit the limit.
 - **Organization repositories.** The data model separates the signer from the repository owner, but the rules for shared repositories are undecided.
 - **Independent log.** Copying the log to a place outside the Cloudflare account would help after an account is compromised.
