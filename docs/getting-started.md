@@ -31,16 +31,20 @@ npx agentkeystay setup
 
 Run this yourself in a trusted terminal, not through an agent. The command will:
 
-1. Ask you to sign in to Cloudflare, choose the address and enter the name and email for your commits.
-2. Create a Worker and a D1 database.
-3. Generate an Ed25519 signing key in memory and store it in the Worker as a non-exportable key. The private key is not written to disk.
-4. Print the public key and a one-time setup link.
+1. Open Cloudflare with a form for an API token that has only the permissions it needs. Create the token and paste it. It stays in memory and is not shown or saved.
+2. Ask for the address and for the name and email of your commits, then show everything before it creates anything.
+3. Create a D1 database and a Worker.
+4. Generate an Ed25519 signing key in memory and store it in the Worker as a non-exportable key. The private key is not written to disk.
+5. Print the public key and a one-time setup link.
+6. Ask you to delete the token and wait until it no longer works. The token could replace the service, so do not keep it.
+
+If something interrupts the command, run it again. It continues where it stopped and never replaces an existing service. To run a second service, for example for testing, add `--name`.
 
 There is no copy of the private key. If the Worker is deleted, the key is gone and you [create a new one](security.md#replacing-the-signing-key).
 
 ## 3. Register your passkeys
 
-Open the setup link and register your first device, then add a second. The link works once and expires, so a stranger who finds the address cannot claim your service.
+Open the setup link and register your first device, then add a second. The link works once and expires after an hour, so a stranger who finds the address cannot claim your service.
 
 If the page says that the browser is not supported, open it in current Chrome, Edge or Safari. Browsers built into chat apps often do not support passkeys. There is no password fallback, because an agent could type a password.
 
@@ -52,7 +56,7 @@ On the management page, choose **Connect GitHub**. The page guides you through t
 
 1. **Create a private GitHub App.** It belongs to you and asks for read and write access to repository contents. Access to workflow files is optional. When GitHub sends you back, finish with your passkey.
 2. **Choose repositories.** Start with one test repository. You can add more later in GitHub.
-3. **Add the public key.** In [GitHub's SSH key settings](https://github.com/settings/ssh/new), choose **Signing Key** as the key type and paste the public key from step 2. The email used for commits must be verified on your GitHub account.
+3. **Add the public key.** In [GitHub's SSH key settings](https://github.com/settings/ssh/new), choose **Signing Key** as the key type and paste the public key from the page. The email used for commits must be verified on your GitHub account.
 
 ## 5. Protect important branches
 

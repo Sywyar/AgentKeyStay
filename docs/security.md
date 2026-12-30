@@ -58,7 +58,7 @@ The service requires the passkey to confirm that it verified you, but it cannot 
 
 ### Database write access can still cause harm
 
-Someone who can write to the database cannot create or widen a grant. They could delete records, block signing, or restore an earlier copy of a record, such as a grant that was revoked but has not expired. Deleting a repository's rules returns it to the defaults, which may be looser than what you chose. The pause switch on the management page is also stored there. If you suspect the database, turn signing off in the Worker's settings in Cloudflare instead.
+Someone who can write to the database cannot create or widen a grant. They could delete records, block signing, or restore an earlier copy of a record, such as a grant that was revoked but has not expired. Deleting a repository's rules returns it to the defaults, which may be looser than what you chose. The pause switch on the management page is also stored there. If you suspect the database, open the Worker's settings in Cloudflare and change the variable `SIGNING` to `off` instead.
 
 ### Anyone who knows the address can send a request
 
@@ -71,7 +71,7 @@ The log is stored in the same Cloudflare account as the service. Someone who con
 ## Recommendations
 
 - Turn on two-factor authentication for Cloudflare and GitHub.
-- Do not give agents Cloudflare credentials or connectors that can deploy Workers or edit the database.
+- Do not give agents Cloudflare credentials or connectors that can deploy Workers or edit the database. Delete the token that `setup` asked for as soon as it is done.
 - Protect default and release branches with GitHub rulesets.
 - Let the GitHub App access only the repositories you need.
 - Register two passkeys on different devices.
@@ -93,7 +93,7 @@ Sign in with another passkey and remove the lost one.
 
 ### You lost every passkey
 
-Run `npx agentkeystay setup --recover` on a trusted computer. It uses your Cloudflare sign-in to remove all passkeys and create a new one-time setup link. This is why the Cloudflare account must be well protected.
+Run `npx agentkeystay setup --recover` on a trusted computer. With a new Cloudflare token, it removes all passkeys, ends all sessions and creates a new one-time setup link. Paired computers, rules and the signing key stay. This is why the Cloudflare account must be well protected.
 
 ### Replacing the signing key
 

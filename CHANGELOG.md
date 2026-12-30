@@ -12,6 +12,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rele
 - Connection to GitHub through a private app that you create and own
 - Signing of commits, including merges, rebases, and the first commit of an empty repository
 - Push tokens for a single repository, and signed tags that never replace an existing one
+- `agentkeystay setup`, which creates the service in your Cloudflare account, continues after an interruption, and recovers from lost passkeys
 - `agentkeystay pair`, which sets up plain `git commit` on a computer
 - Browser notifications for requests from paired computers
 - Documentation in English and Chinese
