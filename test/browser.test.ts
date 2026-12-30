@@ -33,6 +33,7 @@ before(async () => {
   if (!available) return;
   [service, browser] = await Promise.all([start(), launch()]);
   const repository = service.github.addRepository("weather-app");
+  service.github.addRepository("a-new-project");
   const first = service.github.addCommit(repository, "Sample commit", [], "main");
   for (const branch of ["feature/map", "feature/later"]) repository.branches.set(branch, first);
   page = await browser.page();
@@ -73,7 +74,7 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.click("[data-connect]");
   await page.until("location.pathname === '/manage/github' && document.querySelectorAll('.stages .ready').length === 2");
   assert.equal(service.github.state.app!.permissions.workflows, "write");
-  assert.equal(await page.run("document.querySelector('.names').innerText"), "weather-app");
+  assert.equal(await page.run("document.querySelector('.names').innerText"), "weather-app\na-new-project");
   assert.equal(await page.run("document.querySelector('.preview .badge').innerText"), "Unverified");
   // GitHub also returns to this address after a change of repositories. There is nothing to confirm then.
   service.github.signingKeys.push((await page.run("document.getElementById('public-key').textContent")).replace(" AgentKeyStay", ""));
@@ -146,10 +147,46 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
 
   // A rule change needs the passkey and then applies to the next request.
   await page.open(service.origin + "/manage/rules");
-  await page.click("[data-rule*='default_branch'] label:has([value=auto])");
-  await page.click("[data-rule*='default_branch'] button");
-  await page.until("document.readyState === 'complete' && document.querySelector(\"[data-rule*='default_branch'] [value=auto]\")?.defaultChecked");
+  const choose = (action: string, mode: string) => page.click(`[data-action=${action}] label:has([value=${mode}])`);
+  const checked = () => page.run("Object.fromEntries([...document.querySelectorAll('[data-action] input:checked')].map((input) => [input.name, input.value]))");
+  const hidden = (selector: string) => page.run(`document.querySelector("${selector}").hidden`);
+  const saved = (text: string) => page.until(`document.readyState === 'complete' && location.pathname === '/manage/rules' && document.querySelector('main').innerText.includes('${text}')`);
+  assert.equal(await hidden("[data-save]"), true);
+  await choose("default_branch", "auto");
+  await choose("tag", "never");
+  await page.click("[data-save]");
+  await page.until("document.readyState === 'complete' && document.querySelector('[data-action=default_branch] [value=auto]')?.defaultChecked");
   assert.equal((await ask({})).body.status, "approved");
+
+  // The same for some repositories. The list comes from GitHub, so they need not have asked for anything yet.
+  await page.open(service.origin + "/manage/repositories");
+  assert.equal(await page.run("[...document.querySelectorAll('[data-repository]')].length"), 2);
+  assert.equal(await page.run("document.querySelector('[data-action]').disabled"), true);
+  await page.run("(() => { const field = document.querySelector('[data-search]'); field.value = 'WEATHER'; field.dispatchEvent(new Event('input')); })()");
+  await page.click("[data-all]");
+  assert.match(await page.text(), /1 selected/);
+  assert.deepEqual(await checked(), { branch: "auto", default_branch: "auto", temporary: "ask", workflow: "ask", initial: "ask", tag: "never" });
+  await choose("branch", "ask");
+  await page.click("[data-save]");
+  await saved("lin/weather-app");
+  assert.equal((await ask({ branch: "fix/one" })).body.status, "pending");
+  // Together with a repository that differs, nothing is marked for that rule, and other choices stay as they are.
+  await page.click(".rows a");
+  await page.until("location.search.startsWith('?r=') && document.querySelector('[data-chosen]')?.innerText === '1 selected'");
+  assert.equal(await hidden("[data-follow]"), false);
+  await page.click("[data-all]");
+  assert.equal((await checked()).branch, undefined);
+  assert.equal(await page.run("[...document.querySelectorAll('[data-mixed]')].filter((chip) => !chip.hidden).length"), 1);
+  assert.equal(await hidden("[data-save]"), true);
+  await choose("tag", "ask");
+  await page.click("[data-save]");
+  await saved("lin/a-new-project");
+  assert.equal((await ask({ branch: "fix/two" })).body.status, "pending");
+  await page.open(service.origin + "/manage/repositories");
+  await page.click("[data-all]");
+  await page.click("[data-follow]");
+  await page.until("document.readyState === 'complete' && location.pathname === '/manage/rules' && !document.querySelector('.rows')");
+  assert.equal((await ask({ branch: "fix/three" })).body.status, "approved");
 
   // Pausing stops approval. Resuming needs the passkey.
   await page.open(service.origin + "/manage/settings");

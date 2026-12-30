@@ -1,8 +1,9 @@
-import { RULES, type AccessRequest, type Action, type Device, type Grant, type LogEvent, type Passkey, type PushSubscriptionRecord, type Rules, type Settings } from "../core/types.ts";
+import { RULES, type AccessRequest, type Action, type Device, type Grant, type LogEvent, type Mode, type Modes, type Passkey, type PushSubscriptionRecord, type Rules, type Settings } from "../core/types.ts";
+import { modeOf, ownModes } from "../core/rules.ts";
 import { html, type Html } from "./html.ts";
 import { requestTone } from "./focus.ts";
 import { icon, type Icon } from "./icons.ts";
-import { line, managePage, modeChip, status, time, type Page } from "./layout.ts";
+import { managePage, modeChip, status, time, type Page } from "./layout.ts";
 import { TEXTS as notices } from "../push/message.ts";
 import { duration, fill, texts, type Text } from "./text.ts";
 
@@ -12,7 +13,7 @@ export type Dashboard = {
   pending: AccessRequest[];
   devices: Device[];
   passkeys: Passkey[];
-  rules: Rules[];
+  rules: Rules;
   push: PushSubscriptionRecord[];
   events: LogEvent[];
 };
@@ -53,12 +54,13 @@ function entry(e: LogEvent, t: Text): Html {
   const label = t.events[e.kind === "request.approved" && d.auto === true ? "request.approved.auto" : e.kind] ?? e.kind;
   const facts = [
     d.client ?? d.name,
+    d.all === true && t.manage.allRepositories,
     d.repository,
     d.tag ?? d.branch,
     typeof d.commit === "string" && d.commit.slice(0, 7),
     typeof d.action === "string" && t.manage.actions[d.action as Action],
     typeof d.access === "string" && t.manage.access[d.access as keyof Text["manage"]["access"]],
-    typeof d.mode === "string" && t.manage.modes[d.mode as keyof Text["manage"]["modes"]],
+    typeof d.mode === "string" && (d.mode === "follow" ? t.manage.followAll : t.manage.modes[d.mode as Mode]),
   ].filter((fact) => typeof fact === "string" && fact !== "");
   return html`<li class="${alarming.has(e.kind) ? "alarm" : ""}"><b>${label}</b><span>${facts.join(" · ")}</span>${time(e.at)}</li>`;
 }
@@ -106,27 +108,60 @@ ${status}
 const actionOrder: Action[] = ["branch", "default_branch", "temporary", "workflow", "initial", "tag"];
 const modeOrder = ["auto", "ask", "never"] as const;
 
-/** All modes are shown. The ones that an action does not allow cannot be chosen. */
-function ruleTable(name: string, id: string, modes: Rules["modes"], t: Text): Html {
+/** All modes are shown. The ones that an action does not allow cannot be chosen. The script fills in what applies to a selection. */
+function ruleForm(title: Html, modes: Modes | null, page: "all" | "some", t: Text, all: Modes): Html {
   const m = t.manage;
-  return html`<section class="repo"><h2 class="section">${name}</h2>${actionOrder.map((action) => {
-    const now = modes[action] ?? RULES[action].default;
-    const { choices } = RULES[action];
-    return html`<fieldset class="rule" data-rule="${intent({ kind: "rule.set", repositoryId: id, action })}"><legend>${m.actions[action]}</legend>
-<div class="choices">${modeOrder.map((mode) => html`<label><input type="radio" name="${id}-${action}" value="${mode}"${mode === now ? html` checked` : ""}${choices.includes(mode) ? "" : html` disabled`}><span>${m.modes[mode]}</span></label>`)}</div>
-<button class="button primary" hidden>${m.save}</button>${status}</fieldset>`;
-  })}</section>`;
+  return html`<section class="repo" data-rules="${JSON.stringify(all)}" data-for="${page}">${title}${actionOrder.map((action) =>
+    html`<fieldset class="rule" data-action="${action}"${modes ? "" : html` disabled`}><legend>${m.actions[action]}${page === "some" && html` <span class="chip" data-mixed hidden>${m.mixed}</span>`}</legend>
+<div class="choices">${modeOrder.map((mode) => html`<label><input type="radio" name="${action}" value="${mode}"${modes?.[action] === mode ? html` checked` : ""}${RULES[action].choices.includes(mode) ? "" : html` disabled`}><span>${m.modes[mode]}</span></label>`)}</div></fieldset>`)}
+<div class="actions"><button class="button primary" data-save data-go="/manage/rules" hidden>${m.save}</button>${page === "some" && html`<button class="button plain" data-follow data-go="/manage/rules" hidden>${m.followAll}</button>`}</div>${status}</section>`;
 }
+
+const scopes = (current: "all" | "some", t: Text) => {
+  const m = t.manage;
+  const link = (name: typeof current, href: string, label: string) => html`<a href="${href}"${name === current ? html` aria-current="page"` : ""}>${label}</a>`;
+  return html`<h1>${m.nav.rules}</h1><nav class="scopes" aria-label="${m.nav.rules}">${link("all", "/manage/rules", m.allRepositories)}${link("some", "/manage/repositories", m.someRepositories)}</nav>`;
+};
+
+const modesForAll = (rules: Rules): Modes => Object.fromEntries(actionOrder.map((action) => [action, modeOf(rules, action, "")]));
 
 export function rulesPage(page: ManageContext, d: Dashboard): Html {
   const t = texts[page.lang];
   const m = t.manage;
-  const repositories = new Map<string, string>();
-  for (const x of [...d.grants, ...d.pending]) repositories.set(String(x.subject.repositoryId), x.subject.repository);
-  for (const r of d.rules) repositories.set(r.id, r.repository);
-  const sorted = [...repositories].sort((a, b) => a[1].localeCompare(b[1]));
-  return managePage(page, "rules", html`<h1>${m.nav.rules}</h1>
-${sorted.length ? sorted.map(([id, name]) => ruleTable(name, id, d.rules.find((r) => r.id === id)?.modes ?? {}, t)) : html`<section><h2 class="section">${m.rulesDefault}</h2><dl class="lines">${actionOrder.map((action) => line(m.actions[action]!, modeChip(RULES[action].default, t)))}</dl></section>`}`);
+  const all = modesForAll(d.rules);
+  // Repositories that were set together are shown together.
+  const groups = new Map<string, { ids: string[]; names: string[]; modes: Modes }>();
+  for (const [id, { name, modes }] of Object.entries(d.rules.repositories).sort(([, a], [, b]) => a.name.localeCompare(b.name))) {
+    const key = JSON.stringify(actionOrder.map((action) => modes[action]));
+    const group = groups.get(key) ?? { ids: [], names: [], modes };
+    groups.set(key, group);
+    group.ids.push(id);
+    group.names.push(name);
+  }
+  return managePage(page, "rules", html`${scopes("all", t)}${ruleForm(html`<h2 class="section">${m.everywhere}</h2>`, all, "all", t, all)}
+${groups.size > 0 && html`<section><h2 class="section">${m.ownRules}</h2><ul class="rows">${[...groups.values()].map(({ ids, names, modes }) => html`<li>${icon("repository")}<div><b>${names.slice(0, 4).join(", ")}${names.length > 4 && ` +${names.length - 4}`}</b>
+<p class="modes">${actionOrder.filter((action) => modes[action]).map((action) => html`<span>${m.actions[action]} ${modeChip(modes[action]!, t)}</span>`)}</p></div><a class="button plain" href="/manage/repositories?r=${ids.join(".")}">${m.change}</a></li>`)}</ul></section>`}`);
+}
+
+/** One set of rules for any number of repositories. The list is null when GitHub did not answer. */
+export function repositoriesPage(page: ManageContext, d: Dashboard, list: { id: string; name: string }[] | null, chosen: string[]): Html {
+  const t = texts[page.lang];
+  const m = t.manage;
+  const names = new Map(Object.entries(d.rules.repositories).map(([id, { name }]) => [id, name]));
+  if (!list) for (const { subject } of [...d.grants, ...d.pending]) names.set(String(subject.repositoryId), subject.repository);
+  for (const { id, name } of list ?? []) names.set(id, name);
+  const sorted = [...names].sort(([, a], [, b]) => a.localeCompare(b));
+  const problem = list === null && html`<p class="alert">${t.github.unknown}</p>`;
+  if (!sorted.length)
+    return managePage(page, "rules", html`${scopes("some", t)}${problem || html`<section class="slot"><p>${t.github.none}</p><a class="button plain" href="/manage/github">${page.github ? t.github.choose : m.connectGitHub}</a></section>`}`, t.github.choose);
+  return managePage(page, "rules", html`${scopes("some", t)}${problem}<div class="pick"><section class="picker">
+<input type="search" data-search placeholder="${m.search}" aria-label="${m.search}" autocomplete="off">
+<label class="check all"><input type="checkbox" data-all>${m.selectAll}</label>
+<ul>${sorted.map(([id, name]) => {
+    const own = ownModes(d.rules, id);
+    return html`<li><label class="check"><input type="checkbox" value="${id}" data-repository="${JSON.stringify({ name, modes: own })}"${chosen.includes(id) ? html` checked` : ""}><span>${name}</span>${Object.keys(own).length > 0 && html`<span class="chip">${m.ownRules}</span>`}</label></li>`;
+  })}</ul></section>
+${ruleForm(html`<h2 class="section" data-chosen data-template="${m.chosen}" aria-live="polite">${fill(m.chosen, { n: 0 })}</h2>`, null, "some", t, modesForAll(d.rules))}</div>`, t.github.choose);
 }
 
 export function logPage(page: ManageContext, d: Dashboard): Html {

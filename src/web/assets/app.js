@@ -207,19 +207,62 @@ document.addEventListener("click", async (event) => {
     } catch {
       getSelection().selectAllChildren(source); // Clipboard access was refused. The text can be copied by hand.
     }
-  } else if (button.parentElement.matches("[data-rule]")) {
-    const mode = $("input:checked", button.parentElement).value;
-    run(button, text.working, async () => {
-      await confirm({ ...JSON.parse(button.parentElement.dataset.rule), mode });
-    });
   }
 });
 
-// Rules: offer to save only when the choice differs from the saved one.
-for (const rule of $$("[data-rule]"))
-  rule.addEventListener("change", () => {
-    $("button", rule).hidden = $("input:checked", rule).defaultChecked;
+// Rules for all repositories, or for the selected ones. Several changes are saved with one check.
+const rules = $("[data-rules]");
+if (rules) {
+  const all = JSON.parse(rules.dataset.rules);
+  const boxes = $$("[data-repository]");
+  const groups = $$("[data-action]", rules);
+  const [save, follow, search, every, title] = ["[data-save]", "[data-follow]", "[data-search]", "[data-all]", "[data-chosen]"].map((name) => $(name));
+  const some = rules.dataset.for === "some";
+  const chosen = () => boxes.filter((box) => box.checked).map((box) => ({ id: box.value, ...JSON.parse(box.dataset.repository) }));
+  const saved = {};
+  const changed = () => Object.fromEntries(groups.map((group) => [group.dataset.action, $("input:checked", group)?.value]).filter(([action, mode]) => mode && mode !== saved[action]));
+  const offer = () => (save.hidden = Object.keys(changed()).length === 0);
+  const shown = () => boxes.filter((box) => !box.closest("li").hidden);
+  const show = () => {
+    const list = some ? chosen() : [{ modes: {} }];
+    for (const group of groups) {
+      const { action } = group.dataset;
+      // Where the selected repositories differ, nothing is marked, and nothing changes unless the owner chooses.
+      const modes = new Set(list.map((one) => one.modes[action] ?? all[action]));
+      saved[action] = modes.size === 1 ? [...modes][0] : null;
+      for (const input of $$("input", group)) input.checked = input.value === saved[action];
+      group.disabled = list.length === 0;
+      if (some) $("[data-mixed]", group).hidden = modes.size < 2;
+    }
+    offer();
+    if (!some) return;
+    follow.hidden = !list.some((one) => Object.keys(one.modes).length);
+    title.textContent = fill(title.dataset.template, { n: list.length });
+    const visible = shown();
+    const marked = visible.filter((box) => box.checked).length;
+    every.checked = marked > 0 && marked === visible.length;
+    every.indeterminate = marked > 0 && marked < visible.length;
+  };
+  const send = (button, modes) =>
+    run(button, text.working, async () => {
+      const repositories = some ? chosen().map(({ id, name }) => ({ id, name })) : "all";
+      await confirm({ kind: "rule.set", repositories, modes });
+    });
+  rules.addEventListener("change", offer);
+  save.addEventListener("click", () => send(save, changed()));
+  follow?.addEventListener("click", () => send(follow, null));
+  for (const box of boxes) box.addEventListener("change", show);
+  every?.addEventListener("change", () => {
+    for (const box of shown()) box.checked = every.checked;
+    show();
   });
+  search?.addEventListener("input", () => {
+    const wanted = search.value.trim().toLowerCase();
+    for (const box of boxes) box.closest("li").hidden = !JSON.parse(box.dataset.repository).name.toLowerCase().includes(wanted);
+    show();
+  });
+  show();
+}
 
 // The form that creates the GitHub App sends one of two descriptions.
 for (const box of $$("[data-manifest]"))

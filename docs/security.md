@@ -58,7 +58,7 @@ The service requires the passkey to confirm that it verified you, but it cannot 
 
 ### Database write access can still cause harm
 
-Someone who can write to the database cannot create or widen a grant. They could delete records, block signing, or restore an earlier copy of a record, such as a grant that was revoked but has not expired. Deleting a repository's rules returns it to the defaults, which may be looser than what you chose. The pause switch on the management page is also stored there. If you suspect the database, open the Worker's settings in Cloudflare and change the variable `SIGNING` to `off` instead.
+Someone who can write to the database cannot create or widen a grant. They could delete records, block signing, or restore an earlier copy of a record, such as a grant that was revoked but has not expired. Deleting the rules returns every repository to the defaults, which may be looser than what you chose. The pause switch on the management page is also stored there. If you suspect the database, open the Worker's settings in Cloudflare and change the variable `SIGNING` to `off` instead.
 
 ### Anyone who knows the address can send a request
 

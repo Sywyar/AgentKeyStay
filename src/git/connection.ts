@@ -116,7 +116,8 @@ export type GitHubView = {
     slug: string;
     owner: string;
     state: "ready" | "deleted" | "unknown";
-    repositories: { count: number; names: string[] } | null;
+    /** `all`: every repository of the account, also later ones. */
+    repositories: { count: number; names: string[]; all: boolean } | null;
     workflows: boolean | null;
     /** What the account uses the public key for. GitHub's form offers "Authentication Key" first, which does not verify commits. */
     key: "signing" | "login" | "missing" | null;
@@ -141,6 +142,41 @@ function manifest(env: Env, name: string, workflows: boolean): string {
   });
 }
 
+const INSTALLATIONS = "/app/installations?per_page=100";
+/** The owner's own installation in the answer to `INSTALLATIONS`. */
+const ownInstallation = ({ data }: Reply, owner: Account) => (data as any[]).find((one) => one.account?.id === owner.id && !one.suspended_at);
+
+/** A token that can list repositories and nothing else. Null when GitHub refuses. */
+async function listingToken(app: string, installation: { id: number }): Promise<string | null> {
+  const { status, data } = await github(app, "POST", `/app/installations/${Number(installation.id)}/access_tokens`, { permissions: { metadata: "read" } });
+  return status === 201 ? String(data.token) : null;
+}
+
+const PAGE = 100;
+const MAX_PAGES = 10;
+
+/** Every repository that the app can use. Null when GitHub did not say. */
+export async function listRepositories(env: Env): Promise<{ id: string; name: string }[] | null> {
+  try {
+    const { app: record, token: app } = await loadApp(env);
+    const found = await github(app, "GET", INSTALLATIONS);
+    if (found.status !== 200) return null;
+    const installation = ownInstallation(found, record.owner);
+    if (!installation) return [];
+    const token = await listingToken(app, installation);
+    if (!token) return null;
+    const load = (page: number) => github(token, "GET", `/installation/repositories?per_page=${PAGE}&page=${page}`);
+    const first = await load(1);
+    const pages = first.status === 200 ? Math.min(Math.ceil(first.data.total_count / PAGE), MAX_PAGES) : 0;
+    const replies = [first, ...(await Promise.all(Array.from({ length: Math.max(pages - 1, 0) }, (_, i) => load(i + 2))))];
+    await github(token, "DELETE", "/installation/token");
+    if (replies.some(({ status }) => status !== 200)) return null;
+    return replies.flatMap(({ data }) => data.repositories as any[]).filter((one) => !one.archived).map((one) => ({ id: String(one.id), name: String(one.full_name) }));
+  } catch {
+    return null;
+  }
+}
+
 async function inspect(env: Env, publicKey: string | null): Promise<GitHubView["app"]> {
   const record = await read<Connection>(env, "connection", "main");
   if (!record) return null;
@@ -148,23 +184,22 @@ async function inspect(env: Env, publicKey: string | null): Promise<GitHubView["
   const view: NonNullable<GitHubView["app"]> = { slug, owner: owner.login, state: "unknown", repositories: null, workflows: null, key: null };
   try {
     const { token: app } = await loadApp(env);
-    const found = await github(app, "GET", "/app/installations?per_page=100");
+    const found = await github(app, "GET", INSTALLATIONS);
     if (found.status === 401 || found.status === 404) return { ...view, state: "deleted" };
     if (found.status !== 200) return view;
     view.state = "ready";
-    const installation = (found.data as any[]).find((one) => one.account?.id === owner.id && !one.suspended_at);
-    if (!installation) return { ...view, repositories: { count: 0, names: [] } };
+    const installation = ownInstallation(found, owner);
+    if (!installation) return { ...view, repositories: { count: 0, names: [], all: false } };
     view.workflows = installation.permissions?.workflows === "write";
-    const issued = await github(app, "POST", `/app/installations/${Number(installation.id)}/access_tokens`, { permissions: { metadata: "read" } });
-    if (issued.status !== 201) return view;
-    const token = String(issued.data.token);
+    const token = await listingToken(app, installation);
+    if (!token) return view;
     const account = `/users/${encodeURIComponent(installation.account.login)}`;
     const [repositories, keys] = await Promise.all([
       github(token, "GET", "/installation/repositories?per_page=30"),
       github(token, "GET", `${account}/ssh_signing_keys?per_page=100`),
     ]);
     if (repositories.status === 200)
-      view.repositories = { count: repositories.data.total_count, names: repositories.data.repositories.map((one: { name: string }) => one.name) };
+      view.repositories = { count: repositories.data.total_count, names: repositories.data.repositories.map((one: { name: string }) => one.name), all: installation.repository_selection === "all" };
     const listed = (reply: Reply) => reply.status === 200 && (reply.data as { key: string }[]).some(({ key }) => key.split(" ").slice(0, 2).join(" ") === publicKey);
     if (keys.status === 200 && publicKey)
       view.key = listed(keys) ? "signing" : listed(await github(token, "GET", `${account}/keys?per_page=100`)) ? "login" : "missing";

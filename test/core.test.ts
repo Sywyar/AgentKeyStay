@@ -43,13 +43,17 @@ test("untrusted text becomes one plain line", () => {
 });
 
 test("rules only widen where the table allows it", () => {
-  const rules = (modes: Rules["modes"]): Rules => ({ id: "1", repository: "lin/app", modes });
+  const rules = (modes: Rules["modes"]): Rules => ({ id: "main", modes, repositories: { 2: { name: "lin/other", modes: { branch: "ask", tag: "never" } } } });
+  const own = (action: Action) => modeOf(rules({ branch: "auto", tag: "ask", workflow: "never" }), action, 2);
+  // What was set for one repository counts more, and the rest follows the rules for all.
+  assert.deepEqual((["branch", "tag", "workflow", "default_branch"] as const).map(own), ["ask", "never", "never", "ask"]);
+  for (const id of ["constructor", "__proto__"]) assert.equal(modeOf(rules({}), "branch", id), "auto");
   for (const action of Object.keys(RULES) as Action[]) {
     const auto = action === "branch" || action === "default_branch";
-    assert.equal(modeOf(null, action), action === "branch" ? "auto" : "ask");
-    assert.equal(modeOf(rules({ [action]: "auto" }), action), auto ? "auto" : "ask", action);
-    assert.equal(modeOf(rules({ [action]: "never" }), action), "never");
-    assert.equal(modeOf(rules({ [action]: "anything" as never }), action), "ask");
+    assert.equal(modeOf(rules({}), action, 1), action === "branch" ? "auto" : "ask");
+    assert.equal(modeOf(rules({ [action]: "auto" }), action, 1), auto ? "auto" : "ask", action);
+    assert.equal(modeOf(rules({ [action]: "never" }), action, 1), "never");
+    assert.equal(modeOf(rules({ [action]: "anything" as never }), action, 1), "ask");
     assert.equal(restrict(action, true), action);
     assert.equal(restrict(action, false), auto ? "temporary" : action);
   }

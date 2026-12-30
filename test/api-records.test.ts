@@ -83,12 +83,12 @@ test("a forged computer is not paired", async () => {
 test("an edited rule cannot make anything looser", async () => {
   const { token } = await site.pair(key);
   await site.ask({}, { token });
-  const set = async (action: string, mode: string) => site.accepted(await site.confirm({ kind: "rule.set", repositoryId: "1", action, mode }, key, { cookie }));
+  const set = async (action: string, mode: string) => site.accepted(await site.confirm({ kind: "rule.set", repositories: "all", modes: { [action]: mode } }, key, { cookie }));
   await set("branch", "ask");
-  await site.edit("rules", "1", { modes: { branch: "auto", default_branch: "auto" } }, { forge: true });
+  await site.edit("rules", "main", { modes: { branch: "auto", default_branch: "auto" } }, { forge: true });
   // The default for branches is automatic, so falling back to it would undo the owner's choice.
   for (const branch of ["fix/login", "main"]) assert.equal((await site.ask({ branch }, { token })).answer.body.status, "pending");
-  assert.deepEqual(await site.invalid(), [{ record: "rules", id: "1" }]);
+  assert.deepEqual(await site.invalid(), [{ record: "rules", id: "main" }]);
   // The owner can still change it afterwards.
   await set("branch", "auto");
   assert.equal((await site.ask({}, { token })).answer.body.status, "approved");
@@ -118,10 +118,10 @@ test("a valid record copied to another kind or id is worthless", async () => {
   await site.put({ ...pairing, kind: "device" });
   site.refused((await site.ask({}, { token: computer })).answer, 401, "unknown_device");
 
-  const rules = (await site.row("rules", "1"))!;
-  await site.put({ ...rules, id: "2" });
-  const { rules: valid } = await site.inspect("dashboard");
-  assert.deepEqual(valid.map((r: { id: string }) => r.id), ["1"]);
+  // Settings copied over the rules count as invalid, and then everything asks.
+  site.accepted(await site.confirm({ kind: "signing.resume" }, key, { cookie }));
+  await site.put({ ...(await site.row("settings", "main"))!, kind: "rules" });
+  assert.equal((await site.inspect("dashboard")).rules.modes.branch, "ask");
   const kinds = (await site.invalid()).map((e) => e.record).sort();
   assert.deepEqual(kinds, ["device", "grant", "request", "rules"]);
 });
@@ -176,7 +176,7 @@ test("only a request from a paired computer that needs approval notifies, once",
 test("changes that matter send an alert, an invalid record only once", async () => {
   await subscribe("one");
   await site.ask();
-  site.accepted(await site.confirm({ kind: "rule.set", repositoryId: "1", action: "branch", mode: "ask" }, key, { cookie }));
+  site.accepted(await site.confirm({ kind: "rule.set", repositories: "all", modes: { branch: "ask" } }, key, { cookie }));
   assert.deepEqual((await notices(1)).map((n) => n.notice), [{ kind: "alert", event: "rule.changed" }]);
   const added = site.accepted(await site.confirm({ kind: "passkey.add", name: "Phone" }, key, { cookie })).registration;
   site.accepted(await site.register(added, authenticator(), { cookie }));

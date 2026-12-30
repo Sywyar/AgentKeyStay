@@ -3,9 +3,10 @@ import { latestEvents } from "../core/events.ts";
 import { activeGrants, whyEnded } from "../core/grants.ts";
 import { statusOf } from "../core/pairings.ts";
 import { list, read, type Kind } from "../core/records.ts";
+import { loadRules } from "../core/rules.ts";
 import { findSession } from "../core/sessions.ts";
 import { loadSettings } from "../core/settings.ts";
-import type { AccessRequest, Device, Env, Grant, Pairing, Passkey, PushSubscriptionRecord, Rules } from "../core/types.ts";
+import type { AccessRequest, Device, Env, Grant, Pairing, Passkey, PushSubscriptionRecord } from "../core/types.ts";
 import { sessionToken } from "./http.ts";
 
 export { needsSetup } from "../core/passkeys.ts";
@@ -36,13 +37,13 @@ const values = async <T extends { createdAt?: number }>(env: Env, kind: Kind): P
   (await list<T>(env, kind)).map(({ value }) => value).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
 
 export async function loadDashboard(env: Env) {
-  const [settings, grants, requests, devices, passkeys, rules, push] = await Promise.all([
+  const [settings, grants, requests, devices, passkeys, { rules }, push] = await Promise.all([
     loadSettings(env),
     activeGrants(env),
     values<AccessRequest>(env, "request"),
     values<Device>(env, "device"),
     values<Passkey>(env, "passkey"),
-    values<Rules & { createdAt?: number }>(env, "rules"),
+    loadRules(env),
     values<PushSubscriptionRecord>(env, "push"),
   ]);
   const paired = new Set(devices.map(({ id }) => id));

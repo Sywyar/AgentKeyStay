@@ -47,9 +47,10 @@ function repositoriesStage(v: GitHubView, t: Text): Html {
   const q = t.github;
   const usable = v.app && v.app.state !== "deleted" ? v.app : null;
   const count = usable?.repositories?.count ?? 0;
-  const names = usable?.repositories?.names.slice(0, 6) ?? [];
+  const names = usable?.repositories?.all ? [`${t.manage.allRepositories} · ${count}`] : usable?.repositories?.names.slice(0, 6) ?? [];
+  const more = usable?.repositories?.all ? 0 : count - names.length;
   return stage(count > 0, q.choose, count > 0
-    ? html`<ul class="names">${names.map((name) => html`<li>${name}</li>`)}${count > names.length && html`<li>+${count - names.length}</li>`}</ul>`
+    ? html`<ul class="names">${names.map((name) => html`<li>${name}</li>`)}${more > 0 && html`<li>+${more}</li>`}</ul>`
     : html`<p class="slot">${q.none}</p>`,
   usable && outside(`https://github.com/apps/${usable.slug}/installations/new`, count > 0 ? q.change : q.choose, count > 0 ? "plain" : "primary"), t);
 }

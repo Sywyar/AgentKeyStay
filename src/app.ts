@@ -6,13 +6,13 @@ import { cleanup } from "./core/cleanup.ts";
 import { siteOrigin } from "./core/passkeys.ts";
 import { loadSettings, switchedOff } from "./core/settings.ts";
 import type { Env, Language } from "./core/types.ts";
-import { isConnected, loadGitHub } from "./git/connection.ts";
+import { isConnected, listRepositories, loadGitHub } from "./git/connection.ts";
 import { git } from "./git/index.ts";
 import { createNotifier, vapidPublicKey } from "./push/index.ts";
 import { manifest, messagePage, pairingPage, requestPage, setupPage, signInPage } from "./web/focus.ts";
 import { finishGitHubPage, githubPage } from "./web/github.ts";
 import type { Html } from "./web/html.ts";
-import { computersPage, logPage, overviewPage, rulesPage, settingsPage } from "./web/manage.ts";
+import { computersPage, logPage, overviewPage, repositoriesPage, rulesPage, settingsPage } from "./web/manage.ts";
 import { language, texts } from "./web/text.ts";
 
 const security = {
@@ -86,11 +86,12 @@ async function show(req: Request, env: Env, url: URL, lang: Language): Promise<R
   }
   const section = /^\/manage(?:\/([a-z]+))?$/.exec(path);
   const name = section && (section[1] ?? "");
-  if (name === null || !(name === "github" || Object.hasOwn(managePages, name))) return notFound();
+  if (name === null || !(name === "github" || name === "repositories" || Object.hasOwn(managePages, name))) return notFound();
   if (!session) return redirect("/?next=" + path);
   if (name === "github") return page(githubPage(at, await loadGitHub(env)), 200, toGitHub);
   const [dashboard, key, github] = await Promise.all([loadDashboard(env), vapidPublicKey(env), isConnected(env)]);
   const context = { ...at, now: Math.floor(Date.now() / 1000), off: switchedOff(env), pushKey: !!key, github, origin: siteOrigin(env) };
+  if (name === "repositories") return page(repositoriesPage(context, dashboard, github ? await listRepositories(env) : [], (url.searchParams.get("r") ?? "").split(".")));
   return page(managePages[name as keyof typeof managePages](context, dashboard));
 }
 

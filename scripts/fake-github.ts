@@ -35,7 +35,7 @@ export function fakeGitHub() {
   const calls: string[] = [];
   const state = {
     app: null as App | null,
-    installation: { suspended: false, permissions: null as Record<string, string> | null, installed: true },
+    installation: { all: false, suspended: false, permissions: null as Record<string, string> | null, installed: true },
     /** Runs before each answer. A test can change something at a certain moment, or return an answer of its own. */
     before: null as ((call: string) => unknown) | null,
   };
@@ -101,7 +101,7 @@ export function fakeGitHub() {
   }
 
   const installation = () => ({
-    id: 77, app_id: state.app!.id, account: owner, permissions: state.installation.permissions ?? state.app!.permissions,
+    id: 77, app_id: state.app!.id, account: owner, repository_selection: state.installation.all ? "all" : "selected", permissions: state.installation.permissions ?? state.app!.permissions,
     suspended_at: state.installation.suspended ? "2026-01-01T00:00:00Z" : null,
   });
   const describe = (one: Repository) => ({ id: one.id, name: one.name.split("/")[1], full_name: one.name, owner, private: one.private, archived: one.archived, disabled: false });
@@ -179,7 +179,8 @@ export function fakeGitHub() {
     if (call === "DELETE /installation/token") return tokens.delete(credential), answer(204);
     if (call === "GET /installation/repositories") {
       const connected = repositories.filter((one) => one.connected);
-      return answer(200, { total_count: connected.length, repositories: connected.slice(0, 30).map(describe) });
+      const [size, page] = [Number(url.searchParams.get("per_page") ?? 30), Number(url.searchParams.get("page") ?? 1)];
+      return answer(200, { total_count: connected.length, repositories: connected.slice((page - 1) * size, page * size).map(describe) });
     }
     if (call === `GET /users/${owner.login}/ssh_signing_keys`) return answer(200, signingKeys.map((key, id) => ({ id, key })));
     if (call === `GET /users/${owner.login}/keys`) return answer(200, loginKeys.map((key, id) => ({ id, key })));

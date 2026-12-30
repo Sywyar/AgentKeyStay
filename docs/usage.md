@@ -95,7 +95,12 @@ A request expires after 15 minutes. The agent keeps its changes and can ask agai
 | Version tag | Every time |
 | Push that changes workflow files | Every time |
 
-You can make the default branch automatic, or make any action stricter, for each repository. Temporary environments and the last three rows can never be automatic. If several rules cover a request, the strictest one applies.
+Under **Rules** on the management page, you can make the default branch automatic or make any action stricter. Temporary environments and the last three rows can never be automatic. If several rules cover a request, the strictest one applies.
+
+- **All repositories** covers every repository, including those you add later. To be asked less often, set the default branch to automatic here.
+- **Choose** lists the repositories that the GitHub App can access. Select any number of them and set their rules together. What you set here counts more than the rules for all repositories, until you choose **Follow all repositories**.
+
+You can change several rules and save them with one passkey check.
 
 ## Tags
 

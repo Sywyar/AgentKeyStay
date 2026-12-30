@@ -9,7 +9,7 @@
 AgentKeyStay signs Git commits and tags for your coding agents. The private key stays in your own Cloudflare account, and agents only get short-lived access to it. Routine work goes through without interrupting you, risky actions wait for your fingerprint, and every commit appears on GitHub as **Verified** under your name.
 
 - **The key cannot leave.** Agents send a commit and get a signature back. Nobody can export the key, not even you.
-- **You decide what is automatic.** Set rules for each repository, and approve the rest with Windows Hello, Touch ID, Face ID, your phone or a security key.
+- **You decide what is automatic.** Set rules for all repositories or for some of them, and approve the rest with Windows Hello, Touch ID, Face ID, your phone or a security key.
 - **It works wherever the agent runs,** on your computer or in a cloud sandbox.
 - **Git stays Git.** Agents run `git commit` as usual.
 - **You host it.** One small service in your own account. The authors of this project never see your data.
@@ -54,7 +54,7 @@ Approval is a web page, so there is no app to install. It shows what the agent w
 | The default branch, or a temporary cloud environment | Once per task, then any number of commits |
 | Version tags, workflow changes, the first commit of an empty repository | Every time |
 
-You can make the default branch of a repository automatic, or make any rule stricter. Pairing a computer and changing a rule always need your passkey.
+You can make the default branch automatic, or make any rule stricter, for all repositories at once or for the ones you select. Pairing a computer and changing a rule always need your passkey.
 
 If you are away from the computer, your browser can notify you that a request is waiting. Notifications work in Chrome, Edge, Firefox and Safari, and on iPhone and iPad after you add the page to your Home Screen.
 

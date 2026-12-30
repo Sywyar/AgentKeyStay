@@ -15,7 +15,9 @@ beforeEach(async () => void ({ key, cookie } = await site.setup()));
 const post = (path: string, options = {}) => site.call(path, { body: {}, cookie, ...options });
 const sign = (token: string, env?: Record<string, string>) => site.call("/test/sign", { method: "POST", token, env });
 const approve = async (id: string) => site.accepted(await site.confirm({ kind: "request.approve", requestId: id }, key));
-const setRule = (action: string, mode: string) => site.confirm({ kind: "rule.set", repositoryId: "1", action, mode }, key, { cookie });
+const setRules = (repositories: unknown, modes: unknown) => site.confirm({ kind: "rule.set", repositories, modes }, key, { cookie });
+const [app, other] = [{ id: "1", name: "lin/app" }, { id: "2", name: "lin/other" }];
+const setRule = (action: string, mode: string) => setRules([app], { [action]: mode });
 
 test("a request token only works while its grant is live", async () => {
   const { id, token } = await site.ask();
@@ -150,7 +152,7 @@ test("rules decide what a paired computer may do", async () => {
   site.accepted(await setRule("branch", "never"));
   assert.equal(await outcome(main), "approved");
   assert.equal(await outcome({}), "refused_by_rule");
-  assert.equal(await outcome({ ...main, repository: "lin/other" }), "pending"); // rules belong to one repository
+  assert.equal(await outcome({ ...main, repository: "lin/other" }), "pending"); // only for the chosen repository
   assert.equal(await outcome(main, {}), "pending"); // not paired
   assert.equal(await outcome({ ...main, permissions: ["sign", "workflow"] }), "pending");
   assert.equal(await outcome({ ...main, type: "git.tag", tag: "v1" }), "pending");
@@ -158,8 +160,59 @@ test("rules decide what a paired computer may do", async () => {
   site.accepted(await setRule("tag", "never"));
   assert.equal(await outcome({ type: "git.tag", tag: "v1" }), "refused_by_rule");
   const { rules, events } = await site.inspect("dashboard");
-  assert.deepEqual(rules.find((r: { id: string }) => r.id === "1").modes, { branch: "never", default_branch: "auto", tag: "never" });
-  assert.deepEqual(events.find((e: { kind: string }) => e.kind === "rule.changed").detail, { repository: "lin/app", action: "tag", mode: "never", before: "ask" });
+  assert.deepEqual(rules, { id: "main", modes: {}, repositories: { 1: { name: "lin/app", modes: { branch: "never", default_branch: "auto", tag: "never" } } } });
+  assert.deepEqual(events.find((e: { kind: string }) => e.kind === "rule.changed").detail, { repository: "lin/app", action: "tag", mode: "never" });
+});
+
+test("one check changes the rules for all repositories or for several", async () => {
+  const { token } = await site.pair(key);
+  const outcome = async (repository: string, branch = "main") => {
+    const { answer } = await site.ask({ repository, branch }, { token });
+    return answer.body.status ?? answer.body.error;
+  };
+  const both = async (branch?: string) => [await outcome("lin/app", branch), await outcome("lin/other", branch)];
+  // For all of them, including those that never asked for anything.
+  site.accepted(await setRules("all", { default_branch: "auto", tag: "never" }));
+  assert.deepEqual(await both(), ["approved", "approved"]);
+  // What is chosen for some counts more, in both directions.
+  site.accepted(await setRules([app, other], { default_branch: "ask", branch: "never" }));
+  assert.deepEqual([await both(), await both("fix/login")], [["pending", "pending"], ["refused_by_rule", "refused_by_rule"]]);
+  site.accepted(await setRules("all", { default_branch: "never", branch: "auto" }));
+  assert.deepEqual(await both(), ["pending", "pending"]);
+  // A later change keeps the other choices, and following all removes them.
+  site.accepted(await setRules([other], { branch: "auto" }));
+  assert.deepEqual(await both("fix/login"), ["refused_by_rule", "approved"]);
+  site.accepted(await setRules([other], null));
+  assert.deepEqual(await both(), ["pending", "refused_by_rule"]);
+  const { rules, events } = await site.inspect("dashboard");
+  assert.deepEqual(rules, { id: "main", modes: { branch: "auto", default_branch: "never", tag: "never" }, repositories: { 1: { name: "lin/app", modes: { branch: "never", default_branch: "ask" } } } });
+  const log = events.filter((e: { kind: string }) => e.kind === "rule.changed").map((e: { detail: object }) => e.detail);
+  assert.equal(log.length, 8);
+  assert.deepEqual(log[0], { repository: "lin/other", mode: "follow" });
+  const logged = (action: string, mode: string) => log.filter((d: { action?: string; mode: string }) => d.action === action && d.mode === mode);
+  assert.deepEqual(logged("branch", "never"), [{ repository: "lin/app, lin/other", action: "branch", mode: "never" }]);
+  assert.deepEqual(logged("tag", "never"), [{ all: true, action: "tag", mode: "never" }]);
+
+  const many = Array.from({ length: 1000 }, (_, i) => ({ id: String(i + 10), name: `lin/${"r".repeat(20)}-${i}` }));
+  site.accepted(await setRules(many, { branch: "ask" }));
+  assert.equal(Object.keys((await site.inspect("dashboard")).rules.repositories).length, 1001);
+  for (const wrong of [[], many.concat(app), "1", null, undefined, [{ id: "1" }], [{ id: 1, name: "lin/app" }], [{ id: "x", name: "lin/app" }], [{ id: "1", name: "<b>" }], [null]]) site.refused(await setRules(wrong, { branch: "ask" }), 400, "invalid_input");
+  for (const wrong of [{}, undefined, "ask", [], { branch: "ask", tag: "auto" }]) site.refused(await setRules([app], wrong), 400, "invalid_rule");
+  site.refused(await setRules("all", null), 400, "invalid_rule");
+});
+
+test("rules follow a repository that gets a new name", async () => {
+  const { token } = await site.pair(key);
+  site.accepted(await setRules([{ id: "1", name: "lin/earlier-name" }], { branch: "ask" }));
+  assert.equal((await site.ask({}, { token })).answer.body.status, "pending");
+  assert.deepEqual((await site.inspect("dashboard")).rules.repositories, { 1: { name: "lin/app", modes: { branch: "ask" } } });
+});
+
+test("rules that changed after they were shown are not overwritten", async () => {
+  const started = site.accepted(await site.call("/api/intents", { body: { kind: "rule.set", repositories: "all", modes: { branch: "auto" } }, cookie }));
+  site.accepted(await setRules("all", { branch: "never" }));
+  site.refused(await site.call(`/api/intents/${started.id}/confirm`, { body: key.get(started.publicKey.challenge), cookie }), 409, "changed");
+  assert.deepEqual((await site.inspect("dashboard")).rules.modes, { branch: "never" });
 });
 
 test("a rule outside the allowed choices is refused", async () => {
@@ -171,8 +224,7 @@ test("a rule outside the allowed choices is refused", async () => {
     else site.refused(answer, 400, "invalid_rule");
     site.refused(await setRule(action, "always"), 400, "invalid_rule");
   }
-  for (const action of ["anything", "constructor", "__proto__"]) site.refused(await setRule(action, "ask"), 400, "invalid_rule");
-  site.refused(await site.confirm({ kind: "rule.set", repositoryId: "99", action: "branch", mode: "ask" }, key, { cookie }), 404, "not_found");
+  for (const action of ["anything", "constructor", "__proto__"]) site.refused(await setRules([app], JSON.parse(`{"${action}":"ask"}`)), 400, "invalid_rule");
 });
 
 test("an environment that is not paired always uses the rule for temporary ones", async () => {
@@ -236,7 +288,7 @@ const management = ["/api/grants/" + "A".repeat(22) + "/revoke", "/api/devices/"
   "/api/push", "/api/push/" + "A".repeat(22) + "/remove", "/api/push/" + "A".repeat(22) + "/test"];
 
 test("management needs a valid session from this site", async () => {
-  const intents = [{ kind: "rule.set", repositoryId: "1", action: "branch", mode: "ask" }, { kind: "passkey.add", name: "x" }, { kind: "passkey.remove", passkeyId: key.id }, { kind: "signing.resume" }];
+  const intents = [{ kind: "rule.set", repositories: "all", modes: { branch: "ask" } }, { kind: "passkey.add", name: "x" }, { kind: "passkey.remove", passkeyId: key.id }, { kind: "signing.resume" }];
   const denied = async (as: string | undefined) => {
     for (const path of management) site.refused(await post(path, { cookie: as }), 401, "no_session");
     site.refused(await site.call("/api/push/key", { cookie: as }), 401, "no_session");

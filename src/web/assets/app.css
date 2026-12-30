@@ -125,6 +125,7 @@ main:focus { outline: none; }
 .lines.form > :last-child dd { text-align: left; margin-top: 4px; }
 .mode { border: 1.5px solid var(--done); border-radius: 8px; padding: 3px 12px; }
 .mode.ask { background: var(--waiting); border-color: transparent; color: var(--on-waiting); }
+.mode.never { border-color: var(--alarm); }
 [role="switch"] { appearance: none; flex: none; width: 50px; height: 28px; margin: 0; border-radius: 14px; background: var(--edge); cursor: pointer; position: relative; transition: background 0.15s; }
 [role="switch"]::before { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
 [role="switch"]:checked { background: var(--done); }
@@ -254,9 +255,27 @@ progress::-moz-progress-bar { background: var(--ink); }
 .repo > .rule:first-of-type { margin-top: 6px; }
 .rule { border: 0; border-bottom: 1px solid var(--line); padding: 12px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
 .rule legend { float: left; padding: 0; flex: 1 1 11em; }
-.rule .button { min-height: 44px; padding: 8px 16px; font-size: 15px; }
-.rule .status { flex-basis: 100%; }
-.rule .status:empty { display: none; }
+.rule:disabled .choices { opacity: 0.5; }
+.repo .actions { margin-top: 20px; }
+.scopes { display: inline-flex; max-width: 100%; margin-top: 16px; border: 1.5px solid var(--edge); border-radius: 12px; overflow: hidden; }
+.scopes a { padding: 10px 20px; color: var(--ink); text-decoration: none; }
+.scopes a + a { border-left: 1.5px solid var(--edge); }
+.scopes a[aria-current] { background: var(--ink); color: var(--ground); font-weight: 600; }
+.scopes a:focus-visible { outline-offset: -4px; }
+.scopes ~ .alert { margin-top: 20px; }
+.manage .scopes ~ section { margin-top: 28px; }
+.scopes ~ .slot .button { margin-top: 14px; }
+.modes { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; }
+.modes .mode { padding: 0 9px; color: var(--ink); }
+.modes .mode.ask { color: var(--on-waiting); }
+.pick { display: grid; grid-template-columns: minmax(280px, 5fr) 7fr; gap: 28px 40px; margin-top: 24px; align-items: start; }
+.manage .pick section { margin: 0; }
+.picker ul { max-height: 420px; overflow-y: auto; border: 1.5px solid var(--line); border-radius: 12px; }
+.picker li + li { border-top: 1px solid var(--line); }
+.check { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 6px 14px; cursor: pointer; }
+.check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+.check span:not(.chip) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.check.all { margin-top: 6px; font-weight: 600; }
 .choices { display: flex; border: 1.5px solid var(--edge); border-radius: 10px; overflow: hidden; }
 .choices label { position: relative; cursor: pointer; }
 .choices label + label { border-left: 1.5px solid var(--edge); }
@@ -311,6 +330,8 @@ dialog .button { flex: 1; }
   .manage .rows .button { flex: 1 1 auto; }
   .manage .rows .actions { width: 100%; }
   .rule legend { flex-basis: 100%; }
+  .pick { grid-template-columns: 1fr; }
+  .picker ul { max-height: 260px; }
   .choices { flex: 1; }
   .choices label { flex: 1; }
   .choices span { justify-content: center; padding: 0 8px; }

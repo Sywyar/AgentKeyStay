@@ -4,12 +4,12 @@ import { Refused } from "./errors.ts";
 import { event } from "./events.ts";
 import { approvePairing, requirePending } from "./pairings.ts";
 import { siteOrigin, startRegistration } from "./passkeys.ts";
-import { commit, insert, list, read, remove, retry, unchanged, update } from "./records.ts";
+import { commit, insert, list, read, remove, retry, store, unchanged, update } from "./records.ts";
 import { approveRequest, requireApprovable } from "./requests.ts";
-import { allows, isAction, modeOf } from "./rules.ts";
+import { changeRules, describeRuleChange, loadRules, readRuleChange } from "./rules.ts";
 import { newSession, type NewSession } from "./sessions.ts";
 import { loadSettings, requireSigning, setPaused, switchedOff } from "./settings.ts";
-import { LIMITS, type AccessRequest, type Change, type Env, type Intent, type Notice, type Pairing, type Passkey, type Rules } from "./types.ts";
+import { LIMITS, type AccessRequest, type Change, type Env, type Intent, type Notice, type Pairing, type Passkey } from "./types.ts";
 
 export type Outcome = {
   reply?: Record<string, unknown>;
@@ -42,11 +42,8 @@ function parseIntent(input: Record<string, unknown>, changes: Change[]): Intent 
       return { kind: input.kind, requestId: text("requestId") };
     case "device.pair":
       return { kind: input.kind, pairingId: text("pairingId"), name: plainText(input.name, 60) };
-    case "rule.set": {
-      const { action, mode } = input;
-      if (!isAction(action) || !allows(action, mode)) throw new Refused(400, "invalid_rule");
-      return { kind: input.kind, repositoryId: text("repositoryId"), action, mode };
-    }
+    case "rule.set":
+      return { kind: input.kind, ...readRuleChange(input) };
     case "passkey.add":
       return { kind: input.kind, name: plainText(input.name, 60) || "Passkey" };
     case "passkey.remove":
@@ -104,15 +101,12 @@ async function prepare(
       };
     }
     case "rule.set": {
-      const { action, mode } = intent;
-      const rules = await read<Rules>(env, "rules", intent.repositoryId);
-      if (!rules) throw missing();
+      const { found, rules } = await loadRules(env);
       return {
-        content: rules.value,
+        content: rules,
         async apply() {
-          const changed: Rules = { ...rules.value, modes: { ...rules.value.modes, [action]: mode } };
-          const detail = { repository: changed.repository, action, mode, before: modeOf(rules.value, action) };
-          if (!(await commit(env, [update(env, rules, changed), event(env, "rule.changed", detail)]))) throw new Refused(409, "conflict");
+          const events = describeRuleChange(intent).map((detail) => event(env, "rule.changed", detail));
+          if (!(await commit(env, [store(env, "rules", "main", found, changeRules(rules, intent)), ...events]))) throw new Refused(409, "conflict");
           return { alert: "rule.changed" };
         },
       };

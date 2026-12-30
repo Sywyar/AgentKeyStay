@@ -52,7 +52,7 @@ after(() => site.mf.dispose());
 
 beforeEach(async () => {
   github.state.before = null;
-  github.state.installation = { suspended: false, permissions: null, installed: true };
+  github.state.installation = { all: false, suspended: false, permissions: null, installed: true };
   github.tokens.clear();
   ({ key, cookie } = await site.setup());
   const { state, withWorkflows } = await form();
@@ -160,6 +160,32 @@ test("the page shows what the app can reach", async () => {
   assert.doesNotMatch(stranger, /weather-app|agentkeystay-\d|state=/);
 });
 
+test("rules can be set for every repository that the app can use", async () => {
+  const page = async () => (await site.call("/manage/repositories", { cookie })).body as string;
+  const names = async () => [...(await page()).matchAll(/data-repository="[^"]*"[^>]*><span>([^<]+)</g)].map(([, name]) => name);
+  const before = await names();
+  assert.ok(before.includes("lin/weather-app"));
+  assert.ok(!before.includes("lin/old"), "an archived repository cannot be used");
+  const added = Array.from({ length: 230 }, (_, i) => github.addRepository("more-" + i));
+  assert.equal((await names()).length, before.length + 230);
+  assert.equal(github.tokens.size, 0, "the token for this page is given back");
+  github.repositories.splice(github.repositories.indexOf(added[0]!), 230);
+
+  const connection = async () => (await site.call("/manage/github", { cookie })).body as string;
+  assert.doesNotMatch(await connection(), /All repositories/);
+  github.state.installation.all = true;
+  assert.match(await connection(), /<li>All repositories · \d+<\/li>/);
+  github.state.installation.all = false;
+
+  // Without GitHub, the known repositories can still be changed.
+  site.accepted(await site.confirm({ kind: "rule.set", repositories: [{ id: "77", name: "lin/known" }], modes: { tag: "never" } }, key, { cookie }));
+  github.state.before = () => new Response("{}", { status: 500 });
+  assert.match(await page(), /GitHub cannot be reached/);
+  assert.ok((await names()).includes("lin/known"));
+  github.state.before = null;
+  assert.match((await site.call("/manage/repositories")).body as string, /sign_in/);
+});
+
 test("the owner sees facts from GitHub, not from the agent", async () => {
   const { id, answer } = await ask({ repository: "LIN/Weather-App", branch: "main", headTitle: "Lie", defaultBranch: false, private: false }, false);
   site.accepted(answer, 201);
@@ -189,7 +215,7 @@ test("repositories that cannot be used all look the same", async () => {
     call.endsWith("/installation") ? Response.json({ id: 77, app_id: github.state.app!.id, account: { id: 1, login: "lin" }, permissions: {}, suspended_at: null }) : undefined;
   site.refused((await ask()).answer, 404, "repository_not_available");
   github.state.before = null;
-  github.state.installation = { suspended: false, permissions: { contents: "read", metadata: "read" }, installed: true };
+  github.state.installation = { all: false, suspended: false, permissions: { contents: "read", metadata: "read" }, installed: true };
   site.refused(await site.call("/v1/token", { ...(await grantBefore()), body: { access: "push" } }), 404, "repository_not_available");
   github.state.before = () => new Response("down", { status: 503 });
   site.refused((await ask()).answer, 502, "github_unavailable");

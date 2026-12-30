@@ -109,7 +109,8 @@ test("an approval shows what the agent does not get as well", () => {
 
 test("a mode that an action does not allow is shown, but cannot be chosen", () => {
   const body = samples("en").rules!();
-  const off = (action: string) => [...body.matchAll(new RegExp(`name="1-${action}" value="(\\w+)"([^>]*)>`, "g"))].filter(([, , rest]) => rest!.includes("disabled")).map(([, mode]) => mode);
+  assert.match(samples("en").repositories!(), /name="tag" value="auto" disabled/);
+  const off = (action: string) => [...body.matchAll(new RegExp(`name="${action}" value="(\\w+)"([^>]*)>`, "g"))].filter(([, , rest]) => rest!.includes("disabled")).map(([, mode]) => mode);
   assert.deepEqual(["branch", "default_branch", "temporary", "workflow", "initial", "tag"].map(off), [[], [], ["auto"], ["auto"], ["auto"], ["auto"]]);
 });
 

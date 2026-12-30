@@ -121,12 +121,19 @@ export type Passkey = {
   lastUsedAt: number;
 };
 
-/** One record per repository. Missing actions use the default. */
+export type Modes = Partial<Record<Action, Mode>>;
+
+/** A single record, so that a request reads one row and any number of repositories can change at once. */
 export type Rules = {
-  id: string; // repository ID as text
-  repository: string;
-  modes: Partial<Record<Action, Mode>>;
+  id: "main";
+  /** For every repository, also those that are added later. Missing actions use the default. */
+  modes: Modes;
+  /** What the owner chose for some repositories, by their ID on GitHub. It counts more than `modes`. */
+  repositories: Record<string, { name: string; modes: Modes }>;
 };
+
+/** Without modes, the repositories follow the rules for all of them again. */
+export type RuleChange = { repositories: "all"; modes: Modes } | { repositories: { id: string; name: string }[]; modes: Modes | null };
 
 export type Settings = { id: "main"; paused: boolean; pausedAt?: number };
 
@@ -177,7 +184,7 @@ export type Intent =
   | { kind: "sign_in" }
   | { kind: "request.approve"; requestId: string }
   | { kind: "device.pair"; pairingId: string; name: string }
-  | { kind: "rule.set"; repositoryId: string; action: Action; mode: Mode }
+  | ({ kind: "rule.set" } & RuleChange)
   | { kind: "passkey.add"; name: string }
   | { kind: "passkey.remove"; passkeyId: string }
   | { kind: "signing.resume" }

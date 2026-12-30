@@ -3,7 +3,7 @@ import type { AccessRequest, Device, Grant, Language, LogEvent, Pairing, Passkey
 import { pairingPage, requestPage, setupPage, signInPage, messagePage } from "../src/web/focus.ts";
 import type { GitHubView } from "../src/git/connection.ts";
 import { finishGitHubPage, githubPage } from "../src/web/github.ts";
-import { computersPage, logPage, overviewPage, rulesPage, settingsPage, type Dashboard, type ManageContext } from "../src/web/manage.ts";
+import { computersPage, logPage, overviewPage, repositoriesPage, rulesPage, settingsPage, type Dashboard, type ManageContext } from "../src/web/manage.ts";
 import { texts } from "../src/web/text.ts";
 export { assets } from "virtual:assets";
 export { manifest } from "../src/web/focus.ts";
@@ -38,22 +38,24 @@ export function samples(lang: Language): Record<string, () => string> {
   const who = { client: base.client, repository: "lin/weather-app" };
   const events: LogEvent[] = ([
     ["commit.signed", { ...who, commit: "9f8e7d6c5b4a" }], ["request.approved", { ...who }], ["request.approved", { ...who, repository: "lin/notes", auto: true }],
-    ["record.invalid", {}], ["rule.changed", { repository: "lin/notes", action: "default_branch", mode: "auto" }], ["tag.signed", { ...who, tag: "v1.4.0" }],
+    ["record.invalid", {}], ["rule.changed", { all: true, action: "default_branch", mode: "auto" }], ["tag.signed", { ...who, tag: "v1.4.0" }],
     ["github.connected", { name: "lin" }], ["token.issued", { ...who, access: "push" }], ["device.added", { name: devices[1]!.name }], ["request.rejected", { ...who, client: "ChatGPT" }], ["passkey.added", { name: "iPhone" }],
   ] as [LogEvent["kind"], LogEvent["detail"]][]).map(([kind, detail], i) => ({ id: 99 - i, at: now - i * i * 1900 - 60, kind, detail }));
   const full: Dashboard = {
     settings: { id: "main", paused: false }, devices, passkeys, events,
     grants: [grant(6, {}, { branch: "fix/login", repository: "lin/notes", repositoryId: 2 }), grant(7, { client: "ChatGPT", deviceId: null, signed: 0, expiresAt: now + 1100 }, { branch: "main", defaultBranch: true }),
       grant(8, { type: "git.tag", signed: 0, expiresAt: now + 540 }, { tag: "v1.4.1", permissions: ["tag"] })],
-    pending: [base], rules: [{ id: "2", repository: "lin/notes", modes: { default_branch: "auto" } }],
+    pending: [base],
+    rules: { id: "main", modes: { default_branch: "auto" }, repositories: { 2: { name: "lin/notes", modes: { default_branch: "ask", tag: "never" } }, 11: { name: "lin/blog", modes: { branch: "ask" } }, 12: { name: "lin/recipes", modes: { branch: "ask" } } } },
     push: [{ id: id(9), name: passkeys[0]!.name, endpoint: "", p256dh: "", auth: "", language: lang, createdAt: now - 5e5 }],
   };
-  const none: Dashboard = { settings: { id: "main", paused: false }, grants: [], pending: [], devices: [], passkeys: [passkeys[0]!], rules: [], push: [], events: [] };
+  const none: Dashboard = { settings: { id: "main", paused: false }, grants: [], pending: [], devices: [], passkeys: [passkeys[0]!], rules: { id: "main", modes: {}, repositories: {} }, push: [], events: [] };
   const ctx = (path: string): ManageContext => ({ ...page(path), now, off: false, pushKey: true, github: true, origin: "https://keys.example.com" });
+  const repositories = ["weather-app", "notes", "a-new-project", ..."garden lights chess-clock photo-sorter homepage dotfiles tide-table".split(" ")].map((name, i) => ({ id: String(i + 1), name: "lin/" + name })).concat({ id: "11", name: "lin/blog" }, { id: "12", name: "lin/recipes" });
   const paused = { ...full, settings: { id: "main" as const, paused: true, pausedAt: now - 60 } };
   const pairing: Pairing = { id: id(10), name: zh ? "客厅电脑" : "Living room PC", system: "Windows 11", code: "R2T-9HW", tokenDigest: token, status: "pending", createdAt: now, expiresAt: now + 800 };
   const t = texts[lang];
-  const app: NonNullable<GitHubView["app"]> = { slug: "agentkeystay-x7k2q9", owner: "lin", state: "ready", repositories: { count: 3, names: ["weather-app", "notes", "a-new-project"] }, workflows: true, key: "signing" };
+  const app: NonNullable<GitHubView["app"]> = { slug: "agentkeystay-x7k2q9", owner: "lin", state: "ready", repositories: { count: 3, names: ["weather-app", "notes", "a-new-project"], all: false }, workflows: true, key: "signing" };
   const connected: GitHubView = { publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ8mV0b3nTqk5r2w7XcYpLzD4sHfGtUe1oRiNaQvKjBx", signer: { name: "Lin Example", email: "lin@example.com" }, app, create: null };
   const github = (over: Partial<GitHubView>) => githubPage(page("/manage/github"), { ...connected, ...over });
   const pages = {
@@ -84,11 +86,15 @@ export function samples(lang: Language): Record<string, () => string> {
     "computers-empty": () => computersPage(ctx("/manage/computers"), none),
     "rules": () => rulesPage(ctx("/manage/rules"), full),
     "rules-empty": () => rulesPage(ctx("/manage/rules"), none),
+    "repositories": () => repositoriesPage(ctx("/manage/repositories"), full, repositories, ["2", "11"]),
+    "repositories-unknown": () => repositoriesPage(ctx("/manage/repositories"), full, null, []),
+    "repositories-empty": () => repositoriesPage({ ...ctx("/manage/repositories"), github: false }, none, [], []),
     "log": () => logPage(ctx("/manage/log"), full),
     "settings": () => settingsPage(ctx("/manage/settings"), full),
     "settings-one-passkey": () => settingsPage({ ...ctx("/manage/settings"), github: false }, none),
     "github-new": () => github({ app: null, create: { state: "1", manifests: ["{}", "{}"] } }),
-    "github-no-repository": () => github({ app: { ...app, repositories: { count: 0, names: [] }, workflows: null, key: "missing" } }),
+    "github-no-repository": () => github({ app: { ...app, repositories: { count: 0, names: [], all: false }, workflows: null, key: "missing" } }),
+    "github-all": () => github({ app: { ...app, repositories: { ...app.repositories!, count: 42, all: true } } }),
     "github-ready": () => github({ app: { ...app, workflows: false } }),
     "github-deleted": () => github({ app: { ...app, state: "deleted", repositories: null, workflows: null, key: null } }),
     "github-unknown": () => github({ app: { ...app, state: "unknown", repositories: null, workflows: null, key: null } }),

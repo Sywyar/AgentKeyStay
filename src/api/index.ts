@@ -84,7 +84,7 @@ const routes: Route[] = [
     return json({ ended: true });
   }],
 
-  ["POST", "/api/intents", "public", async ({ env, module, body, session }) => json(await createIntent(env, body, session, module.changes))],
+  ["POST", "/api/intents", "public", async ({ env, module, body, session }) => json(await createIntent(env, body, session, module.changes)), { maxBody: 128 * 1024 }],
   ["POST", "/api/intents/:id/confirm", "public", async ({ env, ctx, module, notifier, id, body, session }) => {
     const { reply, session: started, alert } = await confirmIntent(env, id, body, session, module.changes);
     if (alert) notify(env, ctx, notifier, { kind: "alert", event: alert });

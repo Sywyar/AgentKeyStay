@@ -57,7 +57,7 @@ Choose Windows Hello, Touch ID, Face ID, your phone or a security key if you can
 On the management page, choose **Connect GitHub**. The page guides you through three steps:
 
 1. **Create a private GitHub App.** It belongs to you and asks for read and write access to repository contents. Access to workflow files is optional. When GitHub sends you back, finish with your passkey.
-2. **Choose repositories.** Start with one test repository. You can add more later in GitHub.
+2. **Choose repositories.** Select some of them, or all, which includes later ones. You can change this in GitHub at any time, so you may want to start with a test repository.
 3. **Add the public key.** In [GitHub's SSH key settings](https://github.com/settings/ssh/new), choose **Signing Key** as the key type and paste the public key from the page. The email used for commits must be verified on your GitHub account.
 
 ## 5. Protect important branches
