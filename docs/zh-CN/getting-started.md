@@ -1,0 +1,79 @@
+# 部署指南
+
+[English](../getting-started.md) · 简体中文
+
+AgentKeyStay 只需部署一次，装在你自己的 Cloudflare 账号里。之后[为每台电脑配对](usage.md#配对电脑)。
+
+## 准备条件
+
+| 项目 | 说明 |
+| --- | --- |
+| Cloudflare 账号 | 按 Workers 免费套餐的限额设计 |
+| GitHub 账号 | 用于个人账号名下的仓库 |
+| 两台支持 passkey 的设备 | 例如电脑加手机。只有一台也能用，但丢失后要[通过 Cloudflare 恢复](security.md#所有-passkey-都丢了) |
+| Node.js 24+、Python 3.10+ | Node.js 用于运行命令，Python 用于 Git 辅助程序 |
+| Git 2.34+ 和 OpenSSH | Git 从 2.34 开始支持 SSH 签名 |
+
+请先为这两个账号开启两步验证。谁控制了你的 Cloudflare 账号，谁就控制了签名服务。
+
+## 1. 选好地址
+
+passkey 只在注册时的地址上有效。以后更换地址，所有 passkey 都要重新注册。
+
+- **免费地址**：`<名称>.<账号>.workers.dev`，不用准备。
+- **自己的域名**：例如 `keys.example.com` 这样的子域名，需要已由 Cloudflare 管理。以后可能迁移服务时，建议选这种。
+
+## 2. 部署
+
+```bash
+npx agentkeystay setup
+```
+
+请在可信的终端里亲自运行，不要交给 Agent。命令会依次：
+
+1. 请你登录 Cloudflare，并选择地址。
+2. 创建 Worker 和 D1 数据库。
+3. 在内存中生成 Ed25519 签名密钥，以不可导出的形式存入 Worker。私钥不会写入硬盘。
+4. 显示公钥和一次性的安装链接。
+
+私钥没有备份。删除 Worker 后密钥随之消失，需要[换一把新的](security.md#更换签名密钥)。
+
+## 3. 注册 passkey
+
+打开安装链接，注册第一台设备，再添加第二台。链接只能使用一次，而且会过期，所以别人即使发现了地址，也无法抢先占用你的服务。
+
+如果页面提示浏览器不支持，请换用新版 Chrome、Edge 或 Safari。聊天软件的内置浏览器大多不支持 passkey。这里不提供密码作为后备，因为 Agent 也能输入密码。
+
+请尽量选用 Windows Hello、Touch ID、Face ID、手机或安全密钥。一直处于解锁状态的密码管理器[可能不会每次都询问](security.md#不同-passkey-的确认方式不同)。
+
+## 4. 连接 GitHub
+
+页面会引导你完成三步：
+
+1. **创建私有的 GitHub App**。应用归你所有，申请仓库内容的读写权限。工作流文件的权限可选。
+2. **选择仓库**。建议先选一个测试仓库，之后随时可以在 GitHub 上添加。
+3. **添加公钥**。打开 [GitHub 的 SSH 密钥设置](https://github.com/settings/ssh/new)，类型选 **Signing Key**，粘贴第 2 步显示的公钥。提交所用的邮箱必须在你的 GitHub 账号中验证过。
+
+## 5. 保护重要分支
+
+为每个已连接仓库的默认分支，在 GitHub 上添加分支规则集（ruleset）。AgentKeyStay 决定签什么，GitHub 决定什么能推送，[两者缺一不可](security.md#推送由-github-控制)。私有仓库需要 GitHub 付费套餐才能使用这类规则。
+
+## 6. 检查结果
+
+[配对电脑](usage.md#配对电脑)，在测试仓库里提交并推送一次。GitHub 上该提交旁边应显示 **Verified**。
+
+## 更新
+
+```bash
+npx agentkeystay upgrade
+```
+
+此命令会替换代码并更新数据库，保留签名密钥、passkey、已配对的电脑和规则。
+
+## 卸载
+
+1. 在每台电脑上运行 `npx agentkeystay unpair`，让 Git 不再使用 AgentKeyStay。
+2. 删除 GitHub App。
+3. 在 Cloudflare 中删除 Worker 和 D1 数据库。**签名密钥会被永久销毁。**
+
+GitHub 上的公钥可以保留。签名提交推送后，GitHub 会[保存验证记录](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#persistent-commit-signature-verification)，已经验证过的提交会一直显示 Verified。

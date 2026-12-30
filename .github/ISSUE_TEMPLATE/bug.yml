@@ -1,0 +1,26 @@
+name: Bug report · 问题反馈
+description: Something does not work as documented · 实际表现与文档不符
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report vulnerabilities privately, see SECURITY.md. Remove tokens and private repository names.
+        安全漏洞请按 SECURITY.md 私下报告。请先去掉令牌和私有仓库名。
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? · 发生了什么，预期是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce · 复现步骤
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version and environment · 版本和环境
+      placeholder: AgentKeyStay, operating system, Git, browser

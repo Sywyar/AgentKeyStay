@@ -1,0 +1,133 @@
+# Usage
+
+English · [简体中文](zh-CN/usage.md)
+
+## Pair a computer
+
+```bash
+npx agentkeystay pair
+```
+
+The command prints a link and a pairing code. Open the link, check that the page shows the same code, and approve with your passkey. This sets up signing for the current repository. Add `--global` to use it for all repositories on this computer.
+
+A paired computer can sign on ordinary branches without asking you. Pair only computers you control, and remove one from the management page as soon as you stop using it.
+
+## Daily work
+
+You and your agents use Git as usual:
+
+```bash
+git commit -m "Fix the login redirect"
+git push
+```
+
+- **Ordinary branch**: the first commit gets a one-hour grant automatically. Later commits reuse it, and a new one is issued when it expires.
+- **Default branch**: the first commit prints an approval link. After you approve, commits on that branch continue without asking until the grant ends.
+- **Merge, rebase, amend and cherry-pick**: each new commit is signed. Merges may have two parents.
+- **New branch**: create it locally as usual. It does not have to exist on GitHub first.
+
+A new commit must follow a commit that is already on a branch of the repository on GitHub, or one that AgentKeyStay signed for the same repository. If you have local commits made another way, push them first.
+
+The author and committer must both be you, with the name and email chosen during setup. To record that an agent helped, add a `Co-authored-by` line to the message.
+
+If signing fails, Git does not create the commit. Your staged changes stay where they are, and you can run the same command again.
+
+## Temporary cloud environments
+
+An environment that will be thrown away should not be paired. The agent asks for a grant for one task instead:
+
+```bash
+npx agentkeystay request \
+  --server https://keys.example.com \
+  --repo your-name/project \
+  --branch fix/login
+```
+
+It shows you the link and pairing code, waits for your approval, then uses Git as usual. It should run `npx agentkeystay end` when the work is finished. Otherwise the grant ends when it expires.
+
+## Approve a request
+
+The approval page shows:
+
+- The repository and the branch, with its latest commit on GitHub
+- What the agent may do: sign, push, publish a tag or change workflows
+- How long the grant lasts
+- The paired computer, or a notice that the environment is not paired
+- The reason given by the agent, marked as unverified
+
+**Compare the pairing code with the one in your conversation before approving.** If they differ, or you did not start the task, reject the request.
+
+A request expires after 15 minutes. The agent keeps its changes and can ask again.
+
+| Action | Default |
+| --- | --- |
+| Ordinary branch from a paired computer | Automatic |
+| Default branch | Once per task |
+| Any branch from a temporary environment | Once per task |
+| First commit of an empty repository | Every time |
+| Version tag | Every time |
+| Push that changes workflow files | Every time |
+
+You can make the default branch automatic, or make any action stricter, for each repository. Temporary environments and the last three rows can never be automatic. If several rules cover a request, the strictest one applies.
+
+## Tags
+
+Tags get their own grant, for one tag name on one commit that is already on GitHub. The service creates a signed, annotated tag and never moves an existing one. If a tag starts a release in your project, approving the tag also approves that release.
+
+## The first commit of a new repository
+
+A normal commit must follow one that is already known, and an empty repository has none. For this case the agent asks for an initial-commit grant. The service checks that the repository is empty and signs one commit without a parent. If the branch exists by the time the agent pushes, the push is refused.
+
+The GitHub App must have access to the new repository. If it does not, the page links to the GitHub setting.
+
+## Notifications
+
+When you are at the computer, the link in the conversation is enough. For the times you are not, let your browser notify you: open **Settings** on the management page on each device and choose **Turn on for this device**.
+
+| Device | What you need |
+| --- | --- |
+| Windows, Mac, Linux | Current Chrome, Edge or Firefox, or Safari on a Mac |
+| Android | Chrome, Edge or Firefox |
+| iPhone, iPad | iOS or iPadOS 16.4 or later. Add the page to your Home Screen and open it from there first |
+
+- A notification says that a request is waiting and opens it. It does not name the repository, and there is no approve button.
+- Only paired computers can trigger one, and each request sends one at most. Temporary environments only show the link in the conversation, so strangers cannot flood you.
+- You are also told when a computer or passkey is added, a rule changes, or a stored record fails its check.
+
+Browsers deliver notifications through their own service: Google for Chrome, Microsoft for Edge on Windows, Mozilla for Firefox and Apple for Safari. The content is encrypted, so these services cannot read it. If your network blocks one of them, use another browser.
+
+## Management page
+
+Sign in with your passkey to:
+
+- See recent grants, signed commits and tags
+- Revoke a grant or remove a computer
+- Change rules, passkeys and notifications
+- Pause all signing at once
+
+## Tell your agents
+
+Agents need little instruction, because Git does the work. This is a starting point for `AGENTS.md` or `CLAUDE.md`:
+
+```markdown
+## Signed commits
+
+- Commits in this repository are signed through AgentKeyStay. Use `git commit` as usual.
+- If an approval link appears, show me the link and the pairing code, then wait.
+- If signing fails, stop and tell me. Keep the changes. Never use `--no-gpg-sign`
+  or change the Git identity or signing settings.
+- Do not open the approval page yourself.
+```
+
+## Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| The browser does not support passkeys | Use current Chrome, Edge or Safari, or open the link on your phone |
+| Turning on notifications fails | The browser may be unable to reach its push service. Chrome relies on Google, which some networks block. Try Edge, Firefox or Safari |
+| The passkey prompt never appears | Leave the chat app's built-in browser. Some phones without Google services may not work, so try another device |
+| The repository is not available | Give the GitHub App access to it and check that you own the repository |
+| A push is rejected because the branch changed | Fetch, then merge or rebase. The new commits are signed automatically or after approval, as usual |
+| Signing is refused because the parent commit is unknown | Push the earlier local commits first, or start from a commit that is on GitHub |
+| GitHub shows Unverified | Check that the public key was added as a **Signing Key** and that the commit email is verified |
+| Pushing workflow files is refused | Request workflow access, and make sure the GitHub App has the Workflows permission |

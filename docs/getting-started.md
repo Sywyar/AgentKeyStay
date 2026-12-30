@@ -1,0 +1,79 @@
+# Getting started
+
+English · [简体中文](zh-CN/getting-started.md)
+
+You deploy AgentKeyStay once, into your own Cloudflare account. Afterwards you [pair each computer](usage.md#pair-a-computer).
+
+## Requirements
+
+| Item | Notes |
+| --- | --- |
+| Cloudflare account | The service is designed to fit the Workers Free plan |
+| GitHub account | For repositories owned by your personal account |
+| Two devices with passkeys | For example a computer and a phone. One works, but losing it means [recovering through Cloudflare](security.md#you-lost-every-passkey) |
+| Node.js 24+, Python 3.10+ | Node.js for the commands, Python for the Git helper |
+| Git 2.34+ and OpenSSH | Git added SSH signatures in 2.34 |
+
+Turn on two-factor authentication for both accounts first. Whoever controls your Cloudflare account controls the signing service.
+
+## 1. Choose the address
+
+Passkeys only work on the address where they were registered. If you change the address later, every passkey has to be registered again.
+
+- **Free address**: `<name>.<account>.workers.dev`. No preparation needed.
+- **Your own domain**: a subdomain such as `keys.example.com`, already managed by Cloudflare. Choose this if you may move the service later.
+
+## 2. Deploy
+
+```bash
+npx agentkeystay setup
+```
+
+Run this yourself in a trusted terminal, not through an agent. The command will:
+
+1. Ask you to sign in to Cloudflare and choose the address.
+2. Create a Worker and a D1 database.
+3. Generate an Ed25519 signing key in memory and store it in the Worker as a non-exportable key. The private key is not written to disk.
+4. Print the public key and a one-time setup link.
+
+There is no copy of the private key. If the Worker is deleted, the key is gone and you [create a new one](security.md#replacing-the-signing-key).
+
+## 3. Register your passkeys
+
+Open the setup link and register your first device, then add a second. The link works once and expires, so a stranger who finds the address cannot claim your service.
+
+If the page says that the browser is not supported, open it in current Chrome, Edge or Safari. Browsers built into chat apps often do not support passkeys. There is no password fallback, because an agent could type a password.
+
+Choose Windows Hello, Touch ID, Face ID, your phone or a security key if you can. A password manager that stays unlocked [may not ask you each time](security.md#passkeys-differ-in-how-often-they-ask).
+
+## 4. Connect GitHub
+
+The page guides you through three steps:
+
+1. **Create a private GitHub App.** It belongs to you and asks for read and write access to repository contents. Access to workflow files is optional.
+2. **Choose repositories.** Start with one test repository. You can add more later in GitHub.
+3. **Add the public key.** In [GitHub's SSH key settings](https://github.com/settings/ssh/new), choose **Signing Key** as the key type and paste the public key from step 2. The email used for commits must be verified on your GitHub account.
+
+## 5. Protect important branches
+
+Add a branch ruleset in GitHub for the default branch of each repository you connect. AgentKeyStay decides what it will sign, but GitHub decides what can be pushed. [Why both are needed](security.md#pushing-is-controlled-by-github). For private repositories, GitHub offers these rules only on paid plans.
+
+## 6. Check the result
+
+[Pair your computer](usage.md#pair-a-computer), make a commit in the test repository and push it. GitHub should show **Verified** next to the commit.
+
+## Update
+
+```bash
+npx agentkeystay upgrade
+```
+
+This replaces the code and updates the database. The signing key, passkeys, paired computers and rules are kept.
+
+## Remove
+
+1. Run `npx agentkeystay unpair` on each computer so that Git stops using AgentKeyStay.
+2. Delete the GitHub App.
+3. Delete the Worker and the D1 database in Cloudflare. **This destroys the signing key permanently.**
+
+You can leave the public key on GitHub. GitHub [stores a verification record](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#persistent-commit-signature-verification) when a signed commit is pushed, so commits it has already verified stay Verified.

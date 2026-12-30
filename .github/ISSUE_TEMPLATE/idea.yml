@@ -1,0 +1,19 @@
+name: Idea or design feedback · 建议或设计意见
+description: Suggest a feature or comment on the design · 提出功能建议，或对设计发表意见
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem do you have? · 你遇到了什么问题？
+      description: Describe the situation before the solution. · 请先描述场景，再说方案。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you suggest? · 你有什么建议？
+  - type: textarea
+    id: security
+    attributes:
+      label: Does it change what an agent can do without approval? · 是否会改变 Agent 无需审批就能做的事？

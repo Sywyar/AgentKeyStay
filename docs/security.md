@@ -1,0 +1,112 @@
+# Security model
+
+English · [简体中文](zh-CN/security.md)
+
+AgentKeyStay has not had an independent security audit. Please [report weaknesses](../SECURITY.md).
+
+## The goal
+
+An agent should be able to produce signed commits for a task you allowed, and nothing more. The design assumes that an agent may be wrong, or may follow hostile instructions hidden in a web page, an issue or a dependency.
+
+## What you trust
+
+| Part | Why it matters |
+| --- | --- |
+| Your Cloudflare account | It runs the service and holds the key. Anyone who can deploy code to the Worker can sign anything |
+| Your GitHub account | Anyone who can add a signing key to it can sign as you without AgentKeyStay |
+| Your passkeys and the devices or accounts that hold them | They approve requests and change rules |
+| Your paired computers | They can sign on ordinary branches without asking |
+
+Agents, temporary environments, repository contents and the network are not trusted.
+
+## Protections
+
+| Threat | Protection |
+| --- | --- |
+| An agent tries to copy the key | The key is never sent to a client. Cloudflare gives the Worker a key object that can sign but cannot be exported |
+| A grant is stolen | It works for one repository until it expires or is revoked. Each commit must follow that repository's own history, so unrelated history cannot be signed |
+| An agent opens the approval page | Every approval needs a new passkey check with a fingerprint, face or device PIN. There is no password or remembered approval |
+| A request changes after you read it | The passkey signs a challenge tied to the exact content on the page. A changed request needs a new approval |
+| Someone else's request appears during your task | The pairing code differs from the one in your conversation |
+| A fake approval page | The browser only offers a passkey on the address where it was registered |
+| Records are written straight into the database | Grants, computers, passkeys and rules carry an authentication code made with a secret that only the Worker has. Invalid records are rejected and reported |
+| A stranger claims a new deployment | Registering the first passkey needs the one-time setup link |
+
+## Known limits
+
+### A signature is not a code review
+
+The service receives the commit object: file tree ID, parents, author and message. It does not receive the files, so it cannot judge the change. A Verified badge on an agent's commit means that the commit was made under a grant you allowed. Review the code as you would any other.
+
+### Pushing is controlled by GitHub
+
+GitHub App tokens can be limited to a repository but not to a branch. An agent that extracts a push token could write to another branch in that repository until the token is revoked or expires, which takes at most one hour. An agent that can use your own GitHub login on a computer can push without AgentKeyStay at all.
+
+A Git signature also does not contain a repository or branch name. The service relies on the client to say which branch it is working on, and a commit signed for a feature branch stays valid if it is later pushed to the default branch.
+
+For this reason, **the approval rule for the default branch is a safeguard for signing, not a lock on the branch.** Use GitHub rulesets to require pull requests or restrict who can push. For private repositories, they need a paid GitHub plan.
+
+Workflow files are stricter. GitHub refuses to let an app change them without the Workflows permission, and the service only requests that permission after you approve.
+
+### A paired computer is trusted for ordinary branches
+
+Malware on a paired computer can sign on ordinary branches of the repositories you allowed until you remove the computer. It still needs your passkey for the default branch, unless you made that automatic, and for tags and rule changes.
+
+### Passkeys differ in how often they ask
+
+The service requires the passkey to confirm that it verified you, but it cannot see how. Some password managers may confirm this while they are unlocked, without asking again. An agent that controls your browser could then approve a request. If agents can use your browser, register a passkey from your device or a security key that asks every time.
+
+### Database write access can still cause harm
+
+Someone who can write to the database cannot create or widen a grant. They could delete records, block signing, or restore an earlier copy of a record, such as a grant that was revoked but has not expired. Deleting a repository's rules returns it to the defaults, which may be looser than what you chose. The pause switch on the management page is also stored there. If you suspect the database, turn signing off in the Worker's settings in Cloudflare instead.
+
+### Anyone who knows the address can send a request
+
+An environment that is not paired needs no sign-in to ask. Whoever finds your service's address can therefore leave requests waiting, up to 20 at a time, and can tell from the answer whether a repository they name is connected. They cannot see commits: the request page shows those only after you sign in. These requests do not send notifications.
+
+### No independent record
+
+The log is stored in the same Cloudflare account as the service. Someone who controls that account can change it.
+
+## Recommendations
+
+- Turn on two-factor authentication for Cloudflare and GitHub.
+- Do not give agents Cloudflare credentials or connectors that can deploy Workers or edit the database.
+- Protect default and release branches with GitHub rulesets.
+- Let the GitHub App access only the repositories you need.
+- Register two passkeys on different devices.
+- Do not pair shared or temporary machines.
+
+## When something goes wrong
+
+### An agent did something unexpected
+
+Pause signing on the management page, then revoke the grant. Check the log for commits made under it. Revoking does not undo commits that were already signed or pushed, so revert those in Git.
+
+### A paired computer was lost or infected
+
+Remove it on the management page. Its active grants end at the same time. Also revoke any GitHub login stored on it.
+
+### One passkey was lost
+
+Sign in with another passkey and remove the lost one.
+
+### You lost every passkey
+
+Run `npx agentkeystay setup --recover` on a trusted computer. It uses your Cloudflare sign-in to remove all passkeys and create a new one-time setup link. This is why the Cloudflare account must be well protected.
+
+### Replacing the signing key
+
+The key cannot be exported, so the usual reasons to replace it are a deleted Worker or a compromised Cloudflare account. Deploy a new key, add its public key to GitHub, then remove the old public key. GitHub keeps commits it has [already verified](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#persistent-commit-signature-verification) as Verified, including any that an attacker pushed. Look for commits you do not recognize.
+
+## What is stored
+
+| Stored | Not stored |
+| --- | --- |
+| Repository and branch names, commit and tag IDs, times | Source code, file names and diffs |
+| Computer names and passkey public keys | Fingerprints or face data, which never leave your device |
+| Digests of access tokens | The access tokens themselves |
+| The GitHub App's private key, encrypted with a separate secret | GitHub installation tokens |
+| Rules, and the push address of each device with notifications | Commit messages, which are processed for signing and then discarded |
+
+Records are kept for 30 days by default. AgentKeyStay sends no usage data to its developers.
