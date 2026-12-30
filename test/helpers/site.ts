@@ -1,10 +1,10 @@
 // Runs the test Worker in Miniflare and speaks to it like an agent, a browser or an attacker with database access.
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { bundle } from "../../scripts/build.mjs";
+import { migrate, outside, secrets } from "../../scripts/dev.mjs";
+import type { FakeGitHub } from "../../scripts/fake-github.ts";
 import { authenticator, b64, sha256, type Authenticator, type Tweak } from "./authenticator.ts";
 
 export const ORIGIN = "https://keys.example.com";
@@ -25,23 +25,27 @@ export const macOf = (row: Omit<Row, "mac">, key = recordKey) =>
     .update(JSON.stringify(["agentkeystay/record/v1", row.kind, row.id, row.version, row.lookup, row.expires_at, row.body]))
     .digest("base64url");
 
+/** The value that a signed-in owner gets for connecting GitHub, for a chosen time. */
+export const connectionState = (expires: number) =>
+  `${expires}.${createHmac("sha256", recordKey).update("agentkeystay/github-state/v1:" + expires).digest("base64url")}`;
+
 const sorted = (value: any): any =>
   Array.isArray(value) ? value.map(sorted)
     : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, sorted(value[k])])) : value;
 
-export async function startSite() {
-  const root = join(import.meta.dirname, "../../");
-  const { outputFiles } = await build({
-    entryPoints: [root + "test/helpers/worker.ts"], bundle: true, write: false, format: "esm", target: "es2022",
-  });
+/** The API with invented request kinds, or the whole service when a stand-in for GitHub is given. */
+export async function startSite(github?: FakeGitHub) {
+  const { outputFiles } = await bundle({ entryPoints: [github ? "scripts/dev-worker.ts" : "test/helpers/worker.ts"], write: false });
+  const own = await secrets();
   const mf = new Miniflare(convertV4MiniflareOptions({
-    host: "127.0.0.1", port: 0, cf: false, modules: true, script: outputFiles[0]!.text, compatibilityDate: "2026-12-08", d1Databases: ["DB"],
-    bindings: { ORIGIN, RECORD_KEY: b64(recordKey), SETUP_DIGEST: digestOf(SETUP_CODE), SETUP_EXPIRES: String(seconds() + 3600) },
-    outboundService: async () => new Response(null, { status: 403 }),
+    host: "127.0.0.1", port: 0, cf: false, modules: true, script: outputFiles![0]!.text, compatibilityDate: "2026-12-08", d1Databases: ["DB"],
+    bindings: {
+      ...(github && own), ORIGIN, RECORD_KEY: b64(recordKey), SETUP_DIGEST: digestOf(SETUP_CODE), SETUP_EXPIRES: String(seconds() + 3600),
+    },
+    outboundService: github ? outside(github) : async () => new Response(null, { status: 403 }),
   }));
   const db = await mf.getD1Database("DB");
-  const sql = (await readFile(root + "migrations/0001.sql", "utf8")).replace(/^--.*$/gm, "");
-  await db.batch(sql.split(";").filter((s) => s.trim()).map((s) => db.prepare(s)));
+  await migrate(db);
 
   async function call(path: string, options: Options = {}): Promise<Answer> {
     const headers: Record<string, string> = {};
@@ -65,7 +69,7 @@ export async function startSite() {
     return answer.body;
   };
   const cookieOf = (answer: Answer) => (answer.headers.get("set-cookie") ?? "").split(";")[0]!;
-  const inspect = async (what: string, options: Options = {}) => accepted(await call("/test/" + what, options)).value;
+  const inspect = async (what: string, options: Options = {}) => (github ? undefined : accepted(await call("/test/" + what, options)).value);
 
   /** Starts an intent and answers it with a passkey. */
   async function confirm(intent: object, key: Authenticator, options: Options & { tweak?: Tweak } = {}): Promise<Answer> {
@@ -116,7 +120,7 @@ export async function startSite() {
   }
   const invalid = async () => (await db.prepare("SELECT detail FROM events WHERE kind = 'record.invalid'").all<{ detail: string }>()).results.map((e) => JSON.parse(e.detail));
 
-  return { mf, db, call, confirm, register, setup, pair, ask, row, put, edit, invalid, inspect, refused, accepted, cookieOf };
+  return { mf, db, publicKey: own.SIGNING_PUBLIC_KEY!, call, confirm, register, setup, pair, ask, row, put, edit, invalid, inspect, refused, accepted, cookieOf };
 }
 
 export type Site = Awaited<ReturnType<typeof startSite>>;

@@ -9,7 +9,7 @@ import { approveRequest, requireApprovable } from "./requests.ts";
 import { allows, isAction, modeOf } from "./rules.ts";
 import { newSession, type NewSession } from "./sessions.ts";
 import { loadSettings, requireSigning, setPaused, switchedOff } from "./settings.ts";
-import { LIMITS, type AccessRequest, type Env, type Intent, type Notice, type Pairing, type Passkey, type Rules } from "./types.ts";
+import { LIMITS, type AccessRequest, type Change, type Env, type Intent, type Notice, type Pairing, type Passkey, type Rules } from "./types.ts";
 
 export type Outcome = {
   reply?: Record<string, unknown>;
@@ -26,9 +26,9 @@ type StoredIntent = {
   sessionId: string | null;
 };
 
-const withoutSession: Intent["kind"][] = ["sign_in", "request.approve", "device.pair"];
+const withoutSession: Intent["kind"][] = ["sign_in", "request.approve", "device.pair", "module"];
 
-function parseIntent(input: Record<string, unknown>): Intent {
+function parseIntent(input: Record<string, unknown>, changes: Change[]): Intent {
   const text = (key: string) => {
     const value = input[key];
     if (typeof value !== "string" || !value || value.length > 2000) throw new Refused(400, "invalid_input");
@@ -51,8 +51,11 @@ function parseIntent(input: Record<string, unknown>): Intent {
       return { kind: input.kind, name: plainText(input.name, 60) || "Passkey" };
     case "passkey.remove":
       return { kind: input.kind, passkeyId: text("passkeyId") };
-    default:
-      throw new Refused(400, "invalid_input");
+    default: {
+      const change = changes.find(({ kind }) => kind === input.kind);
+      if (!change) throw new Refused(400, "invalid_input");
+      return { kind: "module", change: change.kind, input: Object.fromEntries(change.fields.map((name) => [name, text(name)])) };
+    }
   }
 }
 
@@ -60,7 +63,9 @@ function parseIntent(input: Record<string, unknown>): Intent {
  * Reads what an intent is about, refuses it when it makes no sense now, and returns the content to
  * bind together with the change. It runs once for the challenge and again for the answer.
  */
-async function prepare(env: Env, intent: Intent, sessionId: string | null): Promise<{ content: unknown; apply(passkeyId: string): Promise<Outcome> }> {
+async function prepare(
+  env: Env, intent: Intent, sessionId: string | null, changes: Change[],
+): Promise<{ content: unknown; apply(passkeyId: string): Promise<Outcome> }> {
   const missing = () => new Refused(404, "not_found");
   switch (intent.kind) {
     case "sign_in":
@@ -146,6 +151,12 @@ async function prepare(env: Env, intent: Intent, sessionId: string | null): Prom
           return {};
         },
       };
+    case "module": {
+      const change = changes.find(({ kind }) => kind === intent.change);
+      if (!change) throw missing();
+      const { content, apply } = await change.prepare(intent.input, env);
+      return { content, apply: async () => (await apply(), {}) };
+    }
   }
 }
 
@@ -155,12 +166,12 @@ const challengeFor = async ({ nonce, intent, content }: StoredIntent) =>
   encode(await sha256(concat(utf8("agentkeystay/v1"), Uint8Array.of(0), decode(nonce)!, await sha256(utf8(canonical({ intent, content }))))));
 
 /** Starts a sensitive change and returns what the browser needs for the passkey check. */
-export async function createIntent(env: Env, input: Record<string, unknown>, session: { id: string } | null) {
-  const intent = parseIntent(input);
+export async function createIntent(env: Env, input: Record<string, unknown>, session: { id: string } | null, changes: Change[] = []) {
+  const intent = parseIntent(input, changes);
   const open = withoutSession.includes(intent.kind);
   if (!open && !session) throw new Refused(401, "no_session");
   const sessionId = open ? null : session!.id;
-  const { content } = await prepare(env, intent, sessionId);
+  const { content } = await prepare(env, intent, sessionId, changes);
   const id = randomId();
   const stored: StoredIntent = { type: "intent", intent, nonce: encode(random(32)), content: await contentDigest(content), sessionId };
   await commit(env, [insert(env, "intent", id, stored, { expiresAt: now() + LIMITS.intentLifetime })]);
@@ -177,7 +188,7 @@ export async function createIntent(env: Env, input: Record<string, unknown>, ses
 
 /** Applies a sensitive change after checking the passkey's answer against the current content. */
 export async function confirmIntent(
-  env: Env, id: string, input: Assertion & { id?: unknown }, session: { id: string } | null,
+  env: Env, id: string, input: Assertion & { id?: unknown }, session: { id: string } | null, changes: Change[] = [],
 ): Promise<Outcome> {
   const stored = await read<StoredIntent>(env, "intent", id);
   if (stored?.value.type !== "intent") throw new Refused(404, "intent_not_found");
@@ -185,7 +196,7 @@ export async function confirmIntent(
   const { intent, content, sessionId } = stored.value;
   if (sessionId !== null && sessionId !== session?.id) throw new Refused(401, "no_session");
 
-  const prepared = await prepare(env, intent, sessionId);
+  const prepared = await prepare(env, intent, sessionId, changes);
   if ((await contentDigest(prepared.content)) !== content) throw new Refused(409, "changed");
 
   const passkey = typeof input.id === "string" ? await read<Passkey>(env, "passkey", input.id) : null;

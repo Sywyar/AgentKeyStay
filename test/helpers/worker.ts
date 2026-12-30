@@ -1,5 +1,5 @@
 // A small Worker around the API for tests. Bundled by site.ts, never deployed.
-import { handleApi } from "../../src/api/index.ts";
+import { createApi } from "../../src/api/index.ts";
 import { loadDashboard, loadPairing, loadRequest, loadSession, needsSetup } from "../../src/api/views.ts";
 import { authenticateGrant, cleanup, recordSignature, Refused } from "../../src/core/index.ts";
 import type { Env, Notice, Notifier, RequestKind, RequestType, Subject } from "../../src/core/types.ts";
@@ -36,7 +36,7 @@ const fake = (type: RequestType): RequestKind => ({
     return subject.defaultBranch ? "default_branch" : "branch";
   },
 });
-const kinds = (["git.branch", "git.initial", "git.tag"] as const).map(fake);
+const api = createApi({ kinds: (["git.branch", "git.initial", "git.tag"] as const).map(fake), changes: [], routes: [] });
 
 async function inspect(req: Request, env: Env, path: string): Promise<unknown> {
   const [, , what, id = ""] = path.split("/");
@@ -58,7 +58,7 @@ export default {
   async fetch(req, base, ctx) {
     const env: Env = { ...base, ...(JSON.parse(req.headers.get("x-test-env") ?? "{}") as Partial<Env>) };
     const path = new URL(req.url).pathname;
-    if (!path.startsWith("/test/")) return (await handleApi(req, env, ctx, kinds, notifier)) ?? new Response("page", { status: 404 });
+    if (!path.startsWith("/test/")) return (await api(req, env, ctx, notifier)) ?? new Response("page", { status: 404 });
     try {
       return Response.json({ value: await inspect(req, env, path) });
     } catch (error) {

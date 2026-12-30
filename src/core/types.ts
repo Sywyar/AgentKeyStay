@@ -13,6 +13,15 @@ export type Env = {
   SETUP_EXPIRES?: string;
   /** VAPID P-256 private key as a JWK string. Notifications are off when absent. */
   PUSH_KEY?: string;
+  /** Ed25519 private key. The runtime refuses to export it. */
+  SIGNING_KEY?: CryptoKey;
+  /** The matching public key, 32 bytes in base64url. */
+  SIGNING_PUBLIC_KEY?: string;
+  /** Author and committer of every commit that gets signed. */
+  SIGNER_NAME?: string;
+  SIGNER_EMAIL?: string;
+  /** 32 random bytes in base64url. Encrypts the private key of the GitHub App. */
+  VAULT_KEY?: string;
   /** "off" stops all approvals and signing, whatever the database says. */
   SIGNING?: string;
 };
@@ -141,6 +150,9 @@ export type EventKind =
   | "grant.ended"
   | "commit.signed"
   | "tag.signed"
+  | "token.issued" // detail.access is read, push or workflow
+  | "github.connected"
+  | "github.disconnected"
   | "device.added"
   | "device.removed"
   | "passkey.added"
@@ -168,7 +180,8 @@ export type Intent =
   | { kind: "rule.set"; repositoryId: string; action: Action; mode: Mode }
   | { kind: "passkey.add"; name: string }
   | { kind: "passkey.remove"; passkeyId: string }
-  | { kind: "signing.resume" };
+  | { kind: "signing.resume" }
+  | { kind: "module"; change: string; input: Record<string, string> };
 
 /** Defaults and the loosest mode each action may be given. */
 export const RULES: Record<Action, { default: Mode; choices: Mode[] }> = {
@@ -197,7 +210,20 @@ export const LIMITS = {
 export type RequestKind = {
   type: RequestType;
   resolve(input: Record<string, unknown>, env: Env): Promise<Subject>;
-  action(subject: Subject, paired: boolean): Action;
+  /** The core turns this into a stricter action for an environment that is not paired. */
+  action(subject: Subject): Action;
+};
+
+/**
+ * A change outside the core that needs the same passkey check, such as connecting GitHub.
+ * It can arrive without a session, so `prepare` itself has to check that the owner started it.
+ * `prepare` runs once for the challenge and again for the answer. `content` must not differ.
+ */
+export type Change = {
+  kind: string;
+  /** Text fields to take from the input. */
+  fields: string[];
+  prepare(input: Record<string, string>, env: Env): Promise<{ content: unknown; apply(): Promise<void> }>;
 };
 
 /** What the notification module offers. Implemented in src/push. */

@@ -32,6 +32,9 @@ const ask = async (over: object, paired = true) => {
 before(async () => {
   if (!available) return;
   [service, browser] = await Promise.all([start(), launch()]);
+  const repository = service.github.addRepository("weather-app");
+  const first = service.github.addCommit(repository, "Sample commit", [], "main");
+  for (const branch of ["feature/map", "feature/later"]) repository.branches.set(branch, first);
   page = await browser.page();
   await page.cdp("Emulation.setLocaleOverride", { locale: "en-US" });
   await page.cdp("Network.setExtraHTTPHeaders", { headers: { "Accept-Language": "en" } });
@@ -49,6 +52,32 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.click("[data-setup]");
   await page.until("location.pathname === '/manage/settings'");
   assert.match(await page.text(), /Your only passkey cannot be removed/);
+
+  // Connecting GitHub: the app is created with the chosen permissions, and the owner confirms it with the passkey.
+  await page.open(service.origin + "/manage");
+  await page.click(".banner a");
+  await page.until("location.pathname === '/manage/github' && !!document.querySelector('[data-manifest]')");
+  await page.click("[data-manifest]");
+  await page.click(".stages form button");
+  await page.until("location.pathname === '/github' && location.hash.includes('code=')");
+  // The code survives a change of language.
+  await page.click(".top a[hreflang]");
+  await page.until("document.documentElement.lang === 'zh-CN' && location.hash.includes('code=')");
+  await page.click(".top a[hreflang]");
+  await page.until("document.documentElement.lang === 'en' && location.hash.includes('code=')");
+  await passkey.verified(false);
+  await page.click("[data-connect]");
+  await page.until("document.querySelector('.status.bad')?.innerText.includes('nothing changed')");
+  assert.equal(service.github.state.app, null);
+  await passkey.verified(true);
+  await page.click("[data-connect]");
+  await page.until("location.pathname === '/manage/github' && document.querySelectorAll('.stages .ready').length === 2");
+  assert.equal(service.github.state.app!.permissions.workflows, "write");
+  assert.match(await page.text(), /1 chosen: weather-app/);
+  // GitHub also returns to this address after a change of repositories. There is nothing to confirm then.
+  service.github.signingKeys.push((await page.run("document.getElementById('public-key').textContent")).replace(" AgentKeyStay", ""));
+  await page.open(service.origin + "/github?installation_id=77&setup_action=update");
+  await page.until("location.pathname === '/manage/github' && document.querySelectorAll('.stages .ready').length === 3");
 
   // Pairing: the page shows the same code as the terminal and accepts another name.
   const pairing = await call("/v1/pairings", { name: "desk-01", system: "Linux", tokenDigest: device.tokenDigest });
@@ -87,7 +116,7 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   // Whoever sent it can open the page as well, but learns nothing about the repository.
   const stranger = await (await fetch(cloud.body.url)).text();
   assert.match(stranger, /lin\/weather-app/);
-  assert.doesNotMatch(stranger, /Sample commit|a1b2c3d/);
+  assert.doesNotMatch(stranger, /Sample commit|<code>/);
   await page.click(".tag-body .plain");
   await page.until("document.querySelector('.tag.closed h1')?.innerText === 'Rejected'");
   assert.equal(await cloud.state(), "rejected");
@@ -114,11 +143,7 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.click("[data-post='/api/signing/pause']");
   await page.click("#ask [value=yes]");
   await page.until("document.querySelector('.banner')?.innerText.includes('paused')");
-  const tag = await ask({ type: "git.tag", tag: "v1.0.0", permissions: ["tag"] });
-  if (tag.status === 201) {
-    await page.open(tag.body.url);
-    assert.equal(await page.run("!!document.querySelector('[data-intent]')"), false);
-  }
+  assert.equal((await ask({})).status, 403);
   await page.open(service.origin + "/manage/settings");
   await page.click("[data-intent*='signing.resume']");
   await page.until("document.readyState === 'complete' && !!document.querySelector(\"[data-post='/api/signing/pause']\")");
@@ -145,6 +170,7 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
 
 test("a browser without passkeys explains the way out", options, async () => {
   const other = await browser.page();
+  await other.cdp("Network.clearBrowserCookies"); // The chosen language is remembered.
   await other.cdp("Network.setExtraHTTPHeaders", { headers: { "Accept-Language": "zh-CN" } });
   await other.cdp("Page.addScriptToEvaluateOnNewDocument", { source: "delete window.PublicKeyCredential" });
   const request = await ask({ branch: "feature/map" }, false);

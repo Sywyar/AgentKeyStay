@@ -1,30 +1,27 @@
-// The real service with invented GitHub answers, for local work and browser tests.
-import { createApp } from "../src/app.ts";
-import type { Permission, RequestKind, RequestType } from "../src/core/types.ts";
+// The real service for local work and tests. Only GitHub is invented, see fake-github.ts.
+import { app } from "../src/app.ts";
+import type { Env } from "../src/core/types.ts";
 
-const kind = (type: RequestType): RequestKind => ({
-  type,
-  async resolve(input) {
-    const branch = String(input.branch);
-    return {
-      repository: String(input.repository),
-      repositoryId: [...String(input.repository)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 1e9, 7),
-      private: true,
-      branch,
-      defaultBranch: branch === "main",
-      head: type === "git.initial" ? null : "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
-      ...(type !== "git.initial" && { headTitle: "Sample commit from the development server" }),
-      ...(type === "git.tag" && { tag: String(input.tag) }),
-      permissions: type === "git.tag" ? ["tag"] : (input.permissions as Permission[]),
-    };
-  },
-  action(subject, paired) {
-    if (type === "git.tag") return "tag";
-    if (type === "git.initial") return "initial";
-    if (subject.permissions.includes("workflow")) return "workflow";
-    if (!paired) return "temporary";
-    return subject.defaultBranch ? "default_branch" : "branch";
-  },
-});
+type DevEnv = Env & { SIGNING_JWK: string };
 
-export default createApp([kind("git.branch"), kind("git.initial"), kind("git.tag")]);
+const github = "https://github.com/settings/apps/new";
+
+export default {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    // In place of GitHub's own page: creates an invented app and sends the browser back.
+    if (url.pathname === "/dev/app" && req.method === "POST") {
+      const manifest = (await req.formData()).get("manifest") as string;
+      const { code } = await (await fetch("https://api.github.com/dev/app", { method: "POST", body: manifest })).json<{ code: string }>();
+      return new Response(null, { status: 303, headers: { Location: `/github/callback?code=${code}&state=${url.searchParams.get("state")}` } });
+    }
+    // Cloudflare binds the key ready to use. Locally it has to be imported first.
+    const SIGNING_KEY = await crypto.subtle.importKey("jwk", JSON.parse(env.SIGNING_JWK) as JsonWebKey, "Ed25519", false, ["sign"]);
+    const response = await app.fetch(req, { ...env, SIGNING_KEY }, ctx);
+    if (url.pathname !== "/manage/github" || response.status !== 200) return response;
+    const headers = new Headers(response.headers);
+    headers.set("Content-Security-Policy", headers.get("Content-Security-Policy")!.replace("form-action https://github.com", "form-action 'self'"));
+    return new Response((await response.text()).replace(github, "/dev/app"), { headers });
+  },
+  scheduled: app.scheduled,
+} satisfies ExportedHandler<DevEnv>;

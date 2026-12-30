@@ -1,6 +1,8 @@
 // Sample content for the page preview. All names are invented.
 import type { AccessRequest, Device, Grant, Language, LogEvent, Pairing, Passkey } from "../src/core/types.ts";
 import { pairingPage, requestPage, setupPage, signInPage, messagePage } from "../src/web/focus.ts";
+import type { GitHubView } from "../src/git/connection.ts";
+import { finishGitHubPage, githubPage } from "../src/web/github.ts";
 import { computersPage, logPage, overviewPage, rulesPage, settingsPage, type Dashboard, type ManageContext } from "../src/web/manage.ts";
 import { texts } from "../src/web/text.ts";
 export { assets } from "virtual:assets";
@@ -47,10 +49,13 @@ export function samples(lang: Language): Record<string, () => string> {
     push: [{ id: id(9), name: passkeys[0]!.name, endpoint: "", p256dh: "", auth: "", language: lang, createdAt: now - 5e5 }],
   };
   const none: Dashboard = { settings: { id: "main", paused: false }, grants: [], pending: [], devices: [], passkeys: [passkeys[0]!], rules: [], push: [], events: [] };
-  const ctx = (path: string): ManageContext => ({ ...page(path), now, off: false, pushKey: true });
+  const ctx = (path: string): ManageContext => ({ ...page(path), now, off: false, pushKey: true, github: true });
   const paused = { ...full, settings: { id: "main" as const, paused: true, pausedAt: now - 60 } };
   const pairing: Pairing = { id: id(10), name: zh ? "客厅电脑" : "Living room PC", system: "Windows 11", code: "R2T-9HW", tokenDigest: token, status: "pending", createdAt: now, expiresAt: now + 800 };
   const t = texts[lang];
+  const app: NonNullable<GitHubView["app"]> = { slug: "agentkeystay-x7k2q9", owner: "lin", state: "ready", repositories: { count: 3, names: ["weather-app", "notes", "a-new-project"] }, workflows: true, keyAdded: true };
+  const connected: GitHubView = { publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ8mV0b3nTqk5r2w7XcYpLzD4sHfGtUe1oRiNaQvKjBx", signer: { name: "Lin Example", email: "lin@example.com" }, app, create: null };
+  const github = (over: Partial<GitHubView>) => githubPage(page("/manage/github"), { ...connected, ...over });
   const pages = {
     "request": () => requestPage(page("/r/x"), base, false, true),
     "request-cloud": () => requestPage(page("/r/x"), change(cloud, { branch: "feature/map-layers", defaultBranch: false }), false, true),
@@ -71,7 +76,7 @@ export function samples(lang: Language): Record<string, () => string> {
     "setup": () => setupPage(page("/setup"), true),
     "not-found": () => messagePage(page("/"), "closed", t.errorPage.title, t.errorPage.note, { href: "/", text: t.errorPage.home }),
     "overview": () => overviewPage(ctx("/manage"), full),
-    "overview-empty": () => overviewPage(ctx("/manage"), none),
+    "overview-empty": () => overviewPage({ ...ctx("/manage"), github: false }, none),
     "overview-paused": () => overviewPage(ctx("/manage"), paused),
     "computers": () => computersPage(ctx("/manage/computers"), full),
     "computers-empty": () => computersPage(ctx("/manage/computers"), none),
@@ -79,7 +84,14 @@ export function samples(lang: Language): Record<string, () => string> {
     "rules-empty": () => rulesPage(ctx("/manage/rules"), none),
     "log": () => logPage(ctx("/manage/log"), full),
     "settings": () => settingsPage(ctx("/manage/settings"), full),
-    "settings-one-passkey": () => settingsPage(ctx("/manage/settings"), none),
+    "settings-one-passkey": () => settingsPage({ ...ctx("/manage/settings"), github: false }, none),
+    "github-new": () => github({ app: null, create: { state: "1", manifests: ["{}", "{}"] } }),
+    "github-no-repository": () => github({ app: { ...app, repositories: { count: 0, names: [] }, workflows: null, keyAdded: false } }),
+    "github-ready": () => github({ app: { ...app, workflows: false } }),
+    "github-deleted": () => github({ app: { ...app, state: "deleted", repositories: null, workflows: null, keyAdded: null } }),
+    "github-unknown": () => github({ app: { ...app, state: "unknown", repositories: null, workflows: null, keyAdded: null } }),
+    "github-no-key": () => github({ publicKey: null, signer: null }),
+    "github-finish": () => finishGitHubPage(page("/github")),
   };
   return Object.fromEntries(Object.entries(pages).map(([name, make]) => [name, () => make().value]));
 }

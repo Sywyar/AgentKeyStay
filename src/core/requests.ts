@@ -39,7 +39,7 @@ export async function createRequest(
 
   const subject = await kind.resolve(input, env);
   const paired = device !== null;
-  const action = restrict(kind.action(subject, paired), paired);
+  const action = restrict(kind.action(subject), paired);
   const mode = await decide(env, subject, covering(action, subject, paired));
   if (mode === "never") throw new Refused(403, "refused_by_rule");
 

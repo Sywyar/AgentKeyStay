@@ -53,9 +53,9 @@ export function focusPage(page: Page, title: string, body: Html): Html {
 export type Section = keyof Text["manage"]["nav"];
 const sections: Section[] = ["overview", "computers", "rules", "log", "settings"];
 
-export function managePage(page: Page, current: Section, body: Html): Html {
+export function managePage(page: Page, current: Section, body: Html, title?: string): Html {
   const t = texts[page.lang];
-  return shell(page, t.manage.nav[current], "manage", html`<header class="top">${brand("/manage")}
+  return shell(page, title ?? t.manage.nav[current], "manage", html`<header class="top">${brand("/manage")}
 <div class="top-end">${languageLink(page, t)}<button class="quiet" data-post="/api/session/end" data-go="/">${t.manage.signOut}</button></div></header>
 <nav class="tabs" aria-label="AgentKeyStay">${sections.map((name) => html`<a href="${name === "overview" ? "/manage" : "/manage/" + name}"${name === current ? html` aria-current="page"` : ""}>${t.manage.nav[name]}</a>`)}</nav>
 <main id="main" tabindex="-1">${body}</main>

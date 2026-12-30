@@ -157,7 +157,7 @@ blockquote { background: var(--field); border-radius: 8px; padding: 12px 14px; w
 .waits { margin-top: 16px; text-align: center; color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
 .field { display: block; font-size: 14px; color: var(--soft); }
 .facts + .field, .field + .facts { margin-top: 18px; }
-input:not([type="radio"]) {
+input:not([type="radio"], [type="checkbox"]) {
   display: block; width: 100%; margin-top: 6px; font: 16px/1.4 var(--sans); color: var(--ink); background: var(--ground);
   border: 1.5px solid var(--edge); border-radius: 10px; min-height: 48px; padding: 10px 14px;
 }
@@ -177,6 +177,7 @@ input:not([type="radio"]) {
 .section { font-size: 19px; }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
 .banner { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; border-radius: 14px; padding: 20px 24px; color: var(--on-dark); background: var(--risk); }
+.banner.waiting { background: var(--waiting); color: var(--on-waiting); }
 .banner h2 { font-size: 20px; }
 .lead + .banner { margin-top: 16px; }
 
@@ -227,6 +228,15 @@ input:not([type="radio"]) {
 .steps li { counter-increment: step; display: flex; gap: 10px; }
 .steps li::before { content: counter(step); flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: var(--ground); font-size: 13px; font-weight: 700; display: grid; place-items: center; }
 .start { margin-top: 14px; }
+.gap { margin-top: 12px; }
+.stages { counter-reset: stage; margin-top: 28px; }
+.stages > li { counter-increment: stage; position: relative; padding: 0 0 34px 48px; }
+.stages > li::before { content: counter(stage); position: absolute; left: 0; top: -1px; width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--edge); font-weight: 700; font-size: 15px; display: grid; place-items: center; }
+.stages > .ready::before { content: "✓" / ""; background: var(--done); border-color: var(--done); color: var(--on-dark); }
+.stages > li:not(:last-child)::after { content: ""; position: absolute; left: 14px; top: 36px; bottom: 6px; border-left: 1.5px solid var(--line); }
+.manage .stages section { margin-top: 0; }
+.check { display: flex; gap: 12px; align-items: flex-start; margin: 16px 0; padding: 4px 0; max-width: 62ch; cursor: pointer; }
+.check input { flex: none; width: 20px; height: 20px; margin: 3px 0 0; accent-color: var(--ink); }
 .empty { background: var(--field); border-radius: 14px; padding: 28px 24px; margin-top: 20px; }
 .empty p { color: var(--soft); margin-top: 4px; }
 .empty pre { background: var(--ground); margin-top: 14px; }

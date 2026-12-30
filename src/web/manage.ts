@@ -15,7 +15,7 @@ export type Dashboard = {
   events: LogEvent[];
 };
 
-export type ManageContext = Page & { now: number; off: boolean; pushKey: boolean };
+export type ManageContext = Page & { now: number; off: boolean; pushKey: boolean; github: boolean };
 
 const intent = (value: object) => JSON.stringify(value);
 const empty = (title: string, body: Html | string) => html`<div class="empty"><h2>${title}</h2>${typeof body === "string" ? html`<p>${body}</p>` : body}</div>`;
@@ -52,6 +52,7 @@ function entry(e: LogEvent, t: Text): Html {
     d.tag ?? d.branch,
     typeof d.commit === "string" && d.commit.slice(0, 7),
     typeof d.action === "string" && t.manage.actions[d.action as Action],
+    typeof d.access === "string" && t.manage.access[d.access as keyof Text["manage"]["access"]],
     typeof d.mode === "string" && t.manage.modes[d.mode as keyof Text["manage"]["modes"]],
   ].filter((fact) => typeof fact === "string" && fact !== "");
   return html`<li class="${alarming.has(e.kind) ? "alarm" : ""}"><b>${label}</b><span>${facts.join(" · ")}</span>${time(e.at)}</li>`;
@@ -68,6 +69,7 @@ export function overviewPage(page: ManageContext, d: Dashboard): Html {
     page.pushKey && d.push.length === 0 && { title: m.tipPush, note: m.tipPushNote },
   ].filter((tip) => !!tip);
   return managePage(page, "overview", html`${signingState(d, page, t)}
+${!page.github && html`<section class="banner waiting"><div><h2>${m.noGitHub}</h2><p>${m.noGitHubNote}</p></div><a class="button light" href="/manage/github">${m.connectGitHub}</a></section>`}
 ${d.pending.length > 0 && html`<section><h2 class="section">${m.pending}</h2><ul class="rows">${d.pending.map((r) => html`<li><div><b>${r.subject.repository}</b><p class="soft">${r.subject.tag ?? r.subject.branch} · ${r.client} · <span class="mono">${r.code}</span></p></div><a class="button primary" href="/r/${r.id}">${m.open}</a></li>`)}</ul></section>`}
 ${rack(d, page, t)}
 ${status}
@@ -123,6 +125,8 @@ ${only ? html`<span class="soft">${m.lastPasskey}</span>` : html`<button class="
 <div class="add" data-needs-passkey><label class="field">${m.newName}<input id="passkey-name" maxlength="60" autocomplete="off" data-device-name></label>
 <button class="button primary" data-intent="${intent({ kind: "passkey.add" })}" data-name-from="passkey-name">${m.addPasskey}</button></div>
 <p class="soft">${m.addPasskeyNote}</p>${status}</section>
+<section><h2 class="section">GitHub</h2><p class="lead">${page.github ? m.gitHubNote : m.noGitHubNote}</p>
+<div class="actions start"><a class="button ${page.github ? "plain" : "primary"}" href="/manage/github">${page.github ? m.openGitHub : m.connectGitHub}</a></div></section>
 <section id="push" data-push="${page.pushKey ? "ready" : "disabled"}" data-push-ids="${d.push.map((s) => s.id).join(" ")}"><h2 class="section">${m.push}</h2><p class="lead">${m.pushNote}</p>
 <p data-push-state>${page.pushKey ? m.pushState.checking : m.pushState.disabled}</p>
 <ol class="steps" data-push-steps hidden>${m.homeSteps.map((s) => html`<li>${s}</li>`)}</ol>

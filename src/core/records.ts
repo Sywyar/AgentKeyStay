@@ -3,7 +3,7 @@ import { Refused } from "./errors.ts";
 import { logInvalid } from "./events.ts";
 import type { Env } from "./types.ts";
 
-export type Kind = "request" | "grant" | "pairing" | "device" | "passkey" | "rules" | "settings" | "push" | "intent" | "session";
+export type Kind = "request" | "grant" | "pairing" | "device" | "passkey" | "rules" | "settings" | "push" | "intent" | "session" | "connection" | "signature";
 
 type Row = { kind: Kind; id: string; version: number; lookup: string | null; expires_at: number | null; body: string; mac: string };
 
@@ -21,7 +21,7 @@ export type Sealed<T> = {
 /** A stored row that failed it. Only its place is known. */
 export type Broken = { broken: true; mac: string };
 
-type Statements = D1PreparedStatement[];
+export type Statements = D1PreparedStatement[];
 
 let cached: { secret: string; key: CryptoKey } | undefined;
 

@@ -10,7 +10,7 @@ export const json = (body: object, status = 200, headers: Record<string, string>
   Response.json(body, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers } });
 
 /** Reads a small JSON object. An empty body counts as {}. */
-export async function readJson(req: Request): Promise<Record<string, unknown>> {
+export async function readJson(req: Request, maxBody = MAX_BODY): Promise<Record<string, unknown>> {
   if (!/^application\/json\s*(;|$)/i.test(req.headers.get("Content-Type") ?? "")) throw new Refused(415, "json_required");
   let size = 0;
   let text = "";
@@ -18,7 +18,7 @@ export async function readJson(req: Request): Promise<Record<string, unknown>> {
   try {
     for await (const chunk of req.body ?? []) {
       size += (chunk as Uint8Array).length;
-      if (size > MAX_BODY) throw new Refused(413, "too_large");
+      if (size > maxBody) throw new Refused(413, "too_large");
       text += decoder.decode(chunk as Uint8Array, { stream: true });
     }
     text += decoder.decode();

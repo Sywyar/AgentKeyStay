@@ -8,7 +8,7 @@ import { read } from "../core/records.ts";
 import { createRequest, rejectRequest } from "../core/requests.ts";
 import { endSession } from "../core/sessions.ts";
 import { setPaused } from "../core/settings.ts";
-import type { AccessRequest, Env, Grant, Notifier, Pairing, RequestKind } from "../core/types.ts";
+import type { AccessRequest, Change, Env, Grant, Notifier, Pairing, RequestKind } from "../core/types.ts";
 import { vapidPublicKey } from "../push/index.ts";
 import { bearer, json, readJson, sessionCookie } from "./http.ts";
 import { notify, reportInvalid, sendTest, subscribe, unsubscribe } from "./push.ts";
@@ -19,7 +19,7 @@ type Call = {
   req: Request;
   env: Env;
   ctx: ExecutionContext;
-  kinds: RequestKind[];
+  module: Module;
   notifier: Notifier;
   id: string;
   body: Record<string, unknown>;
@@ -30,7 +30,16 @@ type Call = {
  * client: tokens, never cookies. public: the browser without signing in. session: signed in.
  * Every browser POST must come from this site.
  */
-type Route = [method: "GET" | "POST", path: string, access: "client" | "public" | "session", run: (call: Call) => Promise<Response>];
+type Route = [
+  method: "GET" | "POST",
+  path: string,
+  access: "client" | "public" | "session",
+  run: (call: Call) => Promise<Response>,
+  options?: { maxBody: number },
+];
+
+/** What a module adds. The core stores and confirms, and the module knows what it is about. */
+export type Module = { kinds: RequestKind[]; changes: Change[]; routes: Route[] };
 
 const done = async (work: Promise<unknown>) => {
   await work;
@@ -48,8 +57,8 @@ async function requireOwn<T extends AccessRequest | Pairing>(req: Request, found
 }
 
 const routes: Route[] = [
-  ["POST", "/v1/requests", "client", async ({ req, env, ctx, kinds, notifier, body }) => {
-    const request = await createRequest(env, kinds, body, bearer(req));
+  ["POST", "/v1/requests", "client", async ({ req, env, ctx, module, notifier, body }) => {
+    const request = await createRequest(env, module.kinds, body, bearer(req));
     if (request.deviceId && request.status === "pending")
       notify(env, ctx, notifier, { kind: "request", requestId: request.id, expiresAt: request.expiresAt });
     return waiting(env, "r", request);
@@ -70,9 +79,9 @@ const routes: Route[] = [
     return json({ ended: true });
   }],
 
-  ["POST", "/api/intents", "public", async ({ env, body, session }) => json(await createIntent(env, body, session))],
-  ["POST", "/api/intents/:id/confirm", "public", async ({ env, ctx, notifier, id, body, session }) => {
-    const { reply, session: started, alert } = await confirmIntent(env, id, body, session);
+  ["POST", "/api/intents", "public", async ({ env, module, body, session }) => json(await createIntent(env, body, session, module.changes))],
+  ["POST", "/api/intents/:id/confirm", "public", async ({ env, ctx, module, notifier, id, body, session }) => {
+    const { reply, session: started, alert } = await confirmIntent(env, id, body, session, module.changes);
     if (alert) notify(env, ctx, notifier, { kind: "alert", event: alert });
     return json({ ok: true, ...reply }, 200, started && sessionCookie(env, started));
   }],
@@ -102,27 +111,33 @@ const routes: Route[] = [
   ["POST", "/api/push/:id/test", "session", ({ env, notifier, id }) => done(sendTest(env, notifier, id))],
 ];
 
-const table = routes.map(([method, path, access, run]) => ({
-  method, access, run, pattern: new RegExp("^" + path.replace(":id", "([A-Za-z0-9_-]{22})") + "$"),
+const compile = (all: Route[]) => all.map(([method, path, access, run, options]) => ({
+  method, access, run, maxBody: options?.maxBody, pattern: new RegExp("^" + path.replace(":id", "([A-Za-z0-9_-]{22})") + "$"),
 }));
 
+type Api = (req: Request, env: Env, ctx: ExecutionContext, notifier: Notifier) => Promise<Response | null>;
+
 /** Answers the client and browser endpoints. Null when the path is not one of them. */
-export async function handleApi(
-  req: Request, env: Env, ctx: ExecutionContext, kinds: RequestKind[], notifier: Notifier,
-): Promise<Response | null> {
+export function createApi(module: Module): Api {
+  const table = compile([...routes, ...module.routes]);
+  return (req, env, ctx, notifier) => handle(table, { req, env, ctx, module, notifier });
+}
+
+async function handle(table: ReturnType<typeof compile>, call: Omit<Call, "id" | "body" | "session">): Promise<Response | null> {
+  const { req, env, ctx, notifier } = call;
   const path = new URL(req.url).pathname;
   const matches = table.filter(({ pattern }) => pattern.test(path));
   if (!matches.length) return null;
   try {
     const route = matches.find(({ method }) => method === req.method);
     if (!route) return json({ error: "method_not_allowed" }, 405, { Allow: matches.map(({ method }) => method).join(", ") });
-    const { method, access, run, pattern } = route;
+    const { method, access, run, pattern, maxBody } = route;
     const browser = access !== "client";
     if (browser && method === "POST" && req.headers.get("Origin") !== siteOrigin(env)) throw new Refused(403, "wrong_origin");
     const session = browser ? await loadSession(env, req) : null;
     if (access === "session" && !session) throw new Refused(401, "no_session");
-    const body = method === "POST" && path !== "/v1/grants/end" ? await readJson(req) : {};
-    return await run({ req, env, ctx, kinds, notifier, id: pattern.exec(path)![1] ?? "", body, session });
+    const body = method === "POST" && path !== "/v1/grants/end" ? await readJson(req, maxBody) : {};
+    return await run({ ...call, id: pattern.exec(path)![1] ?? "", body, session });
   } catch (error) {
     if (error instanceof Refused) return json({ error: error.code }, error.status);
     // The error itself could contain request data, so only its type is logged.

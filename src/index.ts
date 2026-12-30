@@ -1,3 +1,1 @@
-import { createApp } from "./app.ts";
-
-export default createApp([]);
+export { app as default } from "./app.ts";

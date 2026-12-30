@@ -2,9 +2,9 @@ import { now, tokenDigest } from "./encoding.ts";
 import { Refused } from "./errors.ts";
 import { event } from "./events.ts";
 import { statusOf } from "./pairings.ts";
-import { commit, find, list, read, retry, unchanged, update, type Sealed } from "./records.ts";
+import { commit, find, list, read, retry, unchanged, update, type Sealed, type Statements } from "./records.ts";
 import { requireSigning } from "./settings.ts";
-import type { AccessRequest, Device, Env, Grant } from "./types.ts";
+import type { AccessRequest, Device, Env, EventKind, Grant } from "./types.ts";
 
 /** The facts about a request or grant that the log shows. */
 export const summary = ({ subject, client }: Pick<Grant, "subject" | "client">) => ({
@@ -42,22 +42,27 @@ export async function authenticateGrant(env: Env, token: string | null): Promise
   return grant;
 }
 
-/**
- * Counts and logs a signature. Call it before returning the signature, and discard the signature
- * unless this returns true. False means that the grant changed since `authenticateGrant`.
- */
-export async function recordSignature(
-  env: Env, grant: Sealed<Grant>, kind: "commit.signed" | "tag.signed", detail: Record<string, string | number | boolean>,
-): Promise<boolean> {
+type Detail = Record<string, string | number | boolean>;
+
+/** Applies `changes` and logs them, but only while the grant is live and still the one that was read. */
+async function use(env: Env, grant: Sealed<Grant>, kind: EventKind, detail: Detail, changes: (Statements | Promise<Statements>)[]): Promise<boolean> {
   const settings = await requireSigning(env);
   const reason = await whyEnded(env, grant.value);
   if (reason) throw new Refused(403, reason);
-  return commit(env, [
-    unchanged(env, settings),
-    update(env, grant, { ...grant.value, signed: grant.value.signed + 1 }),
-    event(env, kind, { ...summary(grant.value), ...detail }),
-  ]);
+  return commit(env, [unchanged(env, settings), ...changes, event(env, kind, { ...summary(grant.value), ...detail })]);
 }
+
+/**
+ * Counts and logs a signature, together with `changes`. Call it before returning the signature, and discard
+ * the signature unless this returns true. False means that the grant changed since `authenticateGrant`.
+ */
+export const recordSignature = (
+  env: Env, grant: Sealed<Grant>, kind: "commit.signed" | "tag.signed", detail: Detail, changes: (Statements | Promise<Statements>)[] = [],
+): Promise<boolean> => use(env, grant, kind, detail, [update(env, grant, { ...grant.value, signed: grant.value.signed + 1 }), ...changes]);
+
+/** Logs that a push token was handed out. The same rules as for `recordSignature` apply. */
+export const recordToken = (env: Env, grant: Sealed<Grant>, detail: Detail): Promise<boolean> =>
+  use(env, grant, "token.issued", detail, [unchanged(env, grant)]);
 
 const end = async (env: Env, grant: Sealed<Grant>, kind: "grant.ended" | "grant.revoked") =>
   grant.value.endedAt !== undefined ||

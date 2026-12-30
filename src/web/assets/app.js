@@ -30,6 +30,13 @@ const messages = {
   setup_closed: text.setupCode,
   signing_paused: text.paused,
   signing_off: text.paused,
+  invalid_state: text.githubExpired,
+  state_expired: text.githubExpired,
+  invalid_code: text.githubExpired,
+  already_connected: text.githubConnected,
+  unexpected_app: text.githubUnexpected,
+  github_unavailable: text.githubDown,
+  not_configured: text.notConfigured,
 };
 
 async function post(url, body = {}) {
@@ -184,6 +191,20 @@ document.addEventListener("click", async (event) => {
     run(button, text.working, async () =>
       void (await register(await post("/api/setup/start", { code: location.hash.slice(1) }), nameFor(button))),
     );
+  } else if ("connect" in button.dataset) {
+    const { code = "", state = "" } = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+    run(button, text.working, async () => {
+      if (!code || !state) throw new Problem(text.githubExpired);
+      await confirm({ kind: "github.connect", code, state });
+    });
+  } else if (button.dataset.copy) {
+    const source = document.getElementById(button.dataset.copy);
+    try {
+      await navigator.clipboard.writeText(source.textContent);
+      button.textContent = text.copied;
+    } catch {
+      getSelection().selectAllChildren(source); // Clipboard access was refused. The text can be copied by hand.
+    }
   } else if (button.parentElement.matches("[data-rule]")) {
     const mode = $("input:checked", button.parentElement).value;
     run(button, text.working, async () => {
@@ -197,6 +218,15 @@ for (const rule of $$("[data-rule]"))
   rule.addEventListener("change", () => {
     $("button", rule).hidden = $("input:checked", rule).defaultChecked;
   });
+
+// The form that creates the GitHub App sends one of two descriptions.
+for (const box of $$("[data-manifest]"))
+  box.addEventListener("change", () => {
+    const field = $("[name=manifest]", box.closest("section"));
+    [field.value, box.dataset.manifest] = [box.dataset.manifest, field.value];
+  });
+// GitHub also returns here after a change of repositories. Then there is nothing to finish.
+if ($("[data-connect]") && !location.hash) location.replace("/manage/github");
 
 // Times are sent as UTC and shown in local time.
 const format = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
