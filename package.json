@@ -7,10 +7,11 @@
   "repository": "github:Sywyar/AgentKeyStay",
   "type": "module",
   "engines": { "node": ">=24.0.0" },
+  "bin": { "agentkeystay": "dist/cli.mjs" },
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "tsc && tsc -p tsconfig.test.json",
-    "test": "npm run check && npm run build && node --test 'test/*.test.ts'",
+    "test": "npm run check && npm run build && node --test --test-timeout=60000 'test/*.test.ts'",
     "preview": "node scripts/preview.mjs",
     "dev": "npm run build && node scripts/dev.mjs"
   },

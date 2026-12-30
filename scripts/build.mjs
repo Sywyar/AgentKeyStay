@@ -1,4 +1,4 @@
-// Bundles the Worker. Files for the browser are embedded as "virtual:assets".
+// Bundles the Worker and the command line. Files for the browser are embedded as "virtual:assets".
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -52,8 +52,14 @@ const embedded = {
 export const bundle = (options) =>
   build({ bundle: true, format: "esm", target: "es2022", platform: "browser", plugins: [embedded], absWorkingDir: fileURLToPath(root), ...options });
 
+/** The command line as one file without dependencies. */
+export const bundleCli = (options) => bundle({ entryPoints: ["cli/index.ts"], platform: "node", target: "node24", ...options });
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!existsSync(new URL("src/web/assets/icon-512.png", root))) throw new Error("Run scripts/icons.mjs first.");
-  await bundle({ entryPoints: ["src/index.ts"], outfile: "dist/worker.js", minify: true });
-  console.log("dist/worker.js");
+  await Promise.all([
+    bundle({ entryPoints: ["src/index.ts"], outfile: "dist/worker.js", minify: true }),
+    bundleCli({ outfile: "dist/cli.mjs" }),
+  ]);
+  console.log("dist/worker.js\ndist/cli.mjs");
 }
