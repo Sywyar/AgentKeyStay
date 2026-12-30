@@ -15,7 +15,21 @@ agentkeystay upgrade [--name NAME] [--local]
 agentkeystay pair --server ADDRESS [--name NAME] [--global]
 
   Pairs this computer with your service and sets up signing for the current repository,
-  or for all repositories with --global. Afterwards use git commit as usual.`,
+  or for all repositories with --global. Afterwards use git commit as usual.
+
+agentkeystay unpair [--server ADDRESS]
+
+  Ends the access of this computer and puts the Git settings back.
+
+agentkeystay request --server ADDRESS [--repo OWNER/NAME] [--branch BRANCH]
+                     [--hours 1-24] [--reason TEXT] [--name NAME]
+
+  Asks the owner for one grant and sets up signing for the current repository.
+  Made for temporary environments that are not paired.
+
+agentkeystay end
+
+  Ends the grants for the current repository. Run it when the work is finished.`,
   unexpected: (type: string) => `unexpected error (${type}). Nothing was signed.`,
   cancelled: "Cancelled.",
   needsTerminal: "Run this command yourself in a terminal. It handles access to your Cloudflare account, which no agent should see.",
@@ -58,10 +72,10 @@ agentkeystay pair --server ADDRESS [--name NAME] [--global]
 
   link: (url: string, code: string) => `  Open:         ${url}\n  Pairing code: ${code}\n`,
   waiting: "Waiting for your answer...",
+  noAddress: (command: string) => `Add the address of the service: npx agentkeystay ${command} --server https://keys.example.com`,
 
   pair: {
     noRepository: "Run this in a repository, or add --global to use it for all of them.",
-    noAddress: "Add the address of your service: npx agentkeystay pair --server https://keys.example.com",
     start: (server: string) => `Pair this computer with ${server}`,
     compare: "Continue only if the page shows the same code.",
     rejected: "The pairing was rejected.",
@@ -70,6 +84,22 @@ agentkeystay pair --server ADDRESS [--name NAME] [--global]
     done: (all: boolean) => `Paired. ${all ? "All repositories on this computer now sign" : "This repository now signs"} commits through the service.`,
     otherIdentity: ({ name, email }: Named) => `Only commits by ${name} <${email}> are signed, and Git uses a different name or email here. To change it:`,
   },
+
+  unpair: {
+    notPaired: "This computer is not connected to this service.",
+    which: (servers: string[]) => `This computer uses several services. Choose one with --server:\n${servers.map((one) => `  ${one}`).join("\n")}`,
+    done: (server: string) => `Disconnected from ${server}. Git has its earlier settings back.`,
+    leftOver: (page: string) => `The service did not confirm this. Check its management page: ${page}`,
+  },
+
+  request: {
+    noRepository: "Run this in the repository that you are working on.",
+    badHours: "--hours has to be a whole number from 1 to 24.",
+    badRepository: "--repo has to look like OWNER/NAME.",
+    ready: (branch: string, repository: string, minutes: number) => `Ready for ${minutes} min: git commit now signs on ${branch} of ${repository}. Run "npx agentkeystay end" when the work is finished.`,
+  },
+
+  end: { done: (count: number) => (count ? `Ended: ${count}. The next commit needs a new grant.` : "There is no grant for this repository on this computer.") },
 
   sign: {
     needed: (branch: string, repository: string) => `Approval needed to sign on ${branch} of ${repository}.`,
@@ -167,7 +197,21 @@ agentkeystay upgrade [--name 名称] [--local]
 agentkeystay pair --server 地址 [--name 名称] [--global]
 
   把这台电脑与你的服务配对，并为当前仓库启用签名。
-  加上 --global 则对所有仓库生效。之后照常使用 git commit。`,
+  加上 --global 则对所有仓库生效。之后照常使用 git commit。
+
+agentkeystay unpair [--server 地址]
+
+  结束这台电脑的权限，并恢复原来的 Git 设置。
+
+agentkeystay request --server 地址 [--repo 所有者/仓库名] [--branch 分支]
+                     [--hours 1-24] [--reason 理由] [--name 名称]
+
+  向所有者申请一项授权，并为当前仓库启用签名。
+  用于没有配对的临时环境。
+
+agentkeystay end
+
+  结束当前仓库的授权，工作完成后运行。`,
   unexpected: (type) => `意外错误（${type}）。没有签署任何内容。`,
   cancelled: "已取消。",
   needsTerminal: "请亲自在终端里运行这个命令。它会用到你的 Cloudflare 账号权限，不能让 Agent 接触。",
@@ -210,10 +254,10 @@ agentkeystay pair --server 地址 [--name 名称] [--global]
 
   link: (url, code) => `  打开：  ${url}\n  配对码：${code}\n`,
   waiting: "正在等待你的答复...",
+  noAddress: (command) => `请加上服务的地址：npx agentkeystay ${command} --server https://keys.example.com`,
 
   pair: {
     noRepository: "请在仓库里运行，或加上 --global 对所有仓库生效。",
-    noAddress: "请加上服务的地址：npx agentkeystay pair --server https://keys.example.com",
     start: (server) => `把这台电脑与 ${server} 配对`,
     compare: "确认页面上的配对码与这里一致后再继续。",
     rejected: "配对已被拒绝。",
@@ -222,6 +266,22 @@ agentkeystay pair --server 地址 [--name 名称] [--global]
     done: (all) => `已配对。${all ? "这台电脑上的所有仓库" : "这个仓库"}现在通过服务签署提交。`,
     otherIdentity: ({ name, email }) => `服务只签署 ${name} <${email}> 的提交，而这里的 Git 使用了不同的姓名或邮箱。修改方法：`,
   },
+
+  unpair: {
+    notPaired: "这台电脑没有连接这个服务。",
+    which: (servers) => `这台电脑连接了多个服务，请用 --server 选择：\n${servers.map((one) => `  ${one}`).join("\n")}`,
+    done: (server) => `已与 ${server} 断开，Git 恢复了原来的设置。`,
+    leftOver: (page) => `服务没有确认，请到管理页检查：${page}`,
+  },
+
+  request: {
+    noRepository: "请在你正在工作的仓库里运行。",
+    badHours: "--hours 只能是 1 到 24 的整数。",
+    badRepository: "--repo 的格式是 所有者/仓库名。",
+    ready: (branch, repository, minutes) => `可以提交了，${minutes} 分钟内 git commit 会在 ${repository} 的 ${branch} 分支上签名。工作完成后请运行 npx agentkeystay end。`,
+  },
+
+  end: { done: (count) => (count ? `已结束 ${count} 项授权，再次提交需要新的授权。` : "这台电脑上没有当前仓库的授权。") },
 
   sign: {
     needed: (branch, repository) => `在 ${repository} 的 ${branch} 分支上签名需要同意。`,

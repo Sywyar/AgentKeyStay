@@ -86,7 +86,7 @@ npx agentkeystay@latest upgrade --local
 
 ## 卸载
 
-1. 在每台电脑上运行 `npx agentkeystay unpair`，让 Git 不再使用 AgentKeyStay。
+1. 在每台电脑上运行 `npx agentkeystay unpair`，恢复原来的 Git 设置。
 2. 删除 GitHub App。
 3. 在 Cloudflare 中删除 Worker 和 D1 数据库。**签名密钥会被永久销毁。**
 

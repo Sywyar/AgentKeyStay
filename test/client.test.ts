@@ -308,6 +308,127 @@ test("a connection that breaks is tried again with the same request", async (t) 
   assert.deepEqual(seen, Array(3).fill('POST /v1/requests {"branch":"a"}'));
 });
 
+/** Another computer or container, with its own settings and a clone of the repository. */
+async function elsewhere(name: string, remote: string, settings = "") {
+  const place = join(home, name);
+  const clone = join(place, "clone");
+  const env = { HOME: place, XDG_CONFIG_HOME: join(place, "config"), GIT_CONFIG_GLOBAL: join(place, "gitconfig") };
+  await mkdir(clone, { recursive: true });
+  await writeFile(env.GIT_CONFIG_GLOBAL, settings);
+  await bundleCli({ outfile: join(place, "cli.mjs") });
+  const here = (command: string, ...args: string[]) => run(command, args, env, clone);
+  for (const args of [["init", "-q", "-b", "main"], ["remote", "add", "origin", work], ["fetch", "-q"], ["reset", "-q", "--hard", "origin/main"], ["remote", "set-url", "origin", remote]])
+    assert.equal((await here("git", ...args)).code, 0, args.join(" "));
+  const settingsNow = async () => (await here("git", "config", "--list", "--show-scope")).out;
+  return { place, clone, env, git: (...args: string[]) => here("git", ...args), cli: (...args: string[]) => here(process.execPath, join(place, "cli.mjs"), ...args), settingsNow, folder: join(place, "config", "agentkeystay") };
+}
+const live = async () => (await service.db.prepare("SELECT body FROM records WHERE kind = 'grant'").all<{ body: string }>()).results.map(({ body }) => JSON.parse(body)).filter((grant) => !grant.endedAt);
+
+test("another repository on a paired computer needs no new pairing", async () => {
+  const [pairings, second] = [await count("pairing"), join(home, "second")];
+  await mkdir(second);
+  await run("git", ["init", "-q", "-b", "main"], {}, second);
+  const installed = join(home, "config", "agentkeystay", "bin", "agentkeystay.mjs");
+  const { code, out, err } = await run(process.execPath, [installed, "pair", "--server", service.origin], {}, second);
+  assert.equal(code, 0, err);
+  assert.match(out, /^Paired\./);
+  assert.equal(await count("pairing"), pairings);
+  assert.equal((await run("git", ["config", "--local", "agentkeystay.server"], {}, second)).out.trim(), service.origin);
+});
+
+test("a temporary environment gets one grant, signs with it and leaves nothing behind", async () => {
+  const cloud = await elsewhere("cloud", "http://127.0.0.1:1/git/lin/a-new-project");
+  const before = await cloud.settingsNow();
+  const ask = () => cloud.cli("request", "--server", service.origin, "--repo", "lin/a-new-project", "--branch", "task/one", "--hours", "2", "--reason", "Fix the map", "--name", "Sandbox");
+  const first = await ask();
+  assert.equal(first.code, 1);
+  assert.match(first.err, /Approval needed to sign on task\/one of lin\/a-new-project[^]*run the same command again/);
+  assert.equal(await cloud.settingsNow(), before, "nothing changes before the owner agrees");
+  assert.deepEqual(linkIn((await ask()).err), linkIn(first.err));
+  const page = await (await fetch(`${service.origin}/r/${linkIn(first.err).id}`)).text();
+  for (const shown of ["Sandbox", "Fix the map", "Not paired"]) assert.ok(page.includes(shown), shown);
+  await approve(first.err);
+  const ready = await ask();
+  assert.equal(ready.code, 0, ready.err);
+  assert.match(ready.out, /^Ready for 120 min: git commit now signs on task\/one of lin\/a-new-project\./);
+  assert.doesNotMatch(ready.out + first.err, /aks_/);
+
+  // Nobody had chosen a name in this environment, so the owner's is used.
+  await cloud.git("switch", "-q", "-c", "task/one");
+  assert.equal((await cloud.git("commit", "--allow-empty", "-m", "From the cloud")).code, 0);
+  assert.equal((await cloud.git("log", "-1", "--format=%G? %GS")).out.trim(), "G " + signer.email);
+
+  // Work in another repository goes on.
+  const grants = join(cloud.folder, "grants");
+  const mine = JSON.parse(await readFile(join(grants, (await readdir(grants))[0]!), "utf8"));
+  await writeFile(join(grants, "other.json"), JSON.stringify({ ...mine, token: "aks_" + "A".repeat(43), key: [service.origin, "lin/other", "main", "git.branch"] }));
+
+  // Afterwards a commit needs a new approval. It is never left unsigned without a word.
+  assert.match((await cloud.cli("end")).out, /^Ended: 1\./);
+  assert.ok(!(await live()).some((grant) => grant.subject.branch === "task/one"));
+  const next = await cloud.git("commit", "--allow-empty", "-m", "Too late");
+  assert.notEqual(next.code, 0);
+  assert.notEqual(linkIn(next.err).id, linkIn(first.err).id);
+  // A request that still waits is withdrawn.
+  assert.match((await cloud.cli("end")).out, /^Ended: 1\./);
+  assert.match(await (await fetch(`${service.origin}/r/${linkIn(next.err).id}`)).text(), /Rejected/);
+  assert.match((await cloud.cli("end")).out, /no grant for this repository/);
+  assert.deepEqual(await readdir(grants), ["other.json"]);
+
+  const left = await cloud.cli("unpair");
+  assert.equal(left.code, 0, left.err);
+  assert.equal(await cloud.settingsNow(), before);
+  assert.ok(!existsSync(cloud.folder));
+});
+
+test("a request explains what is wrong before anything is asked", async () => {
+  const cloud = await elsewhere("mistakes", "http://127.0.0.1:1/git/lin/a-new-project");
+  const requests = await count("request");
+  const wrong = async (expected: RegExp, ...args: string[]) => {
+    const { code, err } = await cloud.cli("request", ...args);
+    assert.equal(code, 1);
+    assert.match(err, expected);
+  };
+  await wrong(/Add the address of the service: npx agentkeystay request/);
+  await wrong(/not a GitHub address/, "--server", service.origin);
+  await wrong(/has to look like OWNER\/NAME/, "--server", service.origin, "--repo", "project");
+  for (const hours of ["0", "25", "1.5", "x"]) await wrong(/whole number from 1 to 24/, "--server", service.origin, "--repo", "lin/a-new-project", "--hours", hours);
+  assert.match((await run(process.execPath, [join(cloud.place, "cli.mjs"), "request"], cloud.env, cloud.place)).err, /Run this in the repository/);
+  assert.match((await cloud.cli("unpair")).err, /not connected to this service/);
+  assert.equal(await count("request"), requests);
+});
+
+test("unpairing ends the access and restores the settings that were there before", async () => {
+  const own = `[user]\n\tname = ${signer.name}\n\temail = ${signer.email}\n\tsigningkey = ABCDEF\n[gpg]\n\tformat = openpgp\n[commit]\n\tgpgsign = false\n`;
+  const desk = await elsewhere("desk", "git@github.com:lin/a-new-project.git", own);
+  const before = await desk.settingsNow();
+  const devices = await count("device");
+  const pairing = async (...args: string[]) => {
+    const child = spawn(process.execPath, [join(desk.place, "cli.mjs"), "pair", "--server", service.origin, ...args], { cwd: desk.clone, env: { ...environment(), ...desk.env } });
+    let text = "";
+    child.stdout.on("data", (chunk) => (text += chunk));
+    const ended = new Promise<number>((resolve) => child.on("close", (code) => resolve(code ?? 1)));
+    while (!text.includes("Waiting for your answer")) await new Promise((resolve) => setTimeout(resolve, 20));
+    await confirm({ kind: "device.pair", pairingId: linkIn(text).id, name: "Desk" });
+    assert.equal(await ended, 0, text);
+  };
+  await pairing("--global");
+  // Here as well, and twice: what the first run wrote is not what was there before.
+  for (let i = 0; i < 2; i++) assert.equal((await desk.cli("pair", "--server", service.origin)).code, 0);
+  await desk.git("switch", "-q", "-c", "desk/one");
+  assert.equal((await desk.git("commit", "--allow-empty", "-m", "From the desk")).code, 0);
+  assert.equal(await count("device"), devices + 1);
+  // A setting that someone changed afterwards is theirs.
+  await desk.git("config", "--local", "gpg.format", "x509");
+  const { code, out } = await desk.cli("unpair");
+  assert.equal(code, 0);
+  assert.match(out, /^Disconnected from http:\S+ Git has its earlier settings back\.\s*$/);
+  assert.equal(await desk.settingsNow(), before + "local\tgpg.format=x509\n");
+  assert.ok(!existsSync(desk.folder));
+  assert.equal(await count("device"), devices);
+  assert.ok(!(await live()).some((grant) => grant.subject.branch === "desk/one"));
+});
+
 test("a removed computer cannot sign, and old signatures can still be checked offline", async () => {
   await change("late");
   const { results } = await service.db.prepare("SELECT id FROM records WHERE kind = 'device'").all<{ id: string }>();
@@ -317,4 +438,19 @@ test("a removed computer cannot sign, and old signatures can still be checked of
   assert.match((await git("commit", "-m", "x")).err, /No usable answer/);
   assert.ok(await trusted("refs/heads/side"));
   assert.ok(!existsSync(cli));
+
+  // Without the service, this computer can still be cleaned up.
+  const installed = join(home, "config", "agentkeystay", "bin", "agentkeystay.mjs");
+  const unpair = (...args: string[]) => run(process.execPath, [installed, "unpair", ...args], {}, home);
+  assert.match((await unpair()).err, /uses several services\. Choose one with --server:\n {2}http:\S+\n {2}http:\S+\n/);
+  const { code, out } = await unpair("--server", service.origin);
+  assert.equal(code, 0);
+  assert.match(out, /did not confirm this\. Check its management page: http:\S+\/manage\/computers/);
+  for (const place of [work, join(home, "second")]) assert.doesNotMatch((await run("git", ["config", "--local", "--list"], {}, place)).out, /agentkeystay|gpg/);
+  // The other service stays connected.
+  const folder = join(home, "config", "agentkeystay");
+  assert.equal(await readFile(join(folder, "places.json"), "utf8"), "[]\n");
+  assert.equal((await readdir(join(folder, "servers"))).length, 1);
+  assert.ok(existsSync(installed));
+  assert.match((await unpair("--server", service.origin)).err, /not connected to this service/);
 });

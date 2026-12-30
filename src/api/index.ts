@@ -2,7 +2,7 @@ import { equal, tokenDigest } from "../core/encoding.ts";
 import { Refused } from "../core/errors.ts";
 import { endGrant, revokeGrant, whyEnded } from "../core/grants.ts";
 import { confirmIntent, createIntent } from "../core/intents.ts";
-import { createPairing, rejectPairing, removeDevice } from "../core/pairings.ts";
+import { authenticateDevice, createPairing, rejectPairing, removeDevice } from "../core/pairings.ts";
 import { finishRegistration, siteOrigin, startSetup } from "../core/passkeys.ts";
 import { read } from "../core/records.ts";
 import { createRequest, rejectRequest } from "../core/requests.ts";
@@ -73,6 +73,11 @@ const routes: Route[] = [
   ["GET", "/v1/pairings/:id", "client", async ({ req, env, id }) => {
     const { status, expiresAt } = await requireOwn(req, await loadPairing(env, id));
     return json({ id, status, expiresAt });
+  }],
+  // A computer can end its own access. Its grants end with it.
+  ["POST", "/v1/unpair", "client", async ({ req, env }) => {
+    await removeDevice(env, (await authenticateDevice(env, bearer(req) ?? "")).id);
+    return json({ ended: true });
   }],
   ["POST", "/v1/grants/end", "client", async ({ req, env }) => {
     await endGrant(env, bearer(req));

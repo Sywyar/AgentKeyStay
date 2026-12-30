@@ -8,14 +8,15 @@ import { call, decision, newToken, Problem, readOrigin, ServiceError } from "./s
 import { dropTicket, loadServer, loadTicket, saveTicket, type Server, type Ticket } from "./store.ts";
 import { text } from "./text.ts";
 
-type Target = { server: Server; repository: string; branch: string; type: "git.branch" | "git.initial" };
+export type Target = { server: Server; repository: string; branch: string; type: "git.branch" | "git.initial" };
 
-const keyOf = ({ server, repository, branch, type }: Target) => [server.url, repository.toLowerCase(), branch, type];
+/** Server, repository, branch and type. */
+export const keyOf = ({ server, repository, branch, type }: Target) => [server.url, repository.toLowerCase(), branch, type];
 
-async function request(target: Target, reason: string): Promise<Ticket> {
+export async function ask(target: Target, reason: string, duration?: number): Promise<Ticket> {
   const { server, repository, branch, type } = target;
   const { token, tokenDigest } = newToken();
-  const { id, status, url, code } = await call(server.url, "/v1/requests", server.token, { type, repository, branch, permissions: ["sign"], reason, tokenDigest });
+  const { id, status, url, code } = await call(server.url, "/v1/requests", server.token, { type, repository, branch, permissions: ["sign"], reason, duration, client: server.client, tokenDigest });
   const ticket = { id, token, url, code, waiting: status !== "approved" };
   saveTicket(keyOf(target), ticket);
   return ticket;
@@ -25,7 +26,7 @@ async function request(target: Target, reason: string): Promise<Ticket> {
  * Returns once the grant can be used. At a terminal it waits. Otherwise it stops at once, because Git shows
  * the output of this program only after it has ended, and an agent has to pass the link on.
  */
-async function approval(target: Target, ticket: Ticket): Promise<Ticket> {
+export async function approval(target: Target, ticket: Ticket): Promise<Ticket> {
   const { server, repository, branch } = target;
   const path = "/v1/requests/" + ticket.id;
   let { status } = await call(server.url, path, ticket.token);
@@ -45,7 +46,7 @@ async function approval(target: Target, ticket: Ticket): Promise<Ticket> {
 }
 
 // The grant is over. A new one may be possible, so this is not an error yet.
-const over = new Set(["grant_ended", "grant_expired", "device_removed", "invalid_token", "request_expired", "request_rejected"]);
+export const over = new Set(["grant_ended", "grant_expired", "device_removed", "invalid_token", "request_expired", "request_rejected"]);
 
 async function signature(target: Target, payload: Uint8Array, reason: string): Promise<{ commit: string; signature: string }> {
   const { server, repository, branch } = target;
@@ -59,7 +60,7 @@ async function signature(target: Target, payload: Uint8Array, reason: string): P
       if (!(error instanceof ServiceError) || !(over.has(error.code) || error.code === "grant_used")) throw error;
       dropTicket(keyOf(target));
     }
-  ticket = await request(target, reason);
+  ticket = await ask(target, reason);
   if (ticket.waiting) ticket = await approval(target, ticket);
   return call(server.url, "/v1/sign", ticket.token, body);
 }

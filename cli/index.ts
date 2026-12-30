@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import http from "node:http";
 import { parseArgs } from "node:util";
-import { pair, replaceProgram } from "./pair.ts";
+import { replaceProgram } from "./connect.ts";
+import { pair, unpair } from "./pair.ts";
+import { end, request } from "./request.ts";
 import { Problem, ServiceError } from "./service.ts";
 import { loadRelease, setup, upgrade } from "./setup.ts";
 import { actAsSshKeygen } from "./sign.ts";
@@ -14,27 +16,32 @@ async function atTerminal<T>(change: (options: T, ...rest: [ReturnType<typeof op
   await change(options, terminal, release).finally(terminal.close);
 }
 
-async function main(args: string[]): Promise<number> {
-  if (args[0] === "-Y") return actAsSshKeygen(args);
-  if (args[0] === "setup") {
-    const { values } = parseArgs({ args: args.slice(1), options: { name: { type: "string" }, recover: { type: "boolean" } } });
-    await atTerminal(setup, values);
-    return 0;
-  }
-  if (args[0] === "upgrade") {
-    const { values } = parseArgs({ args: args.slice(1), options: { name: { type: "string" }, local: { type: "boolean" } } });
+const value = { type: "string" } as const;
+const flag = { type: "boolean" } as const;
+
+const commands: Record<string, (args: string[]) => Promise<void>> = {
+  setup: (args) => atTerminal(setup, parseArgs({ args, options: { name: value, recover: flag } }).values),
+  async upgrade(args) {
+    const { values } = parseArgs({ args, options: { name: value, local: flag } });
     if (!values.local) await atTerminal(upgrade, values);
     if (replaceProgram()) console.log(text.setup.localUpgraded);
     else if (values.local) throw new Problem(text.sign.notPaired);
-    return 0;
-  }
-  if (args[0] !== "pair") {
-    console.log(text.help);
-    return args[0] === undefined || args[0] === "--help" ? 0 : 1;
-  }
-  const { values } = parseArgs({ args: args.slice(1), options: { server: { type: "string" }, name: { type: "string" }, global: { type: "boolean" } } });
-  await pair(values);
-  return 0;
+  },
+  pair: (args) => pair(parseArgs({ args, options: { server: value, name: value, global: flag } }).values),
+  unpair: (args) => unpair(parseArgs({ args, options: { server: value } }).values),
+  request: (args) => request(parseArgs({ args, options: { server: value, repo: value, branch: value, hours: value, reason: value, name: value } }).values),
+  async end(args) {
+    parseArgs({ args, options: {} });
+    await end();
+  },
+};
+
+async function main([name, ...args]: string[]): Promise<number> {
+  if (name === "-Y") return actAsSshKeygen([name, ...args]);
+  const command = name !== undefined && Object.hasOwn(commands, name) ? commands[name] : undefined;
+  if (command) await command(args);
+  else console.log(text.help);
+  return command || name === undefined || name === "--help" ? 0 : 1;
 }
 
 // Without this, fetch ignores HTTPS_PROXY. The type definitions do not have the function yet.

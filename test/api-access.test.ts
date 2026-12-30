@@ -113,6 +113,21 @@ test("removing a computer stops its token, its grants and its waiting requests",
   assert.deepEqual([grants.map((g: { id: string }) => g.id), pending, devices], [[foreign.id], [], []]);
 });
 
+test("a computer can end its own access, and nothing else can do it with a token", async () => {
+  const [device, other] = [await site.pair(key), await site.pair(key)];
+  const [mine, foreign] = [await site.ask({}, { token: device.token }), await site.ask({}, { token: other.token })];
+  const leave = (token?: string) => site.call("/v1/unpair", { body: {}, token });
+  for (const token of [undefined, newToken(), mine.token]) site.refused(await leave(token), 401, "unknown_device");
+  assert.equal((await site.inspect("dashboard")).devices.length, 2);
+  site.accepted(await leave(device.token));
+  site.refused(await sign(mine.token), 403, "grant_ended");
+  site.accepted(await sign(foreign.token));
+  site.refused(await leave(device.token), 401, "unknown_device");
+  const { devices, events } = await site.inspect("dashboard");
+  assert.deepEqual(devices.map((d: { id: string }) => d.id), [other.id]);
+  assert.ok(events.some((e: { kind: string }) => e.kind === "device.removed"));
+});
+
 test("a grant without its computer is dead even if nothing ended it", async () => {
   const device = await site.pair(key);
   const { token, id } = await site.ask({}, { token: device.token });

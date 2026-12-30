@@ -8,9 +8,15 @@ English · [简体中文](zh-CN/usage.md)
 npx agentkeystay pair --server https://keys.example.com
 ```
 
-The command prints a link and a pairing code. Open the link, check that the page shows the same code, and approve with your passkey. This sets up signing for the current repository. Add `--global` to use it for all repositories on this computer. Your name and email in Git are not changed. If they differ from the ones chosen during setup, the command tells you how to set them.
+The command prints a link and a pairing code. Open the link, check that the page shows the same code, and approve with your passkey. This sets up signing for the current repository. To use it in another repository, run the same command there. The computer is already paired, so nothing has to be approved. Add `--global` to use it for all repositories on this computer. Your name and email in Git are not changed. If they differ from the ones chosen during setup, the command tells you how to set them.
 
-A paired computer can sign on ordinary branches without asking you. Pair only computers you control, and remove one from the management page as soon as you stop using it.
+A paired computer can sign on ordinary branches without asking you. Pair only computers you control, and remove one as soon as you stop using it. On the computer itself, run:
+
+```bash
+npx agentkeystay unpair
+```
+
+This ends its access and restores the Git settings that were there before, in every repository where you ran `pair`. If you no longer have the computer, remove it on the management page.
 
 ## Daily work
 
@@ -34,7 +40,7 @@ If signing fails, Git does not create the commit. Your staged changes stay where
 
 ## Temporary cloud environments
 
-An environment that will be thrown away should not be paired. The agent asks for a grant for one task instead:
+An environment that will be thrown away should not be paired. The agent runs this in the repository to ask for a grant for one task instead:
 
 ```bash
 npx agentkeystay request \
@@ -43,7 +49,20 @@ npx agentkeystay request \
   --branch fix/login
 ```
 
-It shows you the link and pairing code, waits for your approval, then uses Git as usual. It should run `npx agentkeystay end` when the work is finished. Otherwise the grant ends when it expires.
+The command stops with a link and a pairing code for you. After you approve, the agent runs the same command again and then uses Git as usual. At a terminal, the command waits for your answer instead.
+
+- `--repo` and `--branch` can be left out when the current branch and its GitHub remote are the right ones.
+- The grant lasts one hour. For longer tasks, add `--hours` with up to 24.
+- `--reason` and `--name` say on the approval page what the grant is for and who asks.
+- If Git has no name and email yet, the ones chosen during setup are used.
+
+When the work is finished, the agent should end the grant:
+
+```bash
+npx agentkeystay end
+```
+
+Otherwise it ends when it expires. In both cases, the next commit stops and asks for a new grant. It is never made without a signature.
 
 ## Approve a request
 

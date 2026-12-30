@@ -86,7 +86,7 @@ npx agentkeystay@latest upgrade --local
 
 ## Remove
 
-1. Run `npx agentkeystay unpair` on each computer so that Git stops using AgentKeyStay.
+1. Run `npx agentkeystay unpair` on each computer. Git gets its earlier settings back.
 2. Delete the GitHub App.
 3. Delete the Worker and the D1 database in Cloudflare. **This destroys the signing key permanently.**
 
