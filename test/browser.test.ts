@@ -47,11 +47,11 @@ after(async () => {
 test("setup, pairing, approval, rules, pause and revocation work in a real browser", options, async () => {
   // Setup: the one-time link registers the first passkey and signs in.
   await page.open(service.origin + "/");
-  assert.match(await page.text(), /not set up yet/);
+  assert.match(await page.text(), /link from the setup command/);
   await page.open(service.setup);
   await page.click("[data-setup]");
   await page.until("location.pathname === '/manage/settings'");
-  assert.match(await page.text(), /Your only passkey cannot be removed/);
+  assert.equal(await page.run("!!document.querySelector(\"[data-intent*='passkey.remove']\")"), false, "the only passkey cannot be removed");
 
   // Connecting GitHub: the app is created with the chosen permissions, and the owner confirms it with the passkey.
   await page.open(service.origin + "/manage");
@@ -73,11 +73,13 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.click("[data-connect]");
   await page.until("location.pathname === '/manage/github' && document.querySelectorAll('.stages .ready').length === 2");
   assert.equal(service.github.state.app!.permissions.workflows, "write");
-  assert.match(await page.text(), /1 chosen: weather-app/);
+  assert.equal(await page.run("document.querySelector('.names').innerText"), "weather-app");
+  assert.equal(await page.run("document.querySelector('.preview .badge').innerText"), "Unverified");
   // GitHub also returns to this address after a change of repositories. There is nothing to confirm then.
   service.github.signingKeys.push((await page.run("document.getElementById('public-key').textContent")).replace(" AgentKeyStay", ""));
   await page.open(service.origin + "/github?installation_id=77&setup_action=update");
   await page.until("location.pathname === '/manage/github' && document.querySelectorAll('.stages .ready').length === 3");
+  assert.equal(await page.run("document.querySelector('.preview .badge').innerText"), "Verified");
 
   // Pairing: the page shows the same code as the terminal and accepts another name.
   const pairing = await call("/v1/pairings", { name: "desk-01", system: "Linux", tokenDigest: device.tokenDigest });
@@ -86,7 +88,7 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   assert.ok((await page.text()).includes(pairing.body.code));
   await page.run("document.getElementById('device-name').value = 'Study desktop'");
   await page.click("[data-intent]");
-  await page.until("document.querySelector('.tag.done h1')?.innerText === 'Paired'");
+  await page.until("document.querySelector('.tag.done h1')?.innerText.startsWith('Paired')");
 
   // An ordinary branch on a paired computer needs nobody.
   const ordinary = await ask({ branch: "fix/login" });
@@ -104,14 +106,15 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   assert.equal(await main.state(), "pending");
   await passkey.verified(true);
   await page.click("[data-intent]");
-  await page.until("document.querySelector('.tag.done h1')?.innerText === 'Approved'");
+  await page.until("document.querySelector('.tag.done h1')?.innerText.startsWith('Approved')");
   assert.equal(await main.state(), "approved");
 
   // Rejecting needs no passkey. An unpaired environment is marked as such.
   const cloud = await ask({ branch: "feature/map" }, false);
   assert.equal(cloud.body.status, "pending");
   await page.open(cloud.body.url);
-  assert.match(await page.text(), /has not been paired/);
+  assert.match(await page.text(), /Started by you/);
+  assert.match(await page.text(), /Not paired/);
   assert.match(await page.text(), /Sample commit/);
   // Whoever sent it can open the page as well, but learns nothing about the repository.
   const stranger = await (await fetch(cloud.body.url)).text();

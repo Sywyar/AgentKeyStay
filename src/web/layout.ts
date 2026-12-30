@@ -1,5 +1,5 @@
 import { version } from "virtual:assets";
-import type { Language } from "../core/types.ts";
+import type { Language, Mode } from "../core/types.ts";
 import { data, html, type Html } from "./html.ts";
 import { texts, type Text } from "./text.ts";
 
@@ -47,7 +47,7 @@ export function focusPage(page: Page, title: string, body: Html): Html {
   const t = texts[page.lang];
   return shell(page, title, "focus", html`<header class="top">${brand("/")}${languageLink(page, t)}</header>
 <main id="main" tabindex="-1">${body}
-<noscript><p class="note note-flag">${t.noscript}</p></noscript></main>`);
+<noscript><p class="alert">${t.noscript}</p></noscript></main>`);
 }
 
 export type Section = keyof Text["manage"]["nav"];
@@ -59,8 +59,20 @@ export function managePage(page: Page, current: Section, body: Html, title?: str
 <div class="top-end">${languageLink(page, t)}<button class="quiet" data-post="/api/session/end" data-go="/">${t.manage.signOut}</button></div></header>
 <nav class="tabs" aria-label="AgentKeyStay">${sections.map((name) => html`<a href="${name === "overview" ? "/manage" : "/manage/" + name}"${name === current ? html` aria-current="page"` : ""}>${t.manage.nav[name]}</a>`)}</nav>
 <main id="main" tabindex="-1">${body}</main>
-<dialog id="ask"><form method="dialog"><h2></h2><p></p><div class="actions"><button value="no" class="button plain">${t.client.cancel}</button><button value="yes" class="button danger"></button></div></form></dialog>`);
+<dialog id="ask"><form method="dialog"><h2></h2><div class="actions"><button value="no" class="button plain">${t.client.cancel}</button><button value="yes" class="button danger"></button></div></form></dialog>`);
 }
+
+// Colour shows the risk at a glance. The title always says it in words as well.
+export type Tone = "waiting" | "risk" | "done" | "closed";
+
+export function tag(tone: Tone, head: Html, body: Html | null): Html {
+  return html`<article class="tag ${tone}"><header>${head}</header>${body && html`<div class="tag-body">${body}</div>`}</article>`;
+}
+
+/** A name and its value on one line, inside <dl class="lines">. */
+export const line = (label: string, value: Html | string) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
+
+export const modeChip = (mode: Mode, t: Text) => html`<span class="mode ${mode}">${t.manage.modes[mode]}</span>`;
 
 export const time = (at: number) => {
   const iso = new Date(at * 1000).toISOString();

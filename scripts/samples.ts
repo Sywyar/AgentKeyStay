@@ -39,7 +39,7 @@ export function samples(lang: Language): Record<string, () => string> {
   const events: LogEvent[] = ([
     ["commit.signed", { ...who, commit: "9f8e7d6c5b4a" }], ["request.approved", { ...who }], ["request.approved", { ...who, repository: "lin/notes", auto: true }],
     ["record.invalid", {}], ["rule.changed", { repository: "lin/notes", action: "default_branch", mode: "auto" }], ["tag.signed", { ...who, tag: "v1.4.0" }],
-    ["device.added", { name: devices[1]!.name }], ["request.rejected", { ...who, client: "ChatGPT" }], ["passkey.added", { name: "iPhone" }],
+    ["github.connected", { name: "lin" }], ["token.issued", { ...who, access: "push" }], ["device.added", { name: devices[1]!.name }], ["request.rejected", { ...who, client: "ChatGPT" }], ["passkey.added", { name: "iPhone" }],
   ] as [LogEvent["kind"], LogEvent["detail"]][]).map(([kind, detail], i) => ({ id: 99 - i, at: now - i * i * 1900 - 60, kind, detail }));
   const full: Dashboard = {
     settings: { id: "main", paused: false }, devices, passkeys, events,
@@ -49,11 +49,11 @@ export function samples(lang: Language): Record<string, () => string> {
     push: [{ id: id(9), name: passkeys[0]!.name, endpoint: "", p256dh: "", auth: "", language: lang, createdAt: now - 5e5 }],
   };
   const none: Dashboard = { settings: { id: "main", paused: false }, grants: [], pending: [], devices: [], passkeys: [passkeys[0]!], rules: [], push: [], events: [] };
-  const ctx = (path: string): ManageContext => ({ ...page(path), now, off: false, pushKey: true, github: true });
+  const ctx = (path: string): ManageContext => ({ ...page(path), now, off: false, pushKey: true, github: true, origin: "https://keys.example.com" });
   const paused = { ...full, settings: { id: "main" as const, paused: true, pausedAt: now - 60 } };
   const pairing: Pairing = { id: id(10), name: zh ? "客厅电脑" : "Living room PC", system: "Windows 11", code: "R2T-9HW", tokenDigest: token, status: "pending", createdAt: now, expiresAt: now + 800 };
   const t = texts[lang];
-  const app: NonNullable<GitHubView["app"]> = { slug: "agentkeystay-x7k2q9", owner: "lin", state: "ready", repositories: { count: 3, names: ["weather-app", "notes", "a-new-project"] }, workflows: true, keyAdded: true };
+  const app: NonNullable<GitHubView["app"]> = { slug: "agentkeystay-x7k2q9", owner: "lin", state: "ready", repositories: { count: 3, names: ["weather-app", "notes", "a-new-project"] }, workflows: true, key: "signing" };
   const connected: GitHubView = { publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ8mV0b3nTqk5r2w7XcYpLzD4sHfGtUe1oRiNaQvKjBx", signer: { name: "Lin Example", email: "lin@example.com" }, app, create: null };
   const github = (over: Partial<GitHubView>) => githubPage(page("/manage/github"), { ...connected, ...over });
   const pages = {
@@ -74,7 +74,7 @@ export function samples(lang: Language): Record<string, () => string> {
     "sign-in": () => signInPage(page("/"), false, "/manage"),
     "sign-in-waiting": () => signInPage(page("/"), true, "/manage"),
     "setup": () => setupPage(page("/setup"), true),
-    "not-found": () => messagePage(page("/"), "closed", t.errorPage.title, t.errorPage.note, { href: "/", text: t.errorPage.home }),
+    "not-found": () => messagePage(page("/"), "closed", t.errorPage.title, { href: "/", text: t.errorPage.home }),
     "overview": () => overviewPage(ctx("/manage"), full),
     "overview-empty": () => overviewPage({ ...ctx("/manage"), github: false }, none),
     "overview-paused": () => overviewPage(ctx("/manage"), paused),
@@ -86,11 +86,13 @@ export function samples(lang: Language): Record<string, () => string> {
     "settings": () => settingsPage(ctx("/manage/settings"), full),
     "settings-one-passkey": () => settingsPage({ ...ctx("/manage/settings"), github: false }, none),
     "github-new": () => github({ app: null, create: { state: "1", manifests: ["{}", "{}"] } }),
-    "github-no-repository": () => github({ app: { ...app, repositories: { count: 0, names: [] }, workflows: null, keyAdded: false } }),
+    "github-no-repository": () => github({ app: { ...app, repositories: { count: 0, names: [] }, workflows: null, key: "missing" } }),
     "github-ready": () => github({ app: { ...app, workflows: false } }),
-    "github-deleted": () => github({ app: { ...app, state: "deleted", repositories: null, workflows: null, keyAdded: null } }),
-    "github-unknown": () => github({ app: { ...app, state: "unknown", repositories: null, workflows: null, keyAdded: null } }),
+    "github-deleted": () => github({ app: { ...app, state: "deleted", repositories: null, workflows: null, key: null } }),
+    "github-unknown": () => github({ app: { ...app, state: "unknown", repositories: null, workflows: null, key: null } }),
     "github-no-key": () => github({ publicKey: null, signer: null }),
+    "github-login-key": () => github({ app: { ...app, key: "login" } }),
+    "github-other-account": () => github({ signer: { name: "Lin Example", email: "4242+lin@users.noreply.github.com" }, app: { ...app, owner: "lin-work" } }),
     "github-finish": () => finishGitHubPage(page("/github")),
   };
   return Object.fromEntries(Object.entries(pages).map(([name, make]) => [name, () => make().value]));

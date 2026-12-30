@@ -135,16 +135,25 @@ test("the app's key is stored encrypted and tied to its record", async () => {
 
 test("the page shows what the app can reach", async () => {
   const text = async () => ((await site.call("/manage/github", { cookie })).body as string).replace(/<script type="application[^]*$/, "");
-  assert.match(await text(), /4 chosen: weather-app, notes, a-new-project, old/);
+  for (const name of ["weather-app", "notes", "a-new-project", "old"]) assert.ok((await text()).includes(`<li>${name}</li>`), name);
   assert.ok((await text()).includes(keyLine(publicKey)));
   assert.doesNotMatch(await text(), /PRIVATE KEY|ghs_/);
   assert.equal(github.tokens.size, 0, "the token for this page is given back");
+  // GitHub keeps keys for logging in and keys for signing apart. Only the second kind makes a commit Verified.
+  assert.doesNotMatch(await text(), /Authentication Key|>Verified</);
+  github.loginKeys.push(keyLine(publicKey));
+  assert.match(await text(), /added as an Authentication Key/);
+  assert.doesNotMatch(await text(), />Verified</);
+  github.signingKeys.push(keyLine(publicKey));
+  assert.doesNotMatch(await text(), /Authentication Key/);
+  assert.match(await text(), />Verified</);
+  github.loginKeys.length = github.signingKeys.length = 0;
   github.state.installation.installed = false;
-  assert.match(await text(), /Start with one test repository/);
+  assert.match(await text(), /No repositories yet/);
   github.state.before = () => new Response("{}", { status: 500 });
   assert.match(await text(), /GitHub cannot be reached/);
   github.state.before = (call) => (call.startsWith("GET /app") ? Response.json({}, { status: 401 }) : undefined);
-  assert.match(await text(), /no longer exists on GitHub/);
+  assert.match(await text(), /no longer works on GitHub/);
   github.state.before = null;
   const stranger = (await site.call("/manage/github")).body as string;
   assert.match(stranger, /sign_in/);

@@ -2,7 +2,7 @@
 import { canonical, decode, encode, equal, now, random, utf8 } from "../core/encoding.ts";
 import { commit, event, keyed, open, read, Refused, remove, retry, siteOrigin, store } from "../core/index.ts";
 import type { Change, Env } from "../core/types.ts";
-import { appToken, github, importAppKey } from "./github.ts";
+import { appToken, github, importAppKey, type Reply } from "./github.ts";
 import { signer } from "./signer.ts";
 import { keyLine } from "./ssh.ts";
 
@@ -118,7 +118,8 @@ export type GitHubView = {
     state: "ready" | "deleted" | "unknown";
     repositories: { count: number; names: string[] } | null;
     workflows: boolean | null;
-    keyAdded: boolean | null;
+    /** What the account uses the public key for. GitHub's form offers "Authentication Key" first, which does not verify commits. */
+    key: "signing" | "login" | "missing" | null;
   } | null;
 };
 
@@ -144,7 +145,7 @@ async function inspect(env: Env, publicKey: string | null): Promise<GitHubView["
   const record = await read<Connection>(env, "connection", "main");
   if (!record) return null;
   const { slug, owner } = record.value;
-  const view: NonNullable<GitHubView["app"]> = { slug, owner: owner.login, state: "unknown", repositories: null, workflows: null, keyAdded: null };
+  const view: NonNullable<GitHubView["app"]> = { slug, owner: owner.login, state: "unknown", repositories: null, workflows: null, key: null };
   try {
     const { token: app } = await loadApp(env);
     const found = await github(app, "GET", "/app/installations?per_page=100");
@@ -157,14 +158,16 @@ async function inspect(env: Env, publicKey: string | null): Promise<GitHubView["
     const issued = await github(app, "POST", `/app/installations/${Number(installation.id)}/access_tokens`, { permissions: { metadata: "read" } });
     if (issued.status !== 201) return view;
     const token = String(issued.data.token);
+    const account = `/users/${encodeURIComponent(installation.account.login)}`;
     const [repositories, keys] = await Promise.all([
       github(token, "GET", "/installation/repositories?per_page=30"),
-      github(token, "GET", `/users/${encodeURIComponent(installation.account.login)}/ssh_signing_keys?per_page=100`),
+      github(token, "GET", `${account}/ssh_signing_keys?per_page=100`),
     ]);
     if (repositories.status === 200)
       view.repositories = { count: repositories.data.total_count, names: repositories.data.repositories.map((one: { name: string }) => one.name) };
+    const listed = (reply: Reply) => reply.status === 200 && (reply.data as { key: string }[]).some(({ key }) => key.split(" ").slice(0, 2).join(" ") === publicKey);
     if (keys.status === 200 && publicKey)
-      view.keyAdded = (keys.data as { key: string }[]).some(({ key }) => key.split(" ").slice(0, 2).join(" ") === publicKey);
+      view.key = listed(keys) ? "signing" : listed(await github(token, "GET", `${account}/keys?per_page=100`)) ? "login" : "missing";
     await github(token, "DELETE", "/installation/token");
   } catch {
     // The page still helps without these details.

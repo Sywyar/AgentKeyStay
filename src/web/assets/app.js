@@ -140,7 +140,6 @@ function ask(button) {
   const dialog = $("#ask");
   if (!button.dataset.ask || !dialog) return Promise.resolve(true);
   $("h2", dialog).textContent = button.dataset.ask;
-  $("p", dialog).textContent = button.dataset.askNote;
   $("[value=yes]", dialog).textContent = button.textContent;
   dialog.returnValue = "no";
   dialog.showModal();

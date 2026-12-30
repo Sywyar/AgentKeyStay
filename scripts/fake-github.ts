@@ -31,6 +31,7 @@ export function fakeGitHub() {
   const tokens = new Map<string, Token>();
   const tagObjects = new Map<string, { tag: string; object: string; message: string; tagger: object }>();
   const signingKeys: string[] = [];
+  const loginKeys: string[] = [];
   const calls: string[] = [];
   const state = {
     app: null as App | null,
@@ -181,6 +182,7 @@ export function fakeGitHub() {
       return answer(200, { total_count: connected.length, repositories: connected.slice(0, 30).map(describe) });
     }
     if (call === `GET /users/${owner.login}/ssh_signing_keys`) return answer(200, signingKeys.map((key, id) => ({ id, key })));
+    if (call === `GET /users/${owner.login}/keys`) return answer(200, loginKeys.map((key, id) => ({ id, key })));
 
     const reachable = (name: string) => repositories.find((one) => one.name === name && one.connected && token.repositories?.includes(one.id));
     if (call === "POST /graphql") {
@@ -214,7 +216,7 @@ export function fakeGitHub() {
     return answer(404, { message: "Not Found" });
   }
 
-  return { owner, repositories, tokens, tagObjects, signingKeys, calls, state, addRepository, addCommit, receive, createApp, handle };
+  return { owner, repositories, tokens, tagObjects, signingKeys, loginKeys, calls, state, addRepository, addCommit, receive, createApp, handle };
 }
 
 export type FakeGitHub = ReturnType<typeof fakeGitHub>;

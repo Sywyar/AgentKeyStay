@@ -3,6 +3,7 @@ import { createApi } from "./api/index.ts";
 import { reportInvalid } from "./api/push.ts";
 import { loadDashboard, loadPairing, loadRequest, loadSession, needsSetup } from "./api/views.ts";
 import { cleanup } from "./core/cleanup.ts";
+import { siteOrigin } from "./core/passkeys.ts";
 import { loadSettings, switchedOff } from "./core/settings.ts";
 import type { Env, Language } from "./core/types.ts";
 import { isConnected, loadGitHub } from "./git/connection.ts";
@@ -58,7 +59,7 @@ async function show(req: Request, env: Env, url: URL, lang: Language): Promise<R
   const at = { lang, path };
   const notFound = () => {
     const t = texts[lang].errorPage;
-    return page(messagePage(at, "closed", t.title, t.note, { href: "/", text: t.home }), 404);
+    return page(messagePage(at, "closed", t.title, { href: "/", text: t.home }), 404);
   };
 
   const [, kind, id] = /^\/([rp])\/([A-Za-z0-9_-]{22})$/.exec(path) ?? [];
@@ -88,7 +89,7 @@ async function show(req: Request, env: Env, url: URL, lang: Language): Promise<R
   if (!session) return redirect("/?next=" + path);
   if (name === "github") return page(githubPage(at, await loadGitHub(env)), 200, toGitHub);
   const [dashboard, key, github] = await Promise.all([loadDashboard(env), vapidPublicKey(env), isConnected(env)]);
-  const context = { ...at, now: Math.floor(Date.now() / 1000), off: switchedOff(env), pushKey: !!key, github };
+  const context = { ...at, now: Math.floor(Date.now() / 1000), off: switchedOff(env), pushKey: !!key, github, origin: siteOrigin(env) };
   return page(managePages[name as keyof typeof managePages](context, dashboard));
 }
 

@@ -76,6 +76,43 @@ test("commit details of an unpaired request are shown to the owner only", () => 
   }
 });
 
+test("pages explain themselves without sentences or small print", async () => {
+  // Sentences are for something that went wrong, for the agent's own words and for steps that open when needed.
+  const allowed = /<script type="application\/json"[^]*?<\/script>|<noscript>[^]*?<\/noscript>|<p class="alert"[^]*?<\/p>|<blockquote>[^]*?<\/blockquote>/g;
+  for (const lang of ["zh", "en"] as const)
+    for (const [name, make] of Object.entries(samples(lang))) assert.doesNotMatch(make().replace(allowed, "").replace(/<[^>]+>/g, "\n"), /。|[a-z]\.\s*$/m, `${lang}/${name}`);
+  const css = await readFile(import.meta.dirname + "/../src/web/assets/app.css", "utf8");
+  const sizes = [...css.matchAll(/font(?:-size)?:[^;]*?([\d.]+)px/g)].map(([, size]) => Number(size));
+  assert.ok(sizes.length > 10 && Math.min(...sizes) >= 15, `smallest text: ${Math.min(...sizes)}px`);
+});
+
+test("an approval shows what the agent does not get as well", () => {
+  const s = samples("en");
+  const powers = (name: string) => [...s[name]!().matchAll(/<li class="(on|hot|off)">.*?<\/svg>(.*?)<\/li>/g)].map(([, state, label]) => `${state} ${label!.replace(/<[^>]+>/g, "")}`);
+  assert.deepEqual(powers("request"), ["on Sign commits", "on Push", "off Cannot Change workflows"]);
+  assert.deepEqual(powers("request-workflow"), ["on Sign commits", "on Push", "hot Change workflows", "hot Reach repository secrets"]);
+  assert.deepEqual(powers("request-initial"), ["on Sign one commit", "on Push", "off Cannot Change workflows"]);
+  assert.deepEqual(powers("request-tag"), ["on Publish the tag", "hot Start a release"]);
+  assert.match(s["request-cloud"]!(), /Started by you, with the same code\?/);
+  assert.doesNotMatch(s.request!(), /Started by you/);
+});
+
+test("a mode that an action does not allow is shown, but cannot be chosen", () => {
+  const body = samples("en").rules!();
+  const off = (action: string) => [...body.matchAll(new RegExp(`name="1-${action}" value="(\\w+)"([^>]*)>`, "g"))].filter(([, , rest]) => rest!.includes("disabled")).map(([, mode]) => mode);
+  assert.deepEqual(["branch", "default_branch", "temporary", "workflow", "initial", "tag"].map(off), [[], [], ["auto"], ["auto"], ["auto"], ["auto"]]);
+});
+
+test("the commit preview turns Verified only when everything is in place", () => {
+  const s = samples("en");
+  const badge = (name: string) => /<span class="badge[^"]*">(\w+)</.exec(s[name]!())?.[1] ?? null;
+  assert.deepEqual(["github-ready", "github-new", "github-no-repository", "github-deleted", "github-other-account", "github-login-key", "github-unknown", "github-no-key"].map(badge),
+    ["Verified", "Unverified", "Unverified", "Unverified", "Unverified", "Unverified", null, null]);
+  assert.match(s["github-other-account"]!(), /belongs to lin-work, but commits are signed as lin\b/);
+  assert.match(s["github-login-key"]!(), /added as an Authentication Key[^]*href="https:\/\/github\.com\/settings\/keys"/);
+  assert.doesNotMatch(s["github-ready"]!(), /class="alert"/);
+});
+
 test("colours keep enough contrast in both themes", async () => {
   const css = await readFile(import.meta.dirname + "/../src/web/assets/app.css", "utf8");
   const read = (block: string) => Object.fromEntries([...block.matchAll(/--([\w-]+): (#[0-9a-f]{6})/g)].map(([, k, v]) => [k, v!]));
