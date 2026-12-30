@@ -102,11 +102,14 @@ export async function publishTag(env: Env, token: string | null) {
   if (type !== "git.tag" || !tag || !commit) throw new Refused(403, "not_permitted");
   const unsigned = tagObject(tag, commit, signer.identity, createdAt);
   const signature = await signBytes(signer, unsigned);
-  const object = await objectId("tag", concat(unsigned, new TextEncoder().encode(signature)));
+  const signed = concat(unsigned, new TextEncoder().encode(signature));
+  const object = await objectId("tag", signed);
+  // The client checks the whole object and adds it to its own repository.
+  const done = { tag, object, commit, content: new TextDecoder().decode(signed) };
 
   return withRepository(env, subject.repository, "push", subject.repositoryId, async (repository) => {
     const existing = await readTag(repository, tag);
-    if (existing === object) return { tag, object, commit };
+    if (existing === object) return done;
     if (existing) throw new Refused(409, "tag_exists");
     if (!(await branchWith(repository, commit))) throw new Refused(409, "commit_not_on_github");
     await recordTag(env, token, object);
@@ -117,7 +120,7 @@ export async function publishTag(env: Env, token: string | null) {
     if (made.status !== 201 || made.data?.sha !== object) throw new Refused(502, "tag_not_created");
     const saved = await rest(repository, "POST", "git/refs", { ref: "refs/tags/" + tag, sha: object });
     // Someone else may have been faster. An existing tag is never moved or replaced.
-    if ((await readTag(repository, tag)) === object) return { tag, object, commit };
+    if ((await readTag(repository, tag)) === object) return done;
     throw saved.status === 201 ? new Refused(502, "tag_not_created") : new Refused(409, "tag_exists");
   });
 }

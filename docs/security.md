@@ -40,7 +40,7 @@ The service receives the commit object: file tree ID, parents, author and messag
 
 ### Pushing is controlled by GitHub
 
-GitHub App tokens can be limited to a repository but not to a branch. An agent that extracts a push token could write to another branch in that repository until the token is revoked or expires, which takes at most one hour. An agent that can use your own GitHub login on a computer can push without AgentKeyStay at all.
+GitHub App tokens can be limited to a repository but not to a branch. An agent that extracts a push token could write to another branch in that repository until the token is revoked or expires, which takes at most one hour. On a paired computer, a request for an ordinary branch is approved automatically even when it includes pushing. Set **Ordinary branches** to ask if you do not want that. An agent that can use your own GitHub login on a computer can push without AgentKeyStay at all.
 
 A Git signature also does not contain a repository or branch name. The service relies on the client to say which branch it is working on, and a commit signed for a feature branch stays valid if it is later pushed to the default branch.
 
@@ -50,7 +50,7 @@ Workflow files are stricter. GitHub refuses to let an app change them without th
 
 ### A paired computer is trusted for ordinary branches
 
-Malware on a paired computer can sign on ordinary branches of the repositories you allowed until you remove the computer. It still needs your passkey for the default branch, unless you made that automatic, and for tags and rule changes.
+Malware on a paired computer can sign on ordinary branches of the repositories you allowed, and get push tokens for them, until you remove the computer. It still needs your passkey to sign on the default branch, unless you made that automatic, and for tags and rule changes.
 
 ### Passkeys differ in how often they ask
 

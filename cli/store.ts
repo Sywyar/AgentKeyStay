@@ -42,7 +42,7 @@ function loadAll<T>(name: string): T[] {
 export const loadServers = () => loadAll<Server>("servers");
 
 /** A grant, or a request that still waits for the owner. */
-export type Ticket = { id: string; token: string; url: string; code: string; waiting: boolean };
+export type Ticket = { id: string; token: string; url: string; code: string; permissions: string[]; waiting: boolean };
 
 const DAY = 86400_000;
 const ticketFile = (key: string[]) => join(folder, "grants", createHash("sha256").update(JSON.stringify(key)).digest("hex") + ".json");

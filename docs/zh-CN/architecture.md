@@ -113,7 +113,7 @@ Worker 只能看到提交本身。合并带入尚未推送到 GitHub 的本地�
 | `src/push/` | 浏览器通知 |
 | `src/web/` | 审批页、管理页和安装页 |
 | `src/git/` | Git 申请类型、提交和标签格式、GitHub App |
-| `cli/` | Git 辅助程序，以及 `setup`、`pair`、`unpair`、`request`、`end` 和 `upgrade` 命令 |
+| `cli/` | Git 签名和推送时启动的程序，以及 `setup`、`upgrade`、`pair`、`unpair`、`request`、`tag` 和 `end` 命令 |
 | `migrations/` | 数据库变更 |
 
 `src/core/` 不得依赖 `src/git/`，由测试保证。

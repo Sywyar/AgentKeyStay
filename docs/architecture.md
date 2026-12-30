@@ -113,7 +113,7 @@ The Worker sees only the commit itself. When a merge brings in local commits tha
 | `src/push/` | Browser notifications |
 | `src/web/` | Approval, management and setup pages |
 | `src/git/` | Git request types, commit and tag formats, GitHub App |
-| `cli/` | The Git helper, and the commands `setup`, `pair`, `unpair`, `request`, `end` and `upgrade` |
+| `cli/` | The program that Git starts to sign and to push, and the commands `setup`, `upgrade`, `pair`, `unpair`, `request`, `tag` and `end` |
 | `migrations/` | Database changes |
 
 `src/core/` must not depend on `src/git/`. A test enforces this.

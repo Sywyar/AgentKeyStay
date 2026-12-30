@@ -22,10 +22,16 @@ agentkeystay unpair [--server ADDRESS]
   Ends the access of this computer and puts the Git settings back.
 
 agentkeystay request --server ADDRESS [--repo OWNER/NAME] [--branch BRANCH]
-                     [--hours 1-24] [--reason TEXT] [--name NAME]
+                     [--push] [--workflow] [--hours 1-24] [--reason TEXT] [--name NAME]
 
   Asks the owner for one grant and sets up signing for the current repository.
-  Made for temporary environments that are not paired.
+  Made for temporary environments that are not paired. With --push, git push also works,
+  and with --workflow it may change workflow files.
+
+agentkeystay tag NAME [--commit COMMIT] [--reason TEXT]
+
+  Asks the owner for a signed tag and publishes it on GitHub. Without --commit, it is
+  for the current commit, which has to be on GitHub already.
 
 agentkeystay end
 
@@ -52,12 +58,15 @@ agentkeystay end
       repository_not_available: "The repository is not available. The owner has to give the GitHub App access to it.",
       repository_not_empty: "The repository on GitHub already has commits. Fetch them and build on them.",
       signing_off: "Signing is turned off in Cloudflare.",
+      tag_exists: "This tag already exists on GitHub. Existing tags are never changed.",
+      tag_not_created: "GitHub did not create the tag. Run the same command again.",
       signing_paused: "The owner has paused signing. It can be resumed on the management page.",
       too_large: "The commit message is too long.",
       too_many_pending: "Too many requests are waiting for the owner. Try again later.",
       unknown_device: "This computer is not paired any more. Pair it again.",
       unknown_parent: "The parent commit is neither on GitHub nor signed by this service. Push the earlier commits first, or start from a commit that is on GitHub.",
       unsupported_commit: "Only plain commits with at most two parents can be signed.",
+      workflow_not_enabled: "The GitHub App may not change workflow files. The owner has to allow that first.",
     } as Record<string, string>,
   },
 
@@ -96,19 +105,31 @@ agentkeystay end
     noRepository: "Run this in the repository that you are working on.",
     badHours: "--hours has to be a whole number from 1 to 24.",
     badRepository: "--repo has to look like OWNER/NAME.",
-    ready: (branch: string, repository: string, minutes: number) => `Ready for ${minutes} min: git commit now signs on ${branch} of ${repository}. Run "npx agentkeystay end" when the work is finished.`,
+    pushNeeded: "Access to this repository on GitHub needs a grant. Run: npx agentkeystay request --push",
+    ready: (branch: string, repository: string, minutes: number, push: boolean) => `Ready for ${minutes} min: ${push ? "git commit now signs and git push works" : "git commit now signs"} on ${branch} of ${repository}. Run "npx agentkeystay end" when the work is finished.`,
   },
 
   end: { done: (count: number) => (count ? `Ended: ${count}. The next commit needs a new grant.` : "There is no grant for this repository on this computer.") },
 
+  tag: {
+    oneName: "Add the name of one tag: npx agentkeystay tag v1.0.0",
+    noCommit: (revision: string) => `There is no commit ${revision} here.`,
+    exists: (name: string) => `This repository already has a tag ${name}.`,
+    needed: (name: string, commit: string, repository: string) => `Approval needed to publish the tag ${name} on ${commit} of ${repository}.`,
+    again: "After it is approved, run the same command again.",
+    wrong: (name: string) => `The service returned a wrong tag. Check ${name} on GitHub and the service before you continue.`,
+    onlyOnGitHub: (name: string) => `The tag is on GitHub, but it could not be added here. Run: git fetch origin tag ${name}`,
+    done: (name: string, commit: string, repository: string) => `Published ${name} on ${commit} of ${repository}.`,
+  },
+
   sign: {
-    needed: (branch: string, repository: string) => `Approval needed to sign on ${branch} of ${repository}.`,
+    needed: (branch: string, repository: string, push: boolean) => `Approval needed to sign${push ? " and push" : ""} on ${branch} of ${repository}.`,
     again: "After it is approved, run the same command again. Your changes are kept.",
     rejected: "The request was rejected. Ask the owner before you try again.",
     expired: "The request expired. Run the same command again to send a new one.",
     unsignedMerge: (commit: string) => `The merged branch contains ${commit}, which is not on GitHub and not signed by this service. Push that branch first, or recreate the commit.`,
     notPaired: "This computer is not paired. The owner has to run: npx agentkeystay pair --server ADDRESS",
-    onlyCommits: "Only commits can be signed this way. A tag needs its own approval.",
+    onlyCommits: "Only commits can be signed this way. For a tag, run: npx agentkeystay tag NAME",
     otherKey: "user.signingKey is not the key of this service. Pair this computer again to correct it.",
     otherIdentity: ({ name, email }: Named) => `Only commits by ${name} <${email}> are signed. Check user.name, user.email and the author of this commit.`,
     wrongSignature: "The service returned a wrong signature, so nothing was committed. Check the service before you continue.",
@@ -204,10 +225,15 @@ agentkeystay unpair [--server 地址]
   结束这台电脑的权限，并恢复原来的 Git 设置。
 
 agentkeystay request --server 地址 [--repo 所有者/仓库名] [--branch 分支]
-                     [--hours 1-24] [--reason 理由] [--name 名称]
+                     [--push] [--workflow] [--hours 1-24] [--reason 理由] [--name 名称]
 
-  向所有者申请一项授权，并为当前仓库启用签名。
-  用于没有配对的临时环境。
+  向所有者申请一项授权，并为当前仓库启用签名。用于没有配对的临时环境。
+  加上 --push 后也能使用 git push，加上 --workflow 则可以推送对工作流文件的改动。
+
+agentkeystay tag 名称 [--commit 提交] [--reason 理由]
+
+  向所有者申请一个签名标签，并发布到 GitHub。
+  不加 --commit 则使用当前提交，它必须已经在 GitHub 上。
 
 agentkeystay end
 
@@ -234,12 +260,15 @@ agentkeystay end
       repository_not_available: "仓库不可用，需要所有者让 GitHub App 能访问它。",
       repository_not_empty: "GitHub 上的仓库已经有提交，请先拉取，再在其基础上提交。",
       signing_off: "签名已在 Cloudflare 中关闭。",
+      tag_exists: "GitHub 上已经有这个标签，已有的标签不会被改动。",
+      tag_not_created: "GitHub 没有创建这个标签，请重新运行同样的命令。",
       signing_paused: "所有者已暂停签名，可以在管理页恢复。",
       too_large: "提交说明太长。",
       too_many_pending: "等待处理的申请太多，请稍后再试。",
       unknown_device: "这台电脑的配对已失效，请重新配对。",
       unknown_parent: "父提交既不在 GitHub 上，也不是由这个服务签署的。请先推送之前的提交，或从 GitHub 上已有的提交开始。",
       unsupported_commit: "只能签署普通提交，父提交最多两个。",
+      workflow_not_enabled: "GitHub App 没有修改工作流文件的权限，需要所有者先开启。",
     },
   },
 
@@ -278,19 +307,31 @@ agentkeystay end
     noRepository: "请在你正在工作的仓库里运行。",
     badHours: "--hours 只能是 1 到 24 的整数。",
     badRepository: "--repo 的格式是 所有者/仓库名。",
-    ready: (branch, repository, minutes) => `可以提交了，${minutes} 分钟内 git commit 会在 ${repository} 的 ${branch} 分支上签名。工作完成后请运行 npx agentkeystay end。`,
+    pushNeeded: "访问 GitHub 上的这个仓库需要授权，请运行：npx agentkeystay request --push",
+    ready: (branch, repository, minutes, push) => `可以提交${push ? "和推送" : ""}了，${minutes} 分钟内有效：${repository} 的 ${branch} 分支。工作完成后请运行 npx agentkeystay end。`,
   },
 
   end: { done: (count) => (count ? `已结束 ${count} 项授权，再次提交需要新的授权。` : "这台电脑上没有当前仓库的授权。") },
 
+  tag: {
+    oneName: "请写上一个标签名：npx agentkeystay tag v1.0.0",
+    noCommit: (revision) => `这里没有提交 ${revision}。`,
+    exists: (name) => `这个仓库里已经有标签 ${name}。`,
+    needed: (name, commit, repository) => `在 ${repository} 的提交 ${commit} 上发布标签 ${name} 需要同意。`,
+    again: "同意后重新运行同样的命令即可。",
+    wrong: (name) => `服务返回的标签不正确。请先检查 GitHub 上的 ${name} 和服务，再继续使用。`,
+    onlyOnGitHub: (name) => `标签已在 GitHub 上，但没能添加到这里。请运行：git fetch origin tag ${name}`,
+    done: (name, commit, repository) => `已发布标签 ${name}，位于 ${repository} 的提交 ${commit}。`,
+  },
+
   sign: {
-    needed: (branch, repository) => `在 ${repository} 的 ${branch} 分支上签名需要同意。`,
+    needed: (branch, repository, push) => `在 ${repository} 的 ${branch} 分支上签名${push ? "和推送" : ""}需要同意。`,
     again: "同意后重新运行同样的命令即可，你的改动都还在。",
     rejected: "申请已被拒绝。再次尝试前，请先询问所有者。",
     expired: "申请已过期。重新运行同样的命令会发出新的申请。",
     unsignedMerge: (commit) => `要合并的分支包含 ${commit}，它不在 GitHub 上，也不是由这个服务签署的。请先推送那个分支，或重新创建这个提交。`,
     notPaired: "这台电脑还没有配对。需要所有者运行：npx agentkeystay pair --server 地址",
-    onlyCommits: "这种方式只能签署提交，标签需要单独申请。",
+    onlyCommits: "这种方式只能签署提交。标签请运行：npx agentkeystay tag 名称",
     otherKey: "user.signingKey 不是这个服务的密钥，请重新配对来修正。",
     otherIdentity: ({ name, email }) => `服务只签署 ${name} <${email}> 的提交。请检查 user.name、user.email 和这个提交的作者。`,
     wrongSignature: "服务返回的签名不正确，因此没有提交。请先检查服务，再继续使用。",

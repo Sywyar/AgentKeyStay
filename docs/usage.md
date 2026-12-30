@@ -56,6 +56,10 @@ The command stops with a link and a pairing code for you. After you approve, the
 - `--reason` and `--name` say on the approval page what the grant is for and who asks.
 - If Git has no name and email yet, the ones chosen during setup are used.
 
+If the environment has no access to push to the repository, add `--push`. After you approve, `git push` works as well. Git gets a new GitHub token for this one repository each time, and the token is never saved. For changes to workflow files, use `--workflow` instead, which includes `--push` and needs your approval every time.
+
+When there is no grant, Git falls back to whatever sign-in the environment has of its own.
+
 When the work is finished, the agent should end the grant:
 
 ```bash
@@ -96,6 +100,12 @@ You can make the default branch automatic, or make any action stricter, for each
 ## Tags
 
 Tags get their own grant, for one tag name on one commit that is already on GitHub. The service creates a signed, annotated tag and never moves an existing one. If a tag starts a release in your project, approving the tag also approves that release.
+
+```bash
+npx agentkeystay tag v1.4.0
+```
+
+As with commits, an agent gets a link for you and runs the same command again after you approve. The tag is then on GitHub and in the local repository. It is for the current commit unless you add another one with `--commit`. `--reason` adds a note for the approval page. `git tag -s` cannot be used, because Git would sign a tag that the service has not checked.
 
 ## The first commit of a new repository
 
@@ -139,6 +149,7 @@ Agents need little instruction, because Git does the work. This is a starting po
 - Commits in this repository are signed through AgentKeyStay. Use `git commit` as usual.
 - If a commit stops with an approval link, show me the link and the pairing code, then wait.
   After I approve, run the same command again.
+- Create tags with `npx agentkeystay tag NAME`, not with `git tag`.
 - If signing fails, stop and tell me. Keep the changes. Never use `--no-gpg-sign`
   or change the Git identity or signing settings.
 - Do not open the approval page yourself.
@@ -156,4 +167,4 @@ Agents need little instruction, because Git does the work. This is a starting po
 | A push is rejected because the branch changed | Fetch, then merge or rebase. The new commits are signed automatically or after approval, as usual |
 | Signing is refused because the parent commit is unknown | Push the earlier local commits first, or start from a commit that is on GitHub |
 | GitHub shows Unverified | Check that the public key was added as a **Signing Key** and that the commit email is verified |
-| Pushing workflow files is refused | Request workflow access, and make sure the GitHub App has the Workflows permission |
+| Pushing workflow files is refused | Run `npx agentkeystay request --workflow` and push again after the approval. The GitHub App needs the Workflows permission |

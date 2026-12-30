@@ -8,16 +8,37 @@ import { call, decision, newToken, Problem, readOrigin, ServiceError } from "./s
 import { dropTicket, loadServer, loadTicket, saveTicket, type Server, type Ticket } from "./store.ts";
 import { text } from "./text.ts";
 
-export type Target = { server: Server; repository: string; branch: string; type: "git.branch" | "git.initial" };
+type Place = { server: Server; repository: string };
+export type BranchTarget = Place & { type: "git.branch" | "git.initial"; branch: string };
+export type Target = BranchTarget | (Place & { type: "git.tag"; tag: string; commit: string });
 
-/** Server, repository, branch and type. */
-export const keyOf = ({ server, repository, branch, type }: Target) => [server.url, repository.toLowerCase(), branch, type];
+/** Server, repository, branch or tag, and type. A tag on another commit is another request. */
+export const keyOf = (target: Target) => {
+  const { server, repository, type } = target;
+  return [server.url, repository.toLowerCase(), ...(type === "git.tag" ? [target.tag, type, target.commit] : [target.branch, type])];
+};
 
-export async function ask(target: Target, reason: string, duration?: number): Promise<Ticket> {
-  const { server, repository, branch, type } = target;
+/** What a commit asks for by itself. After "request --push", the push that follows needs access as well. */
+const usual = () => (gitText("config", "--type=bool", "agentkeystay.push") === "true" ? ["sign", "push"] : ["sign"]);
+
+// The grant is over. A new one may be possible, so this is not an error yet.
+export const over = new Set(["grant_ended", "grant_expired", "device_removed", "invalid_token", "request_expired", "request_rejected"]);
+
+/** Ends a grant or withdraws a request, and forgets it. */
+export async function endGrant(target: Target): Promise<void> {
+  const ticket = loadTicket(keyOf(target));
+  if (ticket) await call(target.server.url, "/v1/grants/end", ticket.token, {}).catch(() => null);
+  dropTicket(keyOf(target));
+}
+
+export async function ask(target: Target, permissions: string[], reason: string, duration?: number): Promise<Ticket> {
+  const { server, ...subject } = target;
+  if (target.type !== "git.tag") permissions = [...new Set([...usual(), ...permissions])];
   const { token, tokenDigest } = newToken();
-  const { id, status, url, code } = await call(server.url, "/v1/requests", server.token, { type, repository, branch, permissions: ["sign"], reason, duration, client: server.client, tokenDigest });
-  const ticket = { id, token, url, code, waiting: status !== "approved" };
+  const { id, status, url, code } = await call(server.url, "/v1/requests", server.token, { ...subject, permissions, reason, duration, client: server.client, tokenDigest });
+  // This one replaces a grant that did not allow enough.
+  await endGrant(target);
+  const ticket = { id, token, url, code, permissions, waiting: status !== "approved" };
   saveTicket(keyOf(target), ticket);
   return ticket;
 }
@@ -27,12 +48,13 @@ export async function ask(target: Target, reason: string, duration?: number): Pr
  * the output of this program only after it has ended, and an agent has to pass the link on.
  */
 export async function approval(target: Target, ticket: Ticket): Promise<Ticket> {
-  const { server, repository, branch } = target;
+  const { server, repository, type } = target;
   const path = "/v1/requests/" + ticket.id;
   let { status } = await call(server.url, path, ticket.token);
-  const link = `${text.sign.needed(branch, repository)}\n${text.link(ticket.url, ticket.code)}`;
+  const needed = type === "git.tag" ? text.tag.needed(target.tag, target.commit.slice(0, 7), repository) : text.sign.needed(target.branch, repository, ticket.permissions.includes("push"));
+  const link = `${needed}\n${text.link(ticket.url, ticket.code)}`;
   if (status === "pending") {
-    if (!process.stdout.isTTY) throw new Problem(link + text.sign.again);
+    if (!process.stdout.isTTY) throw new Problem(link + (type === "git.tag" ? text.tag.again : text.sign.again));
     process.stdout.write(`AgentKeyStay: ${link}${text.waiting}\n`);
     status = await decision(server.url, path, ticket.token);
   }
@@ -45,24 +67,18 @@ export async function approval(target: Target, ticket: Ticket): Promise<Ticket> 
   throw new Problem(status === "rejected" ? text.sign.rejected : text.sign.expired);
 }
 
-// The grant is over. A new one may be possible, so this is not an error yet.
-export const over = new Set(["grant_ended", "grant_expired", "device_removed", "invalid_token", "request_expired", "request_rejected"]);
-
-async function signature(target: Target, payload: Uint8Array, reason: string): Promise<{ commit: string; signature: string }> {
-  const { server, repository, branch } = target;
-  const body = { repository, branch, commit: Buffer.from(payload).toString("base64url") };
+/** Uses the grant for this target if there is one that allows enough, and asks for one otherwise. */
+export async function withGrant<T>(target: Target, permissions: string[], reason: string, use: (ticket: Ticket) => Promise<T>): Promise<T> {
   let ticket = loadTicket(keyOf(target));
-  if (ticket?.waiting) ticket = await approval(target, ticket).catch((error) => (error instanceof ServiceError && over.has(error.code) ? null : Promise.reject(error)));
-  if (ticket)
+  if (ticket && permissions.every((one) => ticket!.permissions?.includes(one)))
     try {
-      return await call(server.url, "/v1/sign", ticket.token, body);
+      return await use(ticket.waiting ? await approval(target, ticket) : ticket);
     } catch (error) {
       if (!(error instanceof ServiceError) || !(over.has(error.code) || error.code === "grant_used")) throw error;
       dropTicket(keyOf(target));
     }
-  ticket = await ask(target, reason);
-  if (ticket.waiting) ticket = await approval(target, ticket);
-  return call(server.url, "/v1/sign", ticket.token, body);
+  ticket = await ask(target, permissions, reason);
+  return use(ticket.waiting ? await approval(target, ticket) : ticket);
 }
 
 /** The service sees only the commit itself, so what a merge brings in has to be checked here. */
@@ -95,11 +111,13 @@ async function sign(args: string[]): Promise<void> {
   const [header = "", ...rest] = payload.toString().split("\n\n");
   const parents = [...header.matchAll(/^parent (\w+)$/gm)].map(([, id]) => id!);
   const branch = currentBranch();
-  const target: Target = { server, repository: currentRepository(branch), branch, type: parents.length ? "git.branch" : "git.initial" };
+  const repository = currentRepository(branch);
+  const target: Target = { server, repository, branch, type: parents.length ? "git.branch" : "git.initial" };
+  const body = { repository, branch, commit: payload.toString("base64url") };
   if (parents.length === 2) await checkMerged(parents[0]!, parents[1]!, publicKey);
-  let answer;
+  let answer: { commit: string; signature: string };
   try {
-    answer = await signature(target, payload, rest.join("\n\n").trim().split("\n")[0]!);
+    answer = await withGrant(target, ["sign"], rest.join("\n\n").trim().split("\n")[0]!, ({ token }) => call(server.url, "/v1/sign", token, body));
   } catch (error) {
     if (error instanceof ServiceError && error.code === "identity_mismatch")
       throw new Problem(text.sign.otherIdentity(server));

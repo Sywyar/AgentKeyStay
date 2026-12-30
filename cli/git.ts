@@ -28,13 +28,17 @@ export function currentBranch(): string {
   return found.slice("refs/heads/".length);
 }
 
+/** The remote that the branch is pushed to. */
+export const currentRemote = (branch: string) =>
+  gitText("config", `branch.${branch}.pushRemote`) || gitText("config", "remote.pushDefault") || gitText("config", `branch.${branch}.remote`) || "origin";
+export const pushAddress = (remote: string) => gitText("remote", "get-url", "--push", remote);
+
 /** owner/name of the GitHub repository that the branch is pushed to. */
 export function currentRepository(branch: string): string {
   const own = gitText("config", "agentkeystay.repository");
   if (own) return own;
-  const remote =
-    gitText("config", `branch.${branch}.pushRemote`) || gitText("config", "remote.pushDefault") || gitText("config", `branch.${branch}.remote`) || "origin";
-  const url = gitText("remote", "get-url", "--push", remote);
+  const remote = currentRemote(branch);
+  const url = pushAddress(remote);
   const [, name] = /^(?:https:\/\/(?:[^/@]+@)?github\.com\/|(?:ssh:\/\/)?git@(?:ssh\.)?github\.com(?::\d+)?[:/])([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i.exec(url) ?? [];
   if (!name)
     throw new Problem(url ? text.git.notGitHub : text.git.noRemote(remote));

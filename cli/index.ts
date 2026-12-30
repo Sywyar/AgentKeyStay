@@ -2,11 +2,13 @@
 import http from "node:http";
 import { parseArgs } from "node:util";
 import { replaceProgram } from "./connect.ts";
+import { credential } from "./credential.ts";
 import { pair, unpair } from "./pair.ts";
 import { end, request } from "./request.ts";
 import { Problem, ServiceError } from "./service.ts";
 import { loadRelease, setup, upgrade } from "./setup.ts";
 import { actAsSshKeygen } from "./sign.ts";
+import { tag } from "./tag.ts";
 import { openTerminal } from "./terminal.ts";
 import { text } from "./text.ts";
 
@@ -29,11 +31,17 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   },
   pair: (args) => pair(parseArgs({ args, options: { server: value, name: value, global: flag } }).values),
   unpair: (args) => unpair(parseArgs({ args, options: { server: value } }).values),
-  request: (args) => request(parseArgs({ args, options: { server: value, repo: value, branch: value, hours: value, reason: value, name: value } }).values),
+  request: (args) => request(parseArgs({ args, options: { server: value, repo: value, branch: value, hours: value, reason: value, name: value, push: flag, workflow: flag } }).values),
+  async tag(args) {
+    const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { commit: value, reason: value } });
+    await tag(positionals, values);
+  },
   async end(args) {
     parseArgs({ args, options: {} });
     await end();
   },
+  // Not in the help, because only Git calls it.
+  credential: ([operation = ""]) => credential(operation),
 };
 
 async function main([name, ...args]: string[]): Promise<number> {

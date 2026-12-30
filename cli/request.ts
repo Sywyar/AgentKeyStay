@@ -1,19 +1,19 @@
 // Grants that are asked for by hand. An environment that is not paired gets its access this way.
 import { hostname } from "node:os";
-import { connect, explainIdentity } from "./connect.ts";
-import { currentBranch, currentRepository, gitText, isRepository } from "./git.ts";
+import { connect, credentialHelper, explainIdentity } from "./connect.ts";
+import { currentBranch, currentRemote, currentRepository, gitText, isRepository, pushAddress } from "./git.ts";
 import { readSigner } from "./pair.ts";
 import { call, Problem, readOrigin, ServiceError } from "./service.ts";
-import { approval, ask, keyOf, over, type Target } from "./sign.ts";
+import { approval, ask, keyOf, over, type BranchTarget } from "./sign.ts";
 import { dropTicket, loadServer, loadTicket, loadTickets, type Server } from "./store.ts";
 import { text } from "./text.ts";
 
-type Options = { server?: string; repo?: string; branch?: string; hours?: string; reason?: string; name?: string };
+type Options = { server?: string; repo?: string; branch?: string; hours?: string; reason?: string; name?: string; push?: boolean; workflow?: boolean };
 
 /** The seconds that the grant for this target has left. Null when a new one is needed. */
-async function secondsLeft(target: Target): Promise<number | null> {
+async function secondsLeft(target: BranchTarget, permissions: string[]): Promise<number | null> {
   const ticket = loadTicket(keyOf(target));
-  if (!ticket) return null;
+  if (!ticket || !permissions.every((one) => ticket.permissions?.includes(one))) return null;
   try {
     const { id, token } = ticket.waiting ? await approval(target, ticket) : ticket;
     const { grant } = await call(target.server.url, "/v1/requests/" + id, token);
@@ -27,23 +27,30 @@ async function secondsLeft(target: Target): Promise<number | null> {
 
 export async function request(options: Options): Promise<void> {
   if (!isRepository()) throw new Problem(text.request.noRepository);
-  const address = options.server ?? gitText("config", "agentkeystay.server");
-  if (!address) throw new Problem(text.noAddress("request"));
-  const url = readOrigin(address);
+  const service = options.server ?? gitText("config", "agentkeystay.server");
+  if (!service) throw new Problem(text.noAddress("request"));
+  const url = readOrigin(service);
   const hours = Number(options.hours ?? 1);
   if (!Number.isInteger(hours) || hours < 1 || hours > 24) throw new Problem(text.request.badHours);
   const branch = options.branch ?? currentBranch();
   if (options.repo !== undefined && !/^[^/\s]+\/[^/\s]+$/.test(options.repo)) throw new Problem(text.request.badRepository);
   const repository = options.repo ?? currentRepository(branch);
 
+  // Changing workflow files is of no use without pushing them.
+  const push = !!(options.push || options.workflow);
+  const permissions = ["sign", ...(push ? ["push"] : []), ...(options.workflow ? ["workflow"] : [])];
+  const remote = currentRemote(branch);
+  const address = pushAddress(remote);
+  if (push && !address) throw new Problem(text.git.noRemote(remote));
+
   const known = loadServer(url);
   const server: Server = known ?? { url, token: null, client: options.name ?? hostname(), name: "", email: "", publicKey: "" };
-  const target: Target = { server, repository, branch, type: gitText("rev-parse", "--verify", "--quiet", "HEAD") ? "git.branch" : "git.initial" };
-  let left = await secondsLeft(target);
+  const target: BranchTarget = { server, repository, branch, type: gitText("rev-parse", "--verify", "--quiet", "HEAD") ? "git.branch" : "git.initial" };
+  let left = await secondsLeft(target, permissions);
   if (left === null) {
-    const ticket = await ask(target, options.reason ?? "", hours * 3600);
+    const ticket = await ask(target, permissions, options.reason ?? "", hours * 3600);
     if (ticket.waiting) await approval(target, ticket);
-    left = await secondsLeft(target);
+    left = await secondsLeft(target, permissions);
   }
   if (left === null) throw new Problem(text.sign.expired);
 
@@ -52,9 +59,17 @@ export async function request(options: Options): Promise<void> {
   connect(ready, false, {
     // A remote that goes through a proxy does not show which repository it is.
     ...(options.repo && { "agentkeystay.repository": repository }),
+    ...(push && {
+      "agentkeystay.push": "true",
+      // The empty value leaves out helpers from other settings, which would be asked first.
+      "credential.https://github.com.helper": ["", credentialHelper],
+      "credential.https://github.com.useHttpPath": "true",
+      // The token works only over HTTPS. Fetching stays as it is.
+      ...(!/^https:\/\/github\.com\//i.test(address) && { [`remote.${remote}.pushurl`]: `https://github.com/${repository}.git` }),
+    }),
     ...Object.fromEntries(Object.entries(unset).filter(([name]) => !gitText("config", name))),
   });
-  console.log(text.request.ready(branch, repository, Math.max(1, Math.round(left / 60))));
+  console.log(text.request.ready(branch, repository, Math.max(1, Math.round(left / 60)), push));
   explainIdentity(ready);
 }
 
