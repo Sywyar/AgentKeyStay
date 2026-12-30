@@ -1,3 +1,4 @@
+import { subjectsOf } from "../core/grants.ts";
 import type { AccessRequest, Language, Pairing } from "../core/types.ts";
 import { html, type Html } from "./html.ts";
 import { icon, type Icon } from "./icons.ts";
@@ -18,8 +19,12 @@ export const requestTone = (r: Pick<AccessRequest, "type" | "subject">): Tone =>
 function requestTitle(r: AccessRequest, t: Text) {
   if (r.type === "git.tag") return t.request.title.tag;
   if (r.type === "git.initial") return t.request.title.initial;
-  return r.subject.permissions.includes("workflow") ? t.request.title.workflow : t.request.title.branch;
+  if (r.subject.permissions.includes("workflow")) return t.request.title.workflow;
+  return r.others ? t.request.title.several : t.request.title.branch;
 }
+
+const sender = (r: AccessRequest, { request: q }: Text) =>
+  fact(r.deviceId ? "computer" : "cloud", q.from, html`<b>${r.client}</b> <span class="chip ${r.deviceId ? "" : "chip-flag"}">${r.deviceId ? q.paired : q.unpaired}</span>`);
 
 function facts(r: AccessRequest, t: Text, lang: Language, signedIn: boolean, signed = 0): Html {
   const { subject: s } = r;
@@ -30,8 +35,20 @@ function facts(r: AccessRequest, t: Text, lang: Language, signedIn: boolean, sig
   const latest = !known && r.type !== "git.initial"
     ? html`<a href="/?next=/r/${r.id}">${q.signInToSee}</a>`
     : s.head ? html`<code>${s.head.slice(0, 7)}</code> ${s.headTitle ?? ""}` : r.type === "git.initial" ? q.empty : q.newBranch;
+  const all = subjectsOf(r);
+  if (all.length > 1)
+    return html`<dl class="facts">
+${sender(r, t)}
+${!known && fact("commit", q.latest, latest)}
+${fact("clock", q.lasts, duration(r.duration, lang))}
+${signed > 0 && fact("sign", q.powers.sign!, fill(t.manage.signed, { n: signed }))}
+</dl>
+<h2>${fill(q.repositories, { n: all.length })}</h2>
+<ul class="rows places">${all.map((one) => html`<li>${icon("repository")}<div><b>${one.repository}</b> <span class="chip">${one.private ? q.private : q.public}</span>
+<p>${one.branch}${one.defaultBranch ? html` <span class="chip">${q.defaultBranch}</span>` : ""}</p>${known && html`
+<p>${one.head ? html`<code>${one.head.slice(0, 7)}</code> ${one.headTitle ?? ""}` : q.newBranch}</p>`}</div></li>`)}</ul>`;
   return html`<dl class="facts">
-${fact(r.deviceId ? "computer" : "cloud", q.from, html`<b>${r.client}</b> <span class="chip ${r.deviceId ? "" : "chip-flag"}">${r.deviceId ? q.paired : q.unpaired}</span>`)}
+${sender(r, t)}
 ${fact("repository", q.repository, html`<b>${s.repository}</b> <span class="chip">${s.private ? q.private : q.public}</span>`)}
 ${s.tag ? fact("tag", q.tag, html`<b>${s.tag}</b>`) : null}
 ${fact("branch", q.branch, html`<b>${s.branch}</b>${s.defaultBranch ? html` <span class="chip">${q.defaultBranch}</span>` : ""}`)}

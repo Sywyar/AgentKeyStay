@@ -58,6 +58,8 @@ export type AccessRequest = {
   type: RequestType;
   action: Action;
   subject: Subject;
+  /** More repositories or branches that the same answer is for. */
+  others?: Subject[];
   /** Lifetime of the grant after approval. */
   duration: number;
   /** Free text from the agent. Untrusted. */
@@ -79,6 +81,7 @@ export type Grant = {
   id: string; // same as the request
   type: RequestType;
   subject: Subject;
+  others?: Subject[];
   deviceId: string | null;
   client: string;
   tokenDigest: string;
@@ -206,17 +209,18 @@ export const LIMITS = {
   sessionLifetime: 1800,
   grantDefault: 3600,
   grantMax: 86400,
+  targets: 10, // repositories in one request. Each takes three calls to GitHub, and the free plan allows 50 in all
   pendingUnpaired: 20, // open requests from environments that are not paired
   logRetention: 30 * 86400,
 };
 
 /**
  * A kind of request. The core knows nothing about Git: it calls these and stores the result.
- * `resolve` checks the input with GitHub and returns facts the Worker read itself.
+ * `resolve` checks the input with GitHub and returns facts the Worker read itself, at least one subject.
  */
 export type RequestKind = {
   type: RequestType;
-  resolve(input: Record<string, unknown>, env: Env): Promise<Subject>;
+  resolve(input: Record<string, unknown>, env: Env): Promise<Subject[]>;
   /** The core turns this into a stricter action for an environment that is not paired. */
   action(subject: Subject): Action;
 };

@@ -1,7 +1,7 @@
 import { canonical, isDigest, now, plainText, randomCode, randomId } from "./encoding.ts";
 import { Refused } from "./errors.ts";
 import { event } from "./events.ts";
-import { summary } from "./grants.ts";
+import { subjectsOf, summary } from "./grants.ts";
 import { authenticateDevice, requirePending, requireRoom, roomFor } from "./pairings.ts";
 import { commit, find, insert, read, unchanged, update, type Sealed } from "./records.ts";
 import { covering, decide, restrict } from "./rules.ts";
@@ -9,9 +9,9 @@ import { requireSigning } from "./settings.ts";
 import { LIMITS, type AccessRequest, type Device, type Env, type Grant, type RequestKind } from "./types.ts";
 
 const grantFor = (request: AccessRequest): Grant => {
-  const { id, type, subject, deviceId, client, tokenDigest } = request;
+  const { id, type, subject, others, deviceId, client, tokenDigest } = request;
   const createdAt = now();
-  return { id, type, subject, deviceId, client, tokenDigest, signed: 0, createdAt, expiresAt: createdAt + request.duration };
+  return { id, type, subject, ...(others && { others }), deviceId, client, tokenDigest, signed: 0, createdAt, expiresAt: createdAt + request.duration };
 };
 
 const insertGrant = (env: Env, grant: Grant) =>
@@ -23,8 +23,11 @@ function readDuration(value: unknown): number {
   return value as number;
 }
 
-const question = ({ type, deviceId, client, duration, reason, subject: { repositoryId, branch, tag, permissions } }: AccessRequest) =>
-  canonical([type, deviceId, client, duration, reason, repositoryId, branch, tag ?? null, permissions]);
+const question = (request: AccessRequest) => {
+  const { type, deviceId, client, duration, reason } = request;
+  const about = subjectsOf(request).map(({ repositoryId, branch, tag, permissions }) => [repositoryId, branch, tag ?? null, permissions]);
+  return canonical([type, deviceId, client, duration, reason, about]);
+};
 
 /**
  * Checks a request, applies the rules and stores it. A rule may approve it at once.
@@ -43,11 +46,15 @@ export async function createRequest(
   const settings = await requireSigning(env);
   if (!device) await requireRoom(env, "request");
 
-  const subject = await kind.resolve(input, env);
   const paired = device !== null;
-  const action = restrict(kind.action(subject), paired);
-  const mode = await decide(env, subject, covering(action, subject, paired));
-  if (mode === "never") throw new Refused(403, "refused_by_rule");
+  const asked = (await kind.resolve(input, env)).map((subject) => {
+    const action = restrict(kind.action(subject), paired);
+    return { subject, action, covered: covering(action, subject, paired) };
+  });
+  const mode = await decide(env, asked);
+  // All of them need the same permissions, so only the default branch can make a difference.
+  const { subject, action } = asked.find((one) => one.subject.defaultBranch) ?? asked[0]!;
+  const others = asked.map((one) => one.subject).filter((one) => one !== subject);
 
   const at = now();
   const auto = mode === "auto";
@@ -56,6 +63,7 @@ export async function createRequest(
     type: kind.type,
     action,
     subject,
+    ...(others.length > 0 && { others }),
     duration,
     reason,
     deviceId: device?.id ?? null,

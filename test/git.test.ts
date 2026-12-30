@@ -393,6 +393,52 @@ test("push tokens reach one repository and only what was approved", async () => 
   assert.ok(!results.some(({ body }) => body.includes("ghs_")), "GitHub tokens are not stored");
 });
 
+test("one request for several repositories signs in each of them and nowhere else", async () => {
+  const targets = [{ repository: "lin/notes", branch: "draft" }, { repository: "LIN/Weather-App", branch: "fix/login" }];
+  github.calls.length = 0;
+  const { token, answer, id } = await ask({ targets, permissions: ["sign", "push"] }, false);
+  site.accepted(answer, 201);
+  assert.equal(github.calls.filter((call) => call.endsWith("/installation")).length, 1, "the app is looked up once");
+  assert.equal(github.calls.length, 1 + 3 * targets.length, github.calls.join("\n"));
+  const { subject, others } = JSON.parse((await site.row("request", id))!.body);
+  assert.deepEqual([subject, ...others].map((s) => [s.repository, s.repositoryId, s.branch, s.private, s.permissions]), [
+    ["lin/notes", notes.id, "draft", false, ["sign", "push"]], ["lin/weather-app", app.id, "fix/login", true, ["sign", "push"]],
+  ]);
+  site.accepted(await site.confirm({ kind: "request.approve", requestId: id }, key));
+
+  const notesHead = notes.branches.get("main")!;
+  await signed(token, commit([head]));
+  site.accepted(await sign(token, commit([notesHead]), { repository: "lin/notes", branch: "draft" }));
+  assert.deepEqual((await events("commit.signed")).slice(-2).map((e) => [e.repository, e.branch]), [["lin/weather-app", "fix/login"], ["lin/notes", "draft"]]);
+  // The pairs belong together, and each history counts for its own repository.
+  site.refused(await sign(token, commit([head]), { repository: "lin/weather-app", branch: "draft" }), 403, "target_mismatch");
+  site.refused(await sign(token, commit([head]), { repository: "lin/notes", branch: "fix/login" }), 403, "target_mismatch");
+  site.refused(await sign(token, commit([head]), { repository: "lin/notes", branch: "draft" }), 409, "unknown_parent");
+
+  const reach = async (repository?: string) => site.call("/v1/token", { token, body: { access: "push", repository } });
+  for (const [name, { id: repositoryId }] of [["lin/notes", notes], ["lin/weather-app", app]] as const) {
+    const given = site.accepted(await reach(name));
+    assert.deepEqual(github.tokens.get(given.token), { permissions: { contents: "write" }, repositories: [repositoryId] });
+    github.tokens.delete(given.token);
+  }
+  for (const other of [undefined, "lin/a-new-project", "eve/notes"]) site.refused(await reach(other), 403, "target_mismatch");
+});
+
+test("a request for several repositories names the one that is the problem", async () => {
+  const one = (repository: unknown, branch: unknown = "task/one") => ({ repository, branch });
+  for (const name of ["lin/none", "lin/hidden", "lin/old", "eve/weather-app"]) {
+    const { status, body } = (await ask({ targets: [one("lin/notes"), one(name), one("lin/weather-app")] })).answer;
+    assert.deepEqual([status, body], [404, { error: "repository_not_available", about: name }]);
+  }
+  assert.equal(github.tokens.size, 0, "no GitHub token is left open");
+  const names = Array.from({ length: 11 }, (_, i) => one("lin/weather-app", "task/" + i));
+  site.accepted((await ask({ targets: names.slice(1) })).answer, 201);
+  for (const targets of [names, [], "lin/notes", {}, null, [one("lin/notes"), one("LIN/notes")]]) site.refused((await ask({ targets })).answer, 400, "invalid_input");
+  for (const targets of [[null], [one("lin/notes"), one("lin/weather-app", "a b")]]) site.refused((await ask({ targets })).answer, 400, "invalid_name");
+  // Only branches can be asked for together.
+  site.refused((await ask({ type: "git.initial", targets: [one("lin/a-new-project")] })).answer, 409, "repository_not_empty");
+});
+
 test("a repository that was replaced under the same name is refused", async () => {
   const { token } = await grant({ permissions: ["sign", "push"] });
   const id = app.id;

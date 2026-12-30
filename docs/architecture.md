@@ -55,7 +55,7 @@ Types:
 
 | Type | Allows |
 | --- | --- |
-| `git.branch` | Signing on one branch, with optional push and workflow access |
+| `git.branch` | Signing on one branch, with optional push and workflow access. One request can name a branch in each of up to 10 repositories |
 | `git.initial` | One commit without a parent in an empty repository |
 | `git.tag` | One signed tag on one commit that is already on GitHub |
 

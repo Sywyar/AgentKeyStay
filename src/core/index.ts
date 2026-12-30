@@ -2,7 +2,7 @@
 export { cleanup } from "./cleanup.ts";
 export { Refused } from "./errors.ts";
 export { event } from "./events.ts";
-export { authenticateGrant, recordSignature, recordToken, whyEnded } from "./grants.ts";
+export { authenticateGrant, recordSignature, recordToken, subjectsOf, whyEnded } from "./grants.ts";
 export { authenticateDevice } from "./pairings.ts";
 export { siteOrigin } from "./passkeys.ts";
 export { commit, find, insert, keyed, open, read, remove, retry, store } from "./records.ts";

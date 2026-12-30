@@ -21,11 +21,11 @@ agentkeystay unpair [--server ADDRESS]
 
   Ends the access of this computer and puts the Git settings back.
 
-agentkeystay request --server ADDRESS [--repo OWNER/NAME] [--branch BRANCH]
+agentkeystay request [FOLDER...] --server ADDRESS [--repo OWNER/NAME] [--branch BRANCH]
                      [--push] [--workflow] [--hours 1-24] [--reason TEXT] [--name NAME]
 
-  Asks the owner for one grant and sets up signing for the current repository.
-  Made for temporary environments that are not paired. With --push, git push also works,
+  Asks the owner for one grant and sets up signing for the current repository,
+  or for the repositories in all of the folders at once. Made for temporary environments that are not paired. With --push, git push also works,
   and with --workflow it may change workflow files.
 
 agentkeystay tag NAME [--commit COMMIT] [--reason TEXT]
@@ -35,7 +35,8 @@ agentkeystay tag NAME [--commit COMMIT] [--reason TEXT]
 
 agentkeystay end
 
-  Ends the grants for the current repository. Run it when the work is finished.`,
+  Ends the grants for the current repository, and for others that were asked for
+  together with it. Run it when the work is finished.`,
   unexpected: (type: string) => `unexpected error (${type}). Nothing was signed.`,
   cancelled: "Cancelled.",
   needsTerminal: "Run this command yourself in a terminal. It handles access to your Cloudflare account, which no agent should see.",
@@ -105,8 +106,13 @@ agentkeystay end
     noRepository: "Run this in the repository that you are working on.",
     badHours: "--hours has to be a whole number from 1 to 24.",
     badRepository: "--repo has to look like OWNER/NAME.",
+    oneRepository: "--repo works with one folder only. With several, the repositories are read from their remotes.",
+    notRepository: (folder: string) => `This folder is not a Git repository: ${folder}`,
+    noCommits: (folder: string) => `This repository has no commits yet, and its first commit needs a request of its own: ${folder}`,
+    tooMany: (most: number) => `One request can be for up to ${most} repositories.`,
     pushNeeded: "Access to this repository on GitHub needs a grant. Run: npx agentkeystay request --push",
-    ready: (branch: string, repository: string, minutes: number, push: boolean) => `Ready for ${minutes} min: ${push ? "git commit now signs and git push works" : "git commit now signs"} on ${branch} of ${repository}. Run "npx agentkeystay end" when the work is finished.`,
+    ready: (branch: string, repository: string, minutes: number, push: boolean) => `Ready for ${minutes} min: ${push ? "git commit now signs and git push works" : "git commit now signs"} on ${branch} of ${repository}.`,
+    finish: "Run \"npx agentkeystay end\" when the work is finished.",
   },
 
   end: { done: (count: number) => (count ? `Ended: ${count}. The next commit needs a new grant.` : "There is no grant for this repository on this computer.") },
@@ -224,10 +230,11 @@ agentkeystay unpair [--server 地址]
 
   结束这台电脑的权限，并恢复原来的 Git 设置。
 
-agentkeystay request --server 地址 [--repo 所有者/仓库名] [--branch 分支]
+agentkeystay request [文件夹...] --server 地址 [--repo 所有者/仓库名] [--branch 分支]
                      [--push] [--workflow] [--hours 1-24] [--reason 理由] [--name 名称]
 
-  向所有者申请一项授权，并为当前仓库启用签名。用于没有配对的临时环境。
+  向所有者申请一项授权，并为当前仓库启用签名。写上多个文件夹，则为其中的仓库一次申请。
+  用于没有配对的临时环境。
   加上 --push 后也能使用 git push，加上 --workflow 则可以推送对工作流文件的改动。
 
 agentkeystay tag 名称 [--commit 提交] [--reason 理由]
@@ -237,7 +244,7 @@ agentkeystay tag 名称 [--commit 提交] [--reason 理由]
 
 agentkeystay end
 
-  结束当前仓库的授权，工作完成后运行。`,
+  结束当前仓库的授权，一起申请的其他仓库也会结束。工作完成后运行。`,
   unexpected: (type) => `意外错误（${type}）。没有签署任何内容。`,
   cancelled: "已取消。",
   needsTerminal: "请亲自在终端里运行这个命令。它会用到你的 Cloudflare 账号权限，不能让 Agent 接触。",
@@ -307,8 +314,13 @@ agentkeystay end
     noRepository: "请在你正在工作的仓库里运行。",
     badHours: "--hours 只能是 1 到 24 的整数。",
     badRepository: "--repo 的格式是 所有者/仓库名。",
+    oneRepository: "--repo 只能用于一个文件夹。写了多个文件夹时，会从各自的远程地址读取仓库。",
+    notRepository: (folder) => `这个文件夹不是 Git 仓库：${folder}`,
+    noCommits: (folder) => `这个仓库还没有提交，首个提交需要单独申请：${folder}`,
+    tooMany: (most) => `一次最多申请 ${most} 个仓库。`,
     pushNeeded: "访问 GitHub 上的这个仓库需要授权，请运行：npx agentkeystay request --push",
-    ready: (branch, repository, minutes, push) => `可以提交${push ? "和推送" : ""}了，${minutes} 分钟内有效：${repository} 的 ${branch} 分支。工作完成后请运行 npx agentkeystay end。`,
+    ready: (branch, repository, minutes, push) => `可以提交${push ? "和推送" : ""}了，${minutes} 分钟内有效：${repository} 的 ${branch} 分支。`,
+    finish: "工作完成后请运行 npx agentkeystay end。",
   },
 
   end: { done: (count) => (count ? `已结束 ${count} 项授权，再次提交需要新的授权。` : "这台电脑上没有当前仓库的授权。") },

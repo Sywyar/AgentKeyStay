@@ -144,7 +144,7 @@ async function handle(table: ReturnType<typeof compile>, call: Omit<Call, "id" |
     const body = method === "POST" && path !== "/v1/grants/end" ? await readJson(req, maxBody) : {};
     return await run({ ...call, id: pattern.exec(path)![1] ?? "", body, session });
   } catch (error) {
-    if (error instanceof Refused) return json({ error: error.code }, error.status);
+    if (error instanceof Refused) return json({ error: error.code, about: error.about }, error.status);
     // The error itself could contain request data, so only its type is logged.
     console.error("request failed:", error instanceof Error ? error.name : "unknown");
     return json({ error: "internal_error" }, 500);

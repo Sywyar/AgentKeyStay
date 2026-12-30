@@ -5,6 +5,9 @@ export function event(env: Env, kind: EventKind, detail: Record<string, string |
   return [env.DB.prepare("INSERT INTO events (at, kind, detail) VALUES (?, ?, ?)").bind(now(), kind, canonical(detail))];
 }
 
+/** Names for one line of text. */
+export const listed = (names: string[], most = 5) => names.slice(0, most).join(", ") + (names.length > most ? ` +${names.length - most}` : "");
+
 let unreported = false;
 
 /** True once after a new "record.invalid" entry, so that the owner can be alerted. */

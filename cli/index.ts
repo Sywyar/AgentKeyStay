@@ -31,7 +31,11 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   },
   pair: (args) => pair(parseArgs({ args, options: { server: value, name: value, global: flag } }).values),
   unpair: (args) => unpair(parseArgs({ args, options: { server: value } }).values),
-  request: (args) => request(parseArgs({ args, options: { server: value, repo: value, branch: value, hours: value, reason: value, name: value, push: flag, workflow: flag } }).values),
+  async request(args) {
+    const options = { server: value, repo: value, branch: value, hours: value, reason: value, name: value, push: flag, workflow: flag };
+    const { positionals, values } = parseArgs({ args, allowPositionals: true, options });
+    await request(positionals, values);
+  },
   async tag(args) {
     const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { commit: value, reason: value } });
     await tag(positionals, values);

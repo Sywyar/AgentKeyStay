@@ -74,7 +74,7 @@ Then let your agents commit. [Getting started](docs/getting-started.md) walks th
 **Protected**
 
 - An agent never receives the signing key.
-- Access is limited to one repository, lasts one hour by default and can be revoked at any time.
+- Access is limited to the repositories you approved, lasts one hour by default and can be revoked at any time.
 - An agent that can open the approval page still needs your fingerprint, face or PIN to approve anything.
 - Records written straight into the database are not accepted as access.
 

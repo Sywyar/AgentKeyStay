@@ -25,17 +25,26 @@ export type Repository = {
 // The same answer for a missing, foreign, archived or unconnected repository: a stranger may be asking.
 const notAvailable = () => new Refused(404, "repository_not_available");
 
-/** Gets a token for exactly one repository of the owner. Give it back with `close`. */
-export async function openRepository(env: Env, name: unknown, access: Access, id?: number): Promise<Repository> {
-  if (typeof name !== "string" || !/^[A-Za-z0-9-]{1,39}\/(?!\.{1,2}$)[\w.-]{1,100}$/.test(name)) throw notAvailable();
+const isName = (name: unknown): name is string => typeof name === "string" && /^[A-Za-z0-9-]{1,39}\/(?!\.{1,2}$)[\w.-]{1,100}$/.test(name);
+
+/** Finds the app on the owner's account through one of the repositories. It is the same for all of them. */
+export async function openInstallation(env: Env, name: unknown) {
+  if (!isName(name)) throw notAvailable();
   const { app, token: jwt } = await loadApp(env);
   const { status, data: installation } = await github(jwt, "GET", `/repos/${name}/installation`);
   if (status === 401) throw new Refused(503, "github_not_connected");
   if (status !== 200 || installation?.account?.id !== app.owner.id || installation.app_id !== app.appId || installation.suspended_at) throw notAvailable();
-  const workflows = installation.permissions?.workflows === "write";
+  return { app, jwt, id: Number(installation.id), workflows: installation.permissions?.workflows === "write" };
+}
+export type Installation = Awaited<ReturnType<typeof openInstallation>>;
+
+/** Gets a token for exactly one repository of the owner. Give it back with `close`. */
+export async function openRepository(env: Env, name: unknown, access: Access, id?: number, shared?: Promise<Installation>): Promise<Repository> {
+  const { app, jwt, id: installation, workflows } = await (shared ?? openInstallation(env, name));
+  if (!isName(name)) throw notAvailable();
   if (access === "workflow" && !workflows) throw new Refused(403, "workflow_not_enabled");
 
-  const issued = await github(jwt, "POST", `/app/installations/${Number(installation.id)}/access_tokens`, {
+  const issued = await github(jwt, "POST", `/app/installations/${installation}/access_tokens`, {
     repositories: [name.split("/")[1]],
     permissions: permissions[access],
   });
@@ -63,8 +72,8 @@ export async function close({ token }: Pick<Repository, "token">): Promise<void>
   await github(token, "DELETE", "/installation/token").catch(() => null);
 }
 
-export async function withRepository<T>(env: Env, name: unknown, access: Access, id: number | undefined, work: (repository: Repository) => Promise<T>): Promise<T> {
-  const repository = await openRepository(env, name, access, id);
+export async function withRepository<T>(env: Env, name: unknown, access: Access, id: number | undefined, work: (repository: Repository) => Promise<T>, shared?: Promise<Installation>): Promise<T> {
+  const repository = await openRepository(env, name, access, id, shared);
   try {
     return await work(repository);
   } finally {

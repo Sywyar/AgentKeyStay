@@ -349,6 +349,41 @@ test("a request that is sent again gets the first answer", async () => {
   site.refused(await site.call("/v1/pairings", { body: { ...pairing, name: "other" } }), 409, "token_reused");
 });
 
+test("one answer can be for several repositories", async () => {
+  const { token: device } = await site.pair(key);
+  const both = (branch = "fix/login", other = branch) => [{ repository: "lin/app", branch }, { repository: "lin/other", branch: other }];
+  const status = async (targets: object[], options = { token: device }) => (await site.ask({ targets }, options)).answer.body;
+  assert.equal((await status(both())).status, "approved");
+  // The strictest rule of any of them counts for the whole request.
+  assert.equal((await status(both("fix/login", "main"))).status, "pending");
+  assert.equal((await status(both("main", "fix/login"))).status, "pending");
+  site.accepted(await setRules([other], { branch: "ask" }));
+  assert.equal((await status(both())).status, "pending");
+  assert.equal((await status(both().slice(0, 1))).status, "approved");
+  site.accepted(await setRules([other], { branch: "never" }));
+  const refused = await site.ask({ targets: both() }, { token: device });
+  assert.deepEqual([refused.answer.status, refused.answer.body], [403, { error: "refused_by_rule", about: "lin/other" }]);
+  site.accepted(await setRules([other], null));
+
+  // One check gives one grant, and it ends for all of them.
+  const { token, answer, id } = await site.ask({ targets: both("task/one", "main") });
+  assert.equal(answer.body.status, "pending");
+  site.accepted(await site.confirm({ kind: "request.approve", requestId: id }, key));
+  const { grants, events } = await site.inspect("dashboard");
+  const mine = grants.find((g: { id: string }) => g.id === id);
+  assert.deepEqual([mine.subject, ...mine.others].map((s: { repository: string; branch: string }) => [s.repository, s.branch]), [["lin/other", "main"], ["lin/app", "task/one"]]);
+  assert.deepEqual(events[0].detail, { repository: "lin/other, lin/app", branch: "main, task/one", client: "Agent", action: "temporary", auto: false });
+  site.accepted(await site.call("/v1/grants/end", { method: "POST", token }));
+  assert.ok(!(await site.inspect("dashboard")).grants.some((g: { id: string }) => g.id === id));
+});
+
+test("a repeated request has to be for the same repositories", async () => {
+  const first = await site.ask({ targets: [{ repository: "lin/app", branch: "a" }, { repository: "lin/other", branch: "a" }] });
+  const again = (targets: object[]) => site.call("/v1/requests", { body: { type: "git.branch", targets, permissions: ["sign"], tokenDigest: digestOf(first.token), client: "Agent" } });
+  assert.equal(site.accepted(await again([{ repository: "lin/app", branch: "a" }, { repository: "lin/other", branch: "a" }]), 201).id, first.id);
+  for (const targets of [[{ repository: "lin/app", branch: "a" }], [{ repository: "lin/app", branch: "a" }, { repository: "lin/other", branch: "b" }]]) site.refused(await again(targets), 409, "token_reused");
+});
+
 test("invalid input is refused with a code and nothing else", async () => {
   const codes: [Record<string, unknown>, number, string][] = [
     [{ type: "git.push" }, 400, "invalid_type"], [{ type: undefined }, 400, "invalid_type"],

@@ -1,18 +1,20 @@
 import { now, tokenDigest } from "./encoding.ts";
 import { Refused } from "./errors.ts";
-import { event } from "./events.ts";
+import { event, listed } from "./events.ts";
 import { statusOf } from "./pairings.ts";
 import { commit, find, list, read, retry, unchanged, update, type Sealed, type Statements } from "./records.ts";
 import { requireSigning } from "./settings.ts";
 import type { AccessRequest, Device, Env, EventKind, Grant } from "./types.ts";
 
+/** Everything that a request or grant is for. */
+export const subjectsOf = ({ subject, others = [] }: Pick<Grant, "subject" | "others">) => [subject, ...others];
+
 /** The facts about a request or grant that the log shows. */
-export const summary = ({ subject, client }: Pick<Grant, "subject" | "client">) => ({
-  repository: subject.repository,
-  branch: subject.branch,
-  tag: subject.tag,
-  client,
-});
+export function summary(one: Pick<Grant, "subject" | "others" | "client">) {
+  const all = subjectsOf(one);
+  const names = (key: "repository" | "branch") => listed([...new Set(all.map((subject) => subject[key]))]);
+  return { repository: names("repository"), branch: names("branch"), tag: one.subject.tag, client: one.client };
+}
 
 /** Null when the grant is live, otherwise why it is not. Does not look at the pause switch. */
 export async function whyEnded(env: Env, grant: Grant): Promise<string | null> {

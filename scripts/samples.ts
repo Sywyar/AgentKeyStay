@@ -24,6 +24,10 @@ export function samples(lang: Language): Record<string, () => string> {
   };
   const change = (over: Partial<AccessRequest>, subject: Partial<AccessRequest["subject"]> = {}): AccessRequest => ({ ...base, ...over, subject: { ...base.subject, ...subject } });
   const cloud = { deviceId: null, client: "ChatGPT", action: "temporary" as const };
+  const several = change({ ...cloud, others: [
+    { ...base.subject, repository: "lin/notes", repositoryId: 2, branch: "feature/map-layers", defaultBranch: false, head: null, headTitle: undefined },
+    { ...base.subject, repository: "lin/map-tiles", repositoryId: 3, private: false, branch: "feature/map-layers", defaultBranch: false, headTitle: zh ? "新增地形图层" : "Add a terrain layer" },
+  ] });
   const grant = (n: number, over: Partial<Grant>, subject: Partial<Grant["subject"]>): Grant => ({
     id: id(n), type: "git.branch", subject: { ...base.subject, defaultBranch: false, ...subject }, deviceId: id(2), client: base.client, tokenDigest: token, signed: 3, createdAt: now - 900, expiresAt: now + 2520, ...over,
   });
@@ -43,7 +47,7 @@ export function samples(lang: Language): Record<string, () => string> {
   ] as [LogEvent["kind"], LogEvent["detail"]][]).map(([kind, detail], i) => ({ id: 99 - i, at: now - i * i * 1900 - 60, kind, detail }));
   const full: Dashboard = {
     settings: { id: "main", paused: false }, devices, passkeys, events,
-    grants: [grant(6, {}, { branch: "fix/login", repository: "lin/notes", repositoryId: 2 }), grant(7, { client: "ChatGPT", deviceId: null, signed: 0, expiresAt: now + 1100 }, { branch: "main", defaultBranch: true }),
+    grants: [grant(6, {}, { branch: "fix/login", repository: "lin/notes", repositoryId: 2 }), grant(7, { client: "ChatGPT", deviceId: null, signed: 0, expiresAt: now + 1100, others: several.others }, { branch: "main", defaultBranch: true }),
       grant(8, { type: "git.tag", signed: 0, expiresAt: now + 540 }, { tag: "v1.4.1", permissions: ["tag"] })],
     pending: [base],
     rules: { id: "main", modes: { default_branch: "auto" }, repositories: { 2: { name: "lin/notes", modes: { default_branch: "ask", tag: "never" } }, 11: { name: "lin/blog", modes: { branch: "ask" } }, 12: { name: "lin/recipes", modes: { branch: "ask" } } } },
@@ -61,6 +65,9 @@ export function samples(lang: Language): Record<string, () => string> {
   const pages = {
     "request": () => requestPage(page("/r/x"), base, false, true),
     "request-cloud": () => requestPage(page("/r/x"), change(cloud, { branch: "feature/map-layers", defaultBranch: false }), false, true),
+    "request-several": () => requestPage(page("/r/x"), several, false, true),
+    "request-several-signed-out": () => requestPage(page("/r/x"), several, false, false),
+    "request-several-approved": () => requestPage(page("/r/x"), { ...several, status: "approved" }, false, true, { live: true, signed: 4 }),
     "request-signed-out": () => requestPage(page("/r/x"), change(cloud), false, false),
     "request-workflow": () => requestPage(page("/r/x"), change({ action: "workflow", reason: "" }, { permissions: ["sign", "push", "workflow"], branch: "ci/faster-tests", defaultBranch: false }), false, true),
     "request-initial": () => requestPage(page("/r/x"), change({ type: "git.initial", action: "initial" }, { head: null, headTitle: undefined, repository: "lin/a-new-project" }), false, true),

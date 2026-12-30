@@ -1,5 +1,5 @@
 import { concat, digest, encode, now, sha256 } from "../core/encoding.ts";
-import { authenticateGrant, find, insert, read, recordSignature, recordToken, Refused, retry, type Sealed } from "../core/index.ts";
+import { authenticateGrant, find, insert, read, recordSignature, recordToken, Refused, retry, subjectsOf, type Sealed } from "../core/index.ts";
 import { LIMITS, type Env, type Grant, type Subject } from "../core/types.ts";
 import { objectId, readCommit, tagObject, withSignature } from "./object.ts";
 import { branchWith, close, openRepository, readFacts, rest, withRepository, type Access, type Repository } from "./repository.ts";
@@ -17,9 +17,11 @@ async function signBytes({ privateKey, publicKey }: Signer, bytes: Uint8Array): 
   return signature;
 }
 
+/** The client says where it is working. This stops a mix-up, not a client that lies. */
+const isIn = (subject: Subject, repository: unknown) => typeof repository === "string" && repository.toLowerCase() === subject.repository.toLowerCase();
+
 /** The new commit must continue the history of this repository. */
-async function requireParent(env: Env, grant: Grant, parents: string[]): Promise<void> {
-  const { subject } = grant;
+async function requireParent(env: Env, grant: Grant, subject: Subject, parents: string[]): Promise<void> {
   const [parent] = parents;
   if (grant.type === "git.initial") {
     if (grant.signed > 0) throw new Refused(403, "grant_used");
@@ -42,22 +44,21 @@ export async function signCommit(env: Env, token: string | null, input: Record<s
   const content = encode(await sha256(concat(signer.publicKey, bytes)));
   return retry(async () => {
     const grant = await authenticateGrant(env, token);
-    const { subject, type } = grant.value;
-    if (type === "git.tag" || !subject.permissions.includes("sign")) throw new Refused(403, "not_permitted");
-    // The client says where it is working. This stops a mix-up, not a client that lies.
-    const here = typeof input.repository === "string" && input.repository.toLowerCase() === subject.repository.toLowerCase();
-    if (!here || input.branch !== subject.branch) throw new Refused(403, "target_mismatch");
+    if (grant.value.type === "git.tag") throw new Refused(403, "not_permitted");
+    const subject = subjectsOf(grant.value).find((one) => isIn(one, input.repository) && one.branch === input.branch);
+    if (!subject) throw new Refused(403, "target_mismatch");
+    if (!subject.permissions.includes("sign")) throw new Refused(403, "not_permitted");
     const { parents } = readCommit(bytes, signer.identity);
     const id = await digest(`${subject.repositoryId}.${content}`);
     const before = await read<SignedCommit>(env, "signature", id);
-    if (!before) await requireParent(env, grant.value, parents);
+    if (!before) await requireParent(env, grant.value, subject, parents);
 
     const signature = await signBytes(signer, bytes);
     const commit = await objectId("commit", withSignature(bytes, signature));
     if (before) return { commit, signature };
     const value: SignedCommit = { commit };
     const options = { lookup: lookupOf(subject, commit), expiresAt: now() + LIMITS.logRetention };
-    return (await recordSignature(env, grant, "commit.signed", { commit }, [insert(env, "signature", id, value, options)])) ? { commit, signature } : null;
+    return (await recordSignature(env, grant, "commit.signed", { commit, repository: subject.repository, branch: subject.branch }, [insert(env, "signature", id, value, options)])) ? { commit, signature } : null;
   });
 }
 
@@ -65,12 +66,14 @@ export async function signCommit(env: Env, token: string | null, input: Record<s
 export async function issueToken(env: Env, token: string | null, input: Record<string, unknown>) {
   const access = input.access as Access;
   if (access !== "read" && access !== "push" && access !== "workflow") throw new Refused(400, "invalid_access");
-  const { subject } = (await authenticateGrant(env, token)).value;
+  const all = subjectsOf((await authenticateGrant(env, token)).value);
+  const subject = input.repository === undefined && all.length === 1 ? all[0] : all.find((one) => isIn(one, input.repository));
+  if (!subject) throw new Refused(403, "target_mismatch");
   if (!subject.permissions.includes(access === "workflow" ? "workflow" : "push")) throw new Refused(403, "not_permitted");
   const repository = await openRepository(env, subject.repository, access, subject.repositoryId);
   try {
     // The grant could have ended while GitHub was answering.
-    await retry(async () => (await recordToken(env, await authenticateGrant(env, token), { access })) || null);
+    await retry(async () => (await recordToken(env, await authenticateGrant(env, token), { access, repository: subject.repository, branch: subject.branch })) || null);
   } catch (error) {
     await close(repository);
     throw error;

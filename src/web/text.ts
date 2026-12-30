@@ -15,6 +15,7 @@ const zh = {
   request: {
     title: {
       branch: "允许在这条分支上签名？",
+      several: "允许在这些仓库里签名？",
       workflow: "允许修改自动化工作流？",
       initial: "允许创建首个提交？",
       tag: "允许发布这个标签？",
@@ -22,6 +23,7 @@ const zh = {
     compare: "和对话里的配对码一致？",
     compareUnpaired: "是你发起的，配对码也一致？",
     repository: "仓库",
+    repositories: "{n} 个仓库",
     private: "私有",
     public: "公开",
     branch: "分支",
@@ -289,6 +291,7 @@ const en: Text = {
   request: {
     title: {
       branch: "Allow signing on this branch?",
+      several: "Allow signing in these repositories?",
       workflow: "Allow workflow changes?",
       initial: "Allow the first commit?",
       tag: "Allow this tag to be published?",
@@ -296,6 +299,7 @@ const en: Text = {
     compare: "Same code in your conversation?",
     compareUnpaired: "Started by you, with the same code?",
     repository: "Repository",
+    repositories: "{n} repositories",
     private: "Private",
     public: "Public",
     branch: "Branch",

@@ -24,7 +24,7 @@ Agents, temporary environments, repository contents and the network are not trus
 | Threat | Protection |
 | --- | --- |
 | An agent tries to copy the key | The key is never sent to a client. Cloudflare gives the Worker a key object that can sign but cannot be exported |
-| A grant is stolen | It works for one repository until it expires or is revoked. Each commit must follow that repository's own history, so unrelated history cannot be signed |
+| A grant is stolen | It works only for the repositories and branches you approved, until it expires or is revoked. Each commit must follow the history of its own repository, so unrelated history cannot be signed |
 | An agent opens the approval page | Every approval needs a new passkey check with a fingerprint, face or device PIN. There is no password or remembered approval |
 | A request changes after you read it | The passkey signs a challenge tied to the exact content on the page. A changed request needs a new approval |
 | Someone else's request appears during your task | The pairing code differs from the one in your conversation |

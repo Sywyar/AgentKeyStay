@@ -1,4 +1,5 @@
 import { Refused } from "./errors.ts";
+import { listed } from "./events.ts";
 import { commit, open, store, type Broken, type Sealed } from "./records.ts";
 import { RULES, type Action, type Env, type Mode, type Modes, type RuleChange, type Rules, type Subject } from "./types.ts";
 
@@ -52,8 +53,7 @@ export function changeRules(rules: Rules, { repositories, modes }: RuleChange): 
 
 /** One entry in the log for each rule, however many repositories it is for. */
 export function describeRuleChange({ repositories, modes }: RuleChange): Record<string, string | boolean>[] {
-  const more = repositories.length - 5;
-  const where: Record<string, string | boolean> = repositories === "all" ? { all: true } : { repository: repositories.slice(0, 5).map(({ name }) => name).join(", ") + (more > 0 ? ` +${more}` : "") };
+  const where: Record<string, string | boolean> = repositories === "all" ? { all: true } : { repository: listed(repositories.map(({ name }) => name)) };
   return modes ? Object.entries(modes).map(([action, mode]) => ({ ...where, action, mode })) : [{ ...where, mode: "follow" }];
 }
 
@@ -72,14 +72,19 @@ export function covering(action: Action, subject: Pick<Subject, "defaultBranch">
   return [...actions];
 }
 
-/** Applies the strictest of the rules. */
-export async function decide(env: Env, subject: Subject, covered: Action[]): Promise<Mode> {
+/** Applies the strictest of the rules to everything that was asked for together. */
+export async function decide(env: Env, asked: { subject: Subject; covered: Action[] }[]): Promise<"auto" | "ask"> {
   const { found, rules } = await loadRules(env);
-  const id = String(subject.repositoryId);
-  const renamed = Object.hasOwn(rules.repositories, id) && rules.repositories[id]!.name !== subject.repository;
-  if (renamed) rules.repositories[id] = { name: subject.repository, modes: ownModes(rules, id) };
+  const renamed = asked.map(({ subject }) => subject)
+    .filter(({ repositoryId: id, repository }) => Object.hasOwn(rules.repositories, id) && rules.repositories[id]!.name !== repository);
+  for (const { repositoryId: id, repository: name } of renamed) rules.repositories[id] = { name, modes: ownModes(rules, id) };
   // Losing a race here is harmless: another request stored the same thing, or the owner has just changed the rules.
-  if (renamed || (found && "broken" in found)) await commit(env, [store(env, "rules", "main", found, rules)]);
-  const chosen = covered.map((action) => modeOf(rules, action, id));
-  return chosen.includes("never") ? "never" : chosen.includes("ask") ? "ask" : "auto";
+  if (renamed.length || (found && "broken" in found)) await commit(env, [store(env, "rules", "main", found, rules)]);
+  let mode: "auto" | "ask" = "auto";
+  for (const { subject, covered } of asked) {
+    const chosen = covered.map((action) => modeOf(rules, action, subject.repositoryId));
+    if (chosen.includes("never")) throw new Refused(403, "refused_by_rule", asked.length > 1 ? subject.repository : undefined);
+    if (chosen.includes("ask")) mode = "ask";
+  }
+  return mode;
 }

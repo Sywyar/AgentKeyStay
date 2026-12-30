@@ -58,6 +58,17 @@ The command stops with a link and a pairing code for you. After you approve, the
 
 If the environment has no access to push to the repository, add `--push`. After you approve, `git push` works as well. Git gets a new GitHub token for this one repository each time, and the token is never saved. For changes to workflow files, use `--workflow` instead, which includes `--push` and needs your approval every time.
 
+If the task covers several repositories, name their folders. All of them are approved with one link:
+
+```bash
+npx agentkeystay request app website --server https://keys.example.com
+```
+
+- The repository and branch of each folder are read from Git. `--branch` sets the same branch for all of them, and `--repo` cannot be used here.
+- One request can be for up to 10 repositories. If one of them cannot be used, the command says which, and nothing is requested.
+- Folders that already have a suitable grant are left out of the request.
+- The first commit of an empty repository needs a request of its own.
+
 When there is no grant, Git falls back to whatever sign-in the environment has of its own.
 
 When the work is finished, the agent should end the grant:
@@ -66,13 +77,13 @@ When the work is finished, the agent should end the grant:
 npx agentkeystay end
 ```
 
-Otherwise it ends when it expires. In both cases, the next commit stops and asks for a new grant. It is never made without a signature.
+This also ends the grant for the other repositories that were requested together with this one. Otherwise it ends when it expires. In both cases, the next commit stops and asks for a new grant. It is never made without a signature.
 
 ## Approve a request
 
 The approval page shows:
 
-- The repository and the branch, with its latest commit on GitHub
+- The repository and the branch, with its latest commit on GitHub. A request for several repositories lists every one of them
 - What the agent may do: sign, push, publish a tag or change workflows
 - How long the grant lasts
 - The paired computer, or a notice that the environment is not paired

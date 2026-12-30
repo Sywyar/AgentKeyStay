@@ -7,8 +7,8 @@ export class Problem extends Error {}
 
 export class ServiceError extends Error {
   readonly code: string;
-  constructor(code: string) {
-    super(text.service.errors[code] ?? text.service.refused(code));
+  constructor(code: string, about?: string) {
+    super((about ? about + ": " : "") + (text.service.errors[code] ?? text.service.refused(code)));
     this.code = code;
   }
 }
@@ -49,7 +49,7 @@ async function callOnce(server: string, path: string, token: string | null, body
     ...(body && { body: JSON.stringify(body) }),
   });
   const answer: any = await response.json();
-  if (!response.ok) throw new ServiceError(typeof answer?.error === "string" ? answer.error : "internal_error");
+  if (!response.ok) throw new ServiceError(typeof answer?.error === "string" ? answer.error : "internal_error", typeof answer?.about === "string" ? answer.about : undefined);
   return answer;
 }
 

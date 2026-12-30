@@ -23,7 +23,7 @@ async function getToken(repository: string, branch: string): Promise<{ token: st
   const tickets = loadTickets().filter(({ key, permissions, waiting }) => key[0] === server && key[1] === repository && !waiting && permissions?.includes("push"));
   for (const { key, token, permissions } of tickets.sort((a, b) => Number(b.key[2] === branch) - Number(a.key[2] === branch)))
     try {
-      return await call(server, "/v1/token", token, { access: permissions.includes("workflow") ? "workflow" : "push" });
+      return await call(server, "/v1/token", token, { repository, access: permissions.includes("workflow") ? "workflow" : "push" });
     } catch (error) {
       if (!(error instanceof ServiceError && over.has(error.code))) throw error;
       dropTicket(key);

@@ -20,15 +20,17 @@ const notifier: Notifier = {
 
 const fake = (type: RequestType): RequestKind => ({
   type,
-  async resolve(input): Promise<Subject> {
+  async resolve(input): Promise<Subject[]> {
     seen.resolved++;
-    const { repository, branch, permissions, tag } = input as Subject;
-    if (repository === "lin/missing") throw new Refused(404, "repository_not_available");
-    if (repository === "lin/broken") throw new Error("secret detail");
-    return {
-      repository, repositoryId: repository === "lin/other" ? 2 : 1, private: true, branch, defaultBranch: branch === "main",
-      head: "a".repeat(40), permissions, ...(tag ? { tag } : {}),
-    };
+    const { permissions, tag } = input as Subject;
+    return ((input.targets ?? [input]) as Subject[]).map(({ repository, branch }) => {
+      if (repository === "lin/missing") throw new Refused(404, "repository_not_available");
+      if (repository === "lin/broken") throw new Error("secret detail");
+      return {
+        repository, repositoryId: repository === "lin/other" ? 2 : 1, private: true, branch, defaultBranch: branch === "main",
+        head: "a".repeat(40), permissions, ...(tag ? { tag } : {}),
+      };
+    });
   },
   action(subject) {
     if (type !== "git.branch") return type === "git.tag" ? "tag" : "initial";

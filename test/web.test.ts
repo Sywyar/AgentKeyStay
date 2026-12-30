@@ -107,6 +107,16 @@ test("an approval shows what the agent does not get as well", () => {
   assert.doesNotMatch(s.request!(), /Started by you/);
 });
 
+test("a request for several repositories shows every one of them", () => {
+  const s = samples("en");
+  const names = ["lin/weather-app", "lin/notes", "lin/map-tiles"];
+  for (const page of ["request-several", "request-several-signed-out", "request-several-approved"]) for (const name of names) assert.ok(s[page]!().includes(`<b>${name}</b>`), page + name);
+  assert.match(s["request-several"]!(), /Allow signing in these repositories\?[^]*3 repositories[^]*Fix chart colours[^]*New branch[^]*Add a terrain layer/);
+  assert.doesNotMatch(s["request-several-signed-out"]!(), /Fix chart colours|Add a terrain layer|New branch/);
+  assert.match(s["request-several-signed-out"]!(), /Sign in to see it/);
+  assert.match(s.overview!(), /<h2>weather-app, notes, map-tiles<\/h2>/);
+});
+
 test("a mode that an action does not allow is shown, but cannot be chosen", () => {
   const body = samples("en").rules!();
   assert.match(samples("en").repositories!(), /name="tag" value="auto" disabled/);

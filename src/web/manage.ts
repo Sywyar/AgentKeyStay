@@ -1,4 +1,6 @@
 import { RULES, type AccessRequest, type Action, type Device, type Grant, type LogEvent, type Mode, type Modes, type Passkey, type PushSubscriptionRecord, type Rules, type Settings } from "../core/types.ts";
+import { listed } from "../core/events.ts";
+import { subjectsOf, summary } from "../core/grants.ts";
 import { modeOf, ownModes } from "../core/rules.ts";
 import { html, type Html } from "./html.ts";
 import { requestTone } from "./focus.ts";
@@ -40,7 +42,7 @@ function rack(d: Dashboard, page: ManageContext, t: Text): Html {
 <ul class="hooks">${usable.map((g) => {
     const left = g.expiresAt - page.now;
     return html`<li class="tag small ${requestTone(g)}"><header>
-<h2>${g.subject.repository.split("/")[1] ?? g.subject.repository}</h2><p>${g.subject.tag ?? g.subject.branch}</p></header>
+<h2>${listed(subjectsOf(g).map(({ repository }) => repository.split("/")[1] ?? repository))}</h2><p>${g.subject.tag ?? summary(g).branch}</p></header>
 <div class="tag-body"><p class="who">${icon(g.deviceId ? "computer" : "cloud")}${g.client}</p>
 <progress max="${g.expiresAt - g.createdAt}" value="${left}" aria-hidden="true"></progress>
 <p class="split"><span>${fill(m.left, { time: duration(left, page.lang) })}</span><span>${fill(m.signed, { n: g.signed })}</span></p>
@@ -86,7 +88,7 @@ export function overviewPage(page: ManageContext, d: Dashboard): Html {
   const m = t.manage;
   return managePage(page, "overview", html`${signingState(d, page, t)}
 ${!page.github && html`<section class="banner waiting"><h2>${m.noGitHub}</h2><a class="button light" href="/manage/github">${m.connectGitHub}</a></section>`}
-${d.pending.length > 0 && html`<section><h2 class="section">${m.pending}</h2><ul class="rows">${d.pending.map((r) => html`<li>${icon(r.deviceId ? "computer" : "cloud")}<div><b>${r.subject.repository}</b><p>${r.subject.tag ?? r.subject.branch} · ${r.client}</p></div><span class="mono">${r.code}</span><a class="button primary" href="/r/${r.id}">${m.open}</a></li>`)}</ul></section>`}
+${d.pending.length > 0 && html`<section><h2 class="section">${m.pending}</h2><ul class="rows">${d.pending.map((r) => html`<li>${icon(r.deviceId ? "computer" : "cloud")}<div><b>${summary(r).repository}</b><p>${r.subject.tag ?? summary(r).branch} · ${r.client}</p></div><span class="mono">${r.code}</span><a class="button primary" href="/r/${r.id}">${m.open}</a></li>`)}</ul></section>`}
 ${rack(d, page, t)}
 ${status}
 ${tiles(d, page, t)}
@@ -148,7 +150,7 @@ export function repositoriesPage(page: ManageContext, d: Dashboard, list: { id: 
   const t = texts[page.lang];
   const m = t.manage;
   const names = new Map(Object.entries(d.rules.repositories).map(([id, { name }]) => [id, name]));
-  if (!list) for (const { subject } of [...d.grants, ...d.pending]) names.set(String(subject.repositoryId), subject.repository);
+  if (!list) for (const subject of [...d.grants, ...d.pending].flatMap(subjectsOf)) names.set(String(subject.repositoryId), subject.repository);
   for (const { id, name } of list ?? []) names.set(id, name);
   const sorted = [...names].sort(([, a], [, b]) => a.localeCompare(b));
   const problem = list === null && html`<p class="alert">${t.github.unknown}</p>`;

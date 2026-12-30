@@ -16,7 +16,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rele
 - `agentkeystay setup`, which creates the service in your Cloudflare account, continues after an interruption, and recovers from lost passkeys
 - `agentkeystay upgrade`, which replaces the code of a service and keeps its keys, settings and records
 - `agentkeystay pair`, which sets up plain `git commit` on a computer, and `agentkeystay unpair`, which puts the earlier Git settings back
-- `agentkeystay request` and `agentkeystay end` for temporary environments that should not be paired. With `--push`, `git push` works there as well
+- `agentkeystay request` and `agentkeystay end` for temporary environments that should not be paired. With `--push`, `git push` works there as well, and one approval can cover several repositories
 - `agentkeystay tag`, which publishes a signed tag on GitHub and adds it to the local repository
 - Browser notifications for requests from paired computers
 - Documentation in English and Chinese

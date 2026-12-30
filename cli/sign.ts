@@ -5,7 +5,7 @@ import { objectId, splitSignature, withSignature } from "../src/git/object.ts";
 import { parseKeyLine, verifyMessage } from "../src/git/ssh.ts";
 import { currentBranch, currentRepository, gitText, readCommits } from "./git.ts";
 import { call, decision, newToken, Problem, readOrigin, ServiceError } from "./service.ts";
-import { dropTicket, loadServer, loadTicket, saveTicket, type Server, type Ticket } from "./store.ts";
+import { dropTicket, loadServer, loadTicket, loadTickets, saveTicket, type Server, type Ticket } from "./store.ts";
 import { text } from "./text.ts";
 
 type Place = { server: Server; repository: string };
@@ -19,27 +19,28 @@ export const keyOf = (target: Target) => {
 };
 
 /** What a commit asks for by itself. After "request --push", the push that follows needs access as well. */
-const usual = () => (gitText("config", "--type=bool", "agentkeystay.push") === "true" ? ["sign", "push"] : ["sign"]);
+export const usual = () => (gitText("config", "--type=bool", "agentkeystay.push") === "true" ? ["sign", "push"] : ["sign"]);
 
 // The grant is over. A new one may be possible, so this is not an error yet.
 export const over = new Set(["grant_ended", "grant_expired", "device_removed", "invalid_token", "request_expired", "request_rejected"]);
 
-/** Ends a grant or withdraws a request, and forgets it. */
+/** Ends a grant or withdraws a request, and forgets it. It goes on while another repository here still uses it. */
 export async function endGrant(target: Target): Promise<void> {
   const ticket = loadTicket(keyOf(target));
-  if (ticket) await call(target.server.url, "/v1/grants/end", ticket.token, {}).catch(() => null);
+  if (ticket && loadTickets().filter(({ id }) => id === ticket.id).length === 1) await call(target.server.url, "/v1/grants/end", ticket.token, {}).catch(() => null);
   dropTicket(keyOf(target));
 }
 
-export async function ask(target: Target, permissions: string[], reason: string, duration?: number): Promise<Ticket> {
-  const { server, ...subject } = target;
-  if (target.type !== "git.tag") permissions = [...new Set([...usual(), ...permissions])];
+/** Sends one request, which can be for several branches at once. */
+export async function ask(targets: Target[], permissions: string[], reason: string, duration?: number): Promise<Ticket> {
+  const { server, ...first } = targets[0]!;
+  const subject = targets.length > 1 ? { type: "git.branch", targets: (targets as BranchTarget[]).map(({ repository, branch }) => ({ repository, branch })) } : first;
   const { token, tokenDigest } = newToken();
   const { id, status, url, code } = await call(server.url, "/v1/requests", server.token, { ...subject, permissions, reason, duration, client: server.client, tokenDigest });
   // This one replaces a grant that did not allow enough.
-  await endGrant(target);
+  for (const target of targets) await endGrant(target);
   const ticket = { id, token, url, code, permissions, waiting: status !== "approved" };
-  saveTicket(keyOf(target), ticket);
+  for (const target of targets) saveTicket(keyOf(target), ticket);
   return ticket;
 }
 
@@ -47,12 +48,14 @@ export async function ask(target: Target, permissions: string[], reason: string,
  * Returns once the grant can be used. At a terminal it waits. Otherwise it stops at once, because Git shows
  * the output of this program only after it has ended, and an agent has to pass the link on.
  */
-export async function approval(target: Target, ticket: Ticket): Promise<Ticket> {
-  const { server, repository, type } = target;
+export async function approval(targets: Target[], ticket: Ticket): Promise<Ticket> {
+  const { server, type } = targets[0]!;
   const path = "/v1/requests/" + ticket.id;
   let { status } = await call(server.url, path, ticket.token);
-  const needed = type === "git.tag" ? text.tag.needed(target.tag, target.commit.slice(0, 7), repository) : text.sign.needed(target.branch, repository, ticket.permissions.includes("push"));
-  const link = `${needed}\n${text.link(ticket.url, ticket.code)}`;
+  const needed = targets.map((target) => target.type === "git.tag"
+    ? text.tag.needed(target.tag, target.commit.slice(0, 7), target.repository)
+    : text.sign.needed(target.branch, target.repository, ticket.permissions.includes("push")));
+  const link = `${needed.join("\n")}\n${text.link(ticket.url, ticket.code)}`;
   if (status === "pending") {
     if (!process.stdout.isTTY) throw new Problem(link + (type === "git.tag" ? text.tag.again : text.sign.again));
     process.stdout.write(`AgentKeyStay: ${link}${text.waiting}\n`);
@@ -60,10 +63,10 @@ export async function approval(target: Target, ticket: Ticket): Promise<Ticket> 
   }
   if (status === "approved") {
     const ready = { ...ticket, waiting: false };
-    saveTicket(keyOf(target), ready);
+    for (const target of targets) saveTicket(keyOf(target), ready);
     return ready;
   }
-  dropTicket(keyOf(target));
+  for (const target of targets) dropTicket(keyOf(target));
   throw new Problem(status === "rejected" ? text.sign.rejected : text.sign.expired);
 }
 
@@ -72,13 +75,14 @@ export async function withGrant<T>(target: Target, permissions: string[], reason
   let ticket = loadTicket(keyOf(target));
   if (ticket && permissions.every((one) => ticket!.permissions?.includes(one)))
     try {
-      return await use(ticket.waiting ? await approval(target, ticket) : ticket);
+      return await use(ticket.waiting ? await approval([target], ticket) : ticket);
     } catch (error) {
       if (!(error instanceof ServiceError) || !(over.has(error.code) || error.code === "grant_used")) throw error;
       dropTicket(keyOf(target));
     }
-  ticket = await ask(target, permissions, reason);
-  return use(ticket.waiting ? await approval(target, ticket) : ticket);
+  if (target.type !== "git.tag") permissions = [...new Set([...usual(), ...permissions])];
+  ticket = await ask([target], permissions, reason);
+  return use(ticket.waiting ? await approval([target], ticket) : ticket);
 }
 
 /** The service sees only the commit itself, so what a merge brings in has to be checked here. */

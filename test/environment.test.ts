@@ -57,7 +57,7 @@ test("a temporary environment gets one grant, signs with it and leaves nothing b
   // Work in another repository goes on.
   const grants = join(cloud.folder, "grants");
   const mine = JSON.parse(await readFile(join(grants, (await readdir(grants))[0]!), "utf8"));
-  await writeFile(join(grants, "other.json"), JSON.stringify({ ...mine, token: "aks_" + "A".repeat(43), key: [service.origin, "lin/other", "main", "git.branch"] }));
+  await writeFile(join(grants, "other.json"), JSON.stringify({ ...mine, id: "other", token: "aks_" + "A".repeat(43), key: [service.origin, "lin/other", "main", "git.branch"] }));
 
   // Afterwards a commit needs a new approval. It is never left unsigned without a word.
   assert.match((await cloud.cli("end")).out, /^Ended: 1\./);
@@ -75,6 +75,85 @@ test("a temporary environment gets one grant, signs with it and leaves nothing b
   assert.equal(left.code, 0, left.err);
   assert.equal(await cloud.settingsNow(), before);
   assert.ok(!existsSync(cloud.folder));
+});
+
+test("one approval covers the repositories in several folders", async () => {
+  const cloud = await elsewhere("several", "http://127.0.0.1:1/git/lin/a-new-project");
+  const second = join(cloud.place, "notes");
+  const inSecond = (command: string, ...args: string[]) => run(command, args, cloud.env, second);
+  assert.equal((await run("git", ["clone", "-q", work, second], cloud.env, cloud.place)).code, 0);
+  service.github.receive(service.github.addRepository("task-notes"), work, "main");
+  await inSecond("git", "remote", "set-url", "origin", "https://github.com/lin/task-notes.git");
+  await cloud.git("remote", "set-url", "origin", "https://github.com/lin/a-new-project.git");
+  for (const run of [cloud.git, (...args: string[]) => inSecond("git", ...args)]) assert.equal((await run("switch", "-q", "-c", "task/both")).code, 0);
+
+  // Asked from the folder above, which is not a repository itself.
+  const ask = (...more: string[]) => run(process.execPath, [join(cloud.place, "cli.mjs"), "request", "clone", "notes", "--server", service.origin, ...more], cloud.env, cloud.place);
+  const before = await count("request");
+  const first = await ask();
+  assert.match(first.err, /task\/both of lin\/a-new-project\.\nApproval needed to sign on task\/both of lin\/task-notes\.\n[^]*run the same command again/);
+  assert.equal(first.err.match(/Pairing code/g)!.length, 1);
+  assert.deepEqual(linkIn((await ask()).err), linkIn(first.err));
+  await approve(first.err);
+  const ready = await ask();
+  assert.equal(ready.code, 0, ready.err);
+  assert.match(ready.out, /^Ready for 60 min: [^\n]*a-new-project\.\nReady for 60 min: [^\n]*task-notes\.\nRun "npx agentkeystay end"/);
+  const commit = ["commit", "--allow-empty", "-m", "In both"];
+  assert.equal((await cloud.git(...commit)).code, 0);
+  const other = await inSecond("git", ...commit);
+  assert.equal(other.code, 0, other.err);
+  assert.equal((await inSecond("git", "log", "-1", "--format=%G? %GS")).out.trim(), "G " + signer.email);
+  assert.equal(await count("request"), before + 1);
+
+  // More access for one of them leaves the other as it is.
+  const more = await cloud.cli("request", "--push");
+  assert.match(more.err, /sign and push on task\/both of lin\/a-new-project/);
+  assert.equal((await inSecond("git", ...commit)).code, 0);
+  await approve(more.err);
+  assert.equal((await cloud.cli("request", "--push")).code, 0);
+  // Later, only what is missing is asked for.
+  const rest = await ask("--push");
+  assert.doesNotMatch(rest.err, /a-new-project/);
+  assert.match(rest.err, /sign and push on task\/both of lin\/task-notes/);
+  await approve(rest.err);
+  assert.equal((await ask("--push")).code, 0);
+  assert.equal((await inSecond("git", "config", "agentkeystay.push")).out.trim(), "true");
+
+  // Ending it in one folder ends what was asked for together.
+  await Promise.all([cloud.cli("end"), inSecond(process.execPath, join(cloud.place, "cli.mjs"), "end")]);
+  await approve((await ask("--hours", "2")).err);
+  assert.equal((await ask()).code, 0);
+  // Each folder gets a token for its own repository from the shared grant.
+  const there = { ...cloud, clone: second, git: (...args: string[]) => inSecond("git", ...args) };
+  for (const [place, name] of [[cloud, "a-new-project"], [there, "task-notes"]] as const) {
+    const { password } = await signIn(place, `lin/${name}.git`);
+    assert.deepEqual(service.github.tokens.get(password!)!.repositories, [service.github.repositories.find((one) => one.name === "lin/" + name)!.id], name);
+  }
+  assert.match((await cloud.cli("end")).out, /^Ended: 1\./);
+  assert.deepEqual(await readdir(join(cloud.folder, "grants")), []);
+  assert.ok(!(await live()).some((grant) => grant.subject.branch === "task/both"));
+});
+
+test("several folders are checked before anything is asked", async () => {
+  const cloud = await elsewhere("wrong-folders", "https://github.com/lin/a-new-project.git");
+  const empty = join(cloud.place, "empty");
+  await mkdir(empty);
+  const ask = (...args: string[]) => cloud.cli("request", "--server", service.origin, ...args);
+  const before = await count("request");
+  assert.match((await ask(".", empty)).err, /not a Git repository: .*empty/);
+  assert.match((await ask(".", join(cloud.place, "none"))).err, /not a Git repository: .*none/);
+  assert.equal((await run("git", ["init", "-q", "-b", "main", empty], cloud.env)).code, 0);
+  assert.equal((await run("git", ["remote", "add", "origin", "https://github.com/lin/fresh.git"], cloud.env, empty)).code, 0);
+  assert.match((await ask(".", empty)).err, /no commits yet[^]*empty/);
+  assert.match((await ask(".", empty, "--repo", "lin/a-new-project")).err, /--repo works with one folder only/);
+  assert.equal(await count("request"), before);
+  // The service says which one it cannot use.
+  await run("git", ["pull", "-q", work, "main"], cloud.env, empty);
+  assert.match((await ask(".", empty)).err, /lin\/fresh: The repository is not available/);
+  // The same branch in two folders is one target.
+  await run("git", ["remote", "set-url", "origin", "https://github.com/lin/a-new-project.git"], cloud.env, empty);
+  assert.equal((await ask(".", empty)).err.match(/Approval needed/g)!.length, 1);
+  await cloud.cli("end");
 });
 
 test("a request explains what is wrong before anything is asked", async () => {
