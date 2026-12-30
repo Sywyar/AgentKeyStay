@@ -164,7 +164,9 @@ test("only a request from a paired computer that needs approval notifies, once",
   site.accepted((await site.ask({}, { token })).answer, 201);
   site.accepted(await site.call("/v1/pairings", { body: { tokenDigest: digestOf(newToken()) } }), 201);
   assert.deepEqual(await notices(0), []);
-  const { id: request, answer } = await site.ask({ branch: "main" }, { token });
+  const body = { branch: "main", tokenDigest: digestOf(newToken()) };
+  const { id: request, answer } = await site.ask(body, { token });
+  assert.equal((await site.ask(body, { token })).id, request);
   const sent = await notices(1);
   assert.equal(sent.length, 1);
   assert.deepEqual(sent[0]!.notice, { kind: "request", requestId: request, expiresAt: answer.body.expiresAt });

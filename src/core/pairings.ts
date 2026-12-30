@@ -43,6 +43,9 @@ export async function createPairing(env: Env, input: Record<string, unknown>): P
   };
   const { id, tokenDigest: lookup, expiresAt } = pairing;
   if (await commit(env, [roomFor(env, "pairing"), insert(env, "pairing", id, pairing, { lookup, expiresAt })])) return pairing;
+  // The answer to the first try got lost, see createRequest.
+  const earlier = (await find<Pairing>(env, "pairing", lookup))?.value;
+  if (earlier && earlier.expiresAt > now() && earlier.name === pairing.name && earlier.system === pairing.system) return earlier;
   await requireRoom(env, "pairing");
   throw new Refused(409, "token_reused");
 }

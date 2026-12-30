@@ -1,9 +1,9 @@
-import { isDigest, now, plainText, randomCode, randomId } from "./encoding.ts";
+import { canonical, isDigest, now, plainText, randomCode, randomId } from "./encoding.ts";
 import { Refused } from "./errors.ts";
 import { event } from "./events.ts";
 import { summary } from "./grants.ts";
 import { authenticateDevice, requirePending, requireRoom, roomFor } from "./pairings.ts";
-import { commit, insert, read, unchanged, update, type Sealed } from "./records.ts";
+import { commit, find, insert, read, unchanged, update, type Sealed } from "./records.ts";
 import { covering, decide, restrict } from "./rules.ts";
 import { requireSigning } from "./settings.ts";
 import { LIMITS, type AccessRequest, type Device, type Env, type Grant, type RequestKind } from "./types.ts";
@@ -23,10 +23,16 @@ function readDuration(value: unknown): number {
   return value as number;
 }
 
-/** Checks a request, applies the rules and stores it. A rule may approve it at once. */
+const question = ({ type, deviceId, client, duration, reason, subject: { repositoryId, branch, tag, permissions } }: AccessRequest) =>
+  canonical([type, deviceId, client, duration, reason, repositoryId, branch, tag ?? null, permissions]);
+
+/**
+ * Checks a request, applies the rules and stores it. A rule may approve it at once.
+ * When an answer got lost, the client sends the same request again and gets the first one back.
+ */
 export async function createRequest(
   env: Env, kinds: RequestKind[], input: Record<string, unknown>, deviceToken: string | null,
-): Promise<AccessRequest> {
+): Promise<{ request: AccessRequest; repeated: boolean }> {
   const kind = kinds.find(({ type }) => type === input.type);
   if (!kind) throw new Refused(400, "invalid_type");
   if (!isDigest(input.tokenDigest)) throw new Refused(400, "invalid_token_digest");
@@ -68,7 +74,9 @@ export async function createRequest(
     insert(env, "request", id, request, { lookup, expiresAt }),
     ...(auto ? [insertGrant(env, grantFor(request)), event(env, "request.approved", { ...summary(request), action, auto })] : []),
   ]);
-  if (stored) return request;
+  if (stored) return { request, repeated: false };
+  const earlier = (await find<AccessRequest>(env, "request", lookup))?.value;
+  if (earlier && earlier.expiresAt > now() && question(earlier) === question(request)) return { request: earlier, repeated: true };
   await requireSigning(env);
   if (!device) await requireRoom(env, "request");
   throw new Refused(409, "token_reused");

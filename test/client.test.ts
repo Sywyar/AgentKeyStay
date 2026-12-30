@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { call } from "../cli/service.ts";
 import { bundleCli } from "../scripts/build.mjs";
 import { signer, start } from "../scripts/dev.mjs";
 import { objectId, withSignature } from "../src/git/object.ts";
@@ -288,6 +289,23 @@ test("a wrong answer from the service is not used", async (t) => {
     assert.equal(await ok("rev-parse", "HEAD"), head);
   }
   await ok("reset", "-q", "--hard");
+});
+
+test("a connection that breaks is tried again with the same request", async (t) => {
+  const seen: string[] = [];
+  const server = createServer((req, res) => {
+    let text = "";
+    req.on("data", (chunk) => (text += chunk)).on("end", () => {
+      seen.push(`${req.method} ${req.url} ${text}`);
+      if (seen.length % 3) return void res.destroy();
+      res.writeHead(200, { "Content-Type": "application/json" }).end('{"id":"x"}');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const origin = `http://localhost:${(server.address() as { port: number }).port}`;
+  assert.deepEqual(await call(origin, "/v1/requests", null, { branch: "a" }), { id: "x" });
+  assert.deepEqual(seen, Array(3).fill('POST /v1/requests {"branch":"a"}'));
 });
 
 test("a removed computer cannot sign, and old signatures can still be checked offline", async () => {

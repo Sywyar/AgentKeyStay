@@ -58,8 +58,8 @@ async function requireOwn<T extends AccessRequest | Pairing>(req: Request, found
 
 const routes: Route[] = [
   ["POST", "/v1/requests", "client", async ({ req, env, ctx, module, notifier, body }) => {
-    const request = await createRequest(env, module.kinds, body, bearer(req));
-    if (request.deviceId && request.status === "pending")
+    const { request, repeated } = await createRequest(env, module.kinds, body, bearer(req));
+    if (!repeated && request.deviceId && request.status === "pending")
       notify(env, ctx, notifier, { kind: "request", requestId: request.id, expiresAt: request.expiresAt });
     return waiting(env, "r", request);
   }],

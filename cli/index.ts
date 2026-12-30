@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import http from "node:http";
 import { parseArgs } from "node:util";
 import { pair } from "./pair.ts";
 import { Problem, ServiceError } from "./service.ts";
@@ -20,6 +21,8 @@ async function main(args: string[]): Promise<number> {
   return 0;
 }
 
+// Without this, fetch ignores HTTPS_PROXY. The type definitions do not have the function yet.
+(http as { setGlobalProxyFromEnv?: () => void }).setGlobalProxyFromEnv?.();
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (error) {

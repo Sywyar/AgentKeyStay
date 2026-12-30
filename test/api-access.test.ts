@@ -268,6 +268,20 @@ test("requests that are not paired cannot pile up", async () => {
   assert.equal(pairings.filter((r) => r.status === 201).length, 20);
 });
 
+test("a request that is sent again gets the first answer", async () => {
+  const token = newToken();
+  const body = { tokenDigest: digestOf(token), branch: "main" };
+  const [first, second] = [site.accepted((await site.ask(body)).answer, 201), site.accepted((await site.ask(body)).answer, 201)];
+  assert.deepEqual(second, first);
+  // Anything else needs its own token, also when it only asks for more.
+  for (const over of [{ branch: "next" }, { duration: 86400 }, { reason: "Another one" }, { permissions: ["sign", "push", "workflow"] }])
+    site.refused((await site.ask({ ...body, ...over })).answer, 409, "token_reused");
+  const pairing = { name: "desk", system: "Linux", tokenDigest: digestOf(newToken()) };
+  const [one, two] = [await site.call("/v1/pairings", { body: pairing }), await site.call("/v1/pairings", { body: pairing })];
+  assert.deepEqual(site.accepted(two, 201), site.accepted(one, 201));
+  site.refused(await site.call("/v1/pairings", { body: { ...pairing, name: "other" } }), 409, "token_reused");
+});
+
 test("invalid input is refused with a code and nothing else", async () => {
   const codes: [Record<string, unknown>, number, string][] = [
     [{ type: "git.push" }, 400, "invalid_type"], [{ type: undefined }, 400, "invalid_type"],
@@ -278,7 +292,7 @@ test("invalid input is refused with a code and nothing else", async () => {
   ];
   for (const [over, status, code] of codes) site.refused((await site.ask(over)).answer, status, code);
   const { token } = await site.ask();
-  site.refused((await site.ask({ tokenDigest: digestOf(token) })).answer, 409, "token_reused");
+  site.refused((await site.ask({ tokenDigest: digestOf(token), branch: "other" })).answer, 409, "token_reused");
 
   const raw = (body: string, type?: string) => site.call("/v1/requests", { body, type });
   site.refused(await raw("{}", "text/plain"), 415, "json_required");

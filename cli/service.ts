@@ -47,21 +47,29 @@ export function readOrigin(text: string): string {
   return url.origin;
 }
 
+const TRIES = 3;
+
+/** Every call gives the same answer when it is repeated, so a connection that hangs or breaks is tried again. */
 export async function call(server: string, path: string, token: string | null, body?: object): Promise<any> {
-  let response: Response;
-  let answer: any;
-  try {
-    response = await fetch(server + path, {
-      method: body ? "POST" : "GET",
-      redirect: "error",
-      signal: AbortSignal.timeout(60_000),
-      headers: { ...(token && { Authorization: "Bearer " + token }), ...(body && { "Content-Type": "application/json" }) },
-      ...(body && { body: JSON.stringify(body) }),
-    });
-    answer = await response.json();
-  } catch {
-    throw new Problem(`No usable answer from ${server}. Check the network and the address.`);
-  }
+  for (let left = TRIES - 1; ; left--)
+    try {
+      return await callOnce(server, path, token, body);
+    } catch (error) {
+      if (error instanceof ServiceError) throw error;
+      if (!left) throw new Problem(`No usable answer from ${server}. Check the network. Behind a proxy, set HTTPS_PROXY.`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+}
+
+async function callOnce(server: string, path: string, token: string | null, body?: object): Promise<any> {
+  const response = await fetch(server + path, {
+    method: body ? "POST" : "GET",
+    redirect: "error",
+    signal: AbortSignal.timeout(20_000),
+    headers: { ...(token && { Authorization: "Bearer " + token }), ...(body && { "Content-Type": "application/json" }) },
+    ...(body && { body: JSON.stringify(body) }),
+  });
+  const answer: any = await response.json();
   if (!response.ok) throw new ServiceError(typeof answer?.error === "string" ? answer.error : "internal_error");
   return answer;
 }
