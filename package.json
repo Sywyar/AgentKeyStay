@@ -1,0 +1,24 @@
+{
+  "name": "agentkeystay",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Let coding agents use your signing key without ever holding it.",
+  "license": "Apache-2.0",
+  "repository": "github:Sywyar/AgentKeyStay",
+  "type": "module",
+  "engines": { "node": ">=24.0.0" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "tsc && tsc -p tsconfig.test.json",
+    "test": "npm run check && npm run build && node --test 'test/*.test.ts'",
+    "preview": "node scripts/preview.mjs",
+    "dev": "npm run build && node scripts/dev.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261210.1",
+    "@types/node": "24.10.1",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261208.1",
+    "typescript": "5.9.3"
+  }
+}

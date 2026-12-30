@@ -1,0 +1,85 @@
+// Sample content for the page preview. All names are invented.
+import type { AccessRequest, Device, Grant, Language, LogEvent, Pairing, Passkey } from "../src/core/types.ts";
+import { pairingPage, requestPage, setupPage, signInPage, messagePage } from "../src/web/focus.ts";
+import { computersPage, logPage, overviewPage, rulesPage, settingsPage, type Dashboard, type ManageContext } from "../src/web/manage.ts";
+import { texts } from "../src/web/text.ts";
+export { assets } from "virtual:assets";
+export { manifest } from "../src/web/focus.ts";
+
+const now = Math.floor(Date.now() / 1000);
+const id = (n: number) => String(n).padStart(22, "A");
+const token = "x".repeat(43);
+
+export function samples(lang: Language): Record<string, () => string> {
+  const zh = lang === "zh";
+  const page = (path: string) => ({ lang, path });
+  const base: AccessRequest = {
+    id: id(1), type: "git.branch", action: "default_branch", duration: 3600, code: "K7M-4XQ", tokenDigest: token, status: "pending",
+    subject: { repository: "lin/weather-app", repositoryId: 1, private: true, branch: "main", defaultBranch: true, head: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      headTitle: zh ? "修复夜间模式下的图表颜色" : "Fix chart colours in dark mode", permissions: ["sign", "push"] },
+    reason: zh ? "合并天气预警功能，并更新说明文档。" : "Merge the weather alert feature and update the documentation.",
+    deviceId: id(2), client: zh ? "书房电脑" : "Study desktop", createdAt: now - 20, expiresAt: now + 760,
+  };
+  const change = (over: Partial<AccessRequest>, subject: Partial<AccessRequest["subject"]> = {}): AccessRequest => ({ ...base, ...over, subject: { ...base.subject, ...subject } });
+  const cloud = { deviceId: null, client: "ChatGPT", action: "temporary" as const };
+  const grant = (n: number, over: Partial<Grant>, subject: Partial<Grant["subject"]>): Grant => ({
+    id: id(n), type: "git.branch", subject: { ...base.subject, defaultBranch: false, ...subject }, deviceId: id(2), client: base.client, tokenDigest: token, signed: 3, createdAt: now - 900, expiresAt: now + 2520, ...over,
+  });
+  const devices: Device[] = [
+    { id: id(2), name: base.client, system: "Windows 11", tokenDigest: token, createdAt: now - 9e5, lastUsedAt: now - 240 },
+    { id: id(3), name: zh ? "旧笔记本" : "Old laptop", system: "macOS 26", tokenDigest: token, createdAt: now - 8e6, lastUsedAt: now - 3e6 },
+  ];
+  const passkeys: Passkey[] = [
+    { id: id(4), name: zh ? "Edge · Windows" : "Edge on Windows", publicKey: "", algorithm: -7, signCount: 0, synced: false, createdAt: now - 9e5, lastUsedAt: now - 700 },
+    { id: id(5), name: "iPhone", publicKey: "", algorithm: -7, signCount: 0, synced: true, createdAt: now - 8e5, lastUsedAt: now - 90000 },
+  ];
+  const who = { client: base.client, repository: "lin/weather-app" };
+  const events: LogEvent[] = ([
+    ["commit.signed", { ...who, commit: "9f8e7d6c5b4a" }], ["request.approved", { ...who }], ["request.approved", { ...who, repository: "lin/notes", auto: true }],
+    ["record.invalid", {}], ["rule.changed", { repository: "lin/notes", action: "default_branch", mode: "auto" }], ["tag.signed", { ...who, tag: "v1.4.0" }],
+    ["device.added", { name: devices[1]!.name }], ["request.rejected", { ...who, client: "ChatGPT" }], ["passkey.added", { name: "iPhone" }],
+  ] as [LogEvent["kind"], LogEvent["detail"]][]).map(([kind, detail], i) => ({ id: 99 - i, at: now - i * i * 1900 - 60, kind, detail }));
+  const full: Dashboard = {
+    settings: { id: "main", paused: false }, devices, passkeys, events,
+    grants: [grant(6, {}, { branch: "fix/login", repository: "lin/notes", repositoryId: 2 }), grant(7, { client: "ChatGPT", deviceId: null, signed: 0, expiresAt: now + 1100 }, { branch: "main", defaultBranch: true }),
+      grant(8, { type: "git.tag", signed: 0, expiresAt: now + 540 }, { tag: "v1.4.1", permissions: ["tag"] })],
+    pending: [base], rules: [{ id: "2", repository: "lin/notes", modes: { default_branch: "auto" } }],
+    push: [{ id: id(9), name: passkeys[0]!.name, endpoint: "", p256dh: "", auth: "", language: lang, createdAt: now - 5e5 }],
+  };
+  const none: Dashboard = { settings: { id: "main", paused: false }, grants: [], pending: [], devices: [], passkeys: [passkeys[0]!], rules: [], push: [], events: [] };
+  const ctx = (path: string): ManageContext => ({ ...page(path), now, off: false, pushKey: true });
+  const paused = { ...full, settings: { id: "main" as const, paused: true, pausedAt: now - 60 } };
+  const pairing: Pairing = { id: id(10), name: zh ? "客厅电脑" : "Living room PC", system: "Windows 11", code: "R2T-9HW", tokenDigest: token, status: "pending", createdAt: now, expiresAt: now + 800 };
+  const t = texts[lang];
+  const pages = {
+    "request": () => requestPage(page("/r/x"), base, false, true),
+    "request-cloud": () => requestPage(page("/r/x"), change(cloud, { branch: "feature/map-layers", defaultBranch: false }), false, true),
+    "request-signed-out": () => requestPage(page("/r/x"), change(cloud), false, false),
+    "request-workflow": () => requestPage(page("/r/x"), change({ action: "workflow", reason: "" }, { permissions: ["sign", "push", "workflow"], branch: "ci/faster-tests", defaultBranch: false }), false, true),
+    "request-initial": () => requestPage(page("/r/x"), change({ type: "git.initial", action: "initial" }, { head: null, headTitle: undefined, repository: "lin/a-new-project" }), false, true),
+    "request-tag": () => requestPage(page("/r/x"), change({ type: "git.tag", action: "tag", duration: 900 }, { tag: "v1.4.1", permissions: ["tag"] }), false, true),
+    "request-hostile": () => requestPage(page("/r/x"), change({ ...cloud, client: "<img src=x onerror=alert(1)>", reason: "</script><script>alert(1)</script> ".repeat(12) }, { repository: "lin/" + "very-long-repository-name-".repeat(3), branch: "feature/" + "x".repeat(120), defaultBranch: false }), false, true),
+    "request-paused": () => requestPage(page("/r/x"), base, true, true),
+    "request-approved": () => requestPage(page("/r/x"), change({ status: "approved" }), false, true),
+    "request-rejected": () => requestPage(page("/r/x"), change({ status: "rejected" }), false, true),
+    "request-expired": () => requestPage(page("/r/x"), change({ status: "expired" }), false, true),
+    "request-missing": () => requestPage(page("/r/x"), null, false, true),
+    "pairing": () => pairingPage(page("/p/x"), pairing),
+    "pairing-done": () => pairingPage(page("/p/x"), { ...pairing, status: "approved" }),
+    "sign-in": () => signInPage(page("/"), false, "/manage"),
+    "sign-in-waiting": () => signInPage(page("/"), true, "/manage"),
+    "setup": () => setupPage(page("/setup"), true),
+    "not-found": () => messagePage(page("/"), "closed", t.errorPage.title, t.errorPage.note, { href: "/", text: t.errorPage.home }),
+    "overview": () => overviewPage(ctx("/manage"), full),
+    "overview-empty": () => overviewPage(ctx("/manage"), none),
+    "overview-paused": () => overviewPage(ctx("/manage"), paused),
+    "computers": () => computersPage(ctx("/manage/computers"), full),
+    "computers-empty": () => computersPage(ctx("/manage/computers"), none),
+    "rules": () => rulesPage(ctx("/manage/rules"), full),
+    "rules-empty": () => rulesPage(ctx("/manage/rules"), none),
+    "log": () => logPage(ctx("/manage/log"), full),
+    "settings": () => settingsPage(ctx("/manage/settings"), full),
+    "settings-one-passkey": () => settingsPage(ctx("/manage/settings"), none),
+  };
+  return Object.fromEntries(Object.entries(pages).map(([name, make]) => [name, () => make().value]));
+}
