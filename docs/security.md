@@ -103,10 +103,10 @@ The key cannot be exported, so the usual reasons to replace it are a deleted Wor
 
 | Stored | Not stored |
 | --- | --- |
-| Repository and branch names, commit and tag IDs, times | Source code, file names and diffs |
+| Repository and branch names, commit and tag IDs, times. For each request, the title of the latest commit and the reason, which by default is the title of the new commit | Source code, file names and diffs |
 | Computer names and passkey public keys | Fingerprints or face data, which never leave your device |
 | Digests of access tokens | The access tokens themselves |
 | The GitHub App's private key, encrypted with a separate secret | GitHub installation tokens |
-| Rules, and the push address of each device with notifications | Commit messages, which are processed for signing and then discarded |
+| Rules, and the push address of each device with notifications | Other commit messages, which are processed for signing and then discarded |
 
 Records are kept for 30 days by default. AgentKeyStay sends no usage data to its developers.

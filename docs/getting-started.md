@@ -11,7 +11,7 @@ You deploy AgentKeyStay once, into your own Cloudflare account. Afterwards you [
 | Cloudflare account | The service is designed to fit the Workers Free plan |
 | GitHub account | For repositories owned by your personal account |
 | Two devices with passkeys | For example a computer and a phone. One works, but losing it means [recovering through Cloudflare](security.md#you-lost-every-passkey) |
-| Node.js 24+, Python 3.10+ | Node.js for the commands, Python for the Git helper |
+| Node.js 24+ | For the commands and the Git helper |
 | Git 2.34+ and OpenSSH | Git added SSH signatures in 2.34 |
 
 Turn on two-factor authentication for both accounts first. Whoever controls your Cloudflare account controls the signing service.
@@ -31,7 +31,7 @@ npx agentkeystay setup
 
 Run this yourself in a trusted terminal, not through an agent. The command will:
 
-1. Ask you to sign in to Cloudflare and choose the address.
+1. Ask you to sign in to Cloudflare, choose the address and enter the name and email for your commits.
 2. Create a Worker and a D1 database.
 3. Generate an Ed25519 signing key in memory and store it in the Worker as a non-exportable key. The private key is not written to disk.
 4. Print the public key and a one-time setup link.
@@ -48,9 +48,9 @@ Choose Windows Hello, Touch ID, Face ID, your phone or a security key if you can
 
 ## 4. Connect GitHub
 
-The page guides you through three steps:
+On the management page, choose **Connect GitHub**. The page guides you through three steps:
 
-1. **Create a private GitHub App.** It belongs to you and asks for read and write access to repository contents. Access to workflow files is optional.
+1. **Create a private GitHub App.** It belongs to you and asks for read and write access to repository contents. Access to workflow files is optional. When GitHub sends you back, finish with your passkey.
 2. **Choose repositories.** Start with one test repository. You can add more later in GitHub.
 3. **Add the public key.** In [GitHub's SSH key settings](https://github.com/settings/ssh/new), choose **Signing Key** as the key type and paste the public key from step 2. The email used for commits must be verified on your GitHub account.
 

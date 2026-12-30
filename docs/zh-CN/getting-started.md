@@ -11,7 +11,7 @@ AgentKeyStay 只需部署一次，装在你自己的 Cloudflare 账号里。之�
 | Cloudflare 账号 | 按 Workers 免费套餐的限额设计 |
 | GitHub 账号 | 用于个人账号名下的仓库 |
 | 两台支持 passkey 的设备 | 例如电脑加手机。只有一台也能用，但丢失后要[通过 Cloudflare 恢复](security.md#所有-passkey-都丢了) |
-| Node.js 24+、Python 3.10+ | Node.js 用于运行命令，Python 用于 Git 辅助程序 |
+| Node.js 24+ | 用于运行命令和 Git 辅助程序 |
 | Git 2.34+ 和 OpenSSH | Git 从 2.34 开始支持 SSH 签名 |
 
 请先为这两个账号开启两步验证。谁控制了你的 Cloudflare 账号，谁就控制了签名服务。
@@ -31,7 +31,7 @@ npx agentkeystay setup
 
 请在可信的终端里亲自运行，不要交给 Agent。命令会依次：
 
-1. 请你登录 Cloudflare，并选择地址。
+1. 请你登录 Cloudflare，选择地址，并填写提交使用的姓名和邮箱。
 2. 创建 Worker 和 D1 数据库。
 3. 在内存中生成 Ed25519 签名密钥，以不可导出的形式存入 Worker。私钥不会写入硬盘。
 4. 显示公钥和一次性的安装链接。
@@ -48,9 +48,9 @@ npx agentkeystay setup
 
 ## 4. 连接 GitHub
 
-页面会引导你完成三步：
+在管理页点**连接 GitHub**，页面会引导你完成三步：
 
-1. **创建私有的 GitHub App**。应用归你所有，申请仓库内容的读写权限。工作流文件的权限可选。
+1. **创建私有的 GitHub App**。应用归你所有，申请仓库内容的读写权限。工作流文件的权限可选。从 GitHub 跳转回来后，用 passkey 完成连接。
 2. **选择仓库**。建议先选一个测试仓库，之后随时可以在 GitHub 上添加。
 3. **添加公钥**。打开 [GitHub 的 SSH 密钥设置](https://github.com/settings/ssh/new)，类型选 **Signing Key**，粘贴第 2 步显示的公钥。提交所用的邮箱必须在你的 GitHub 账号中验证过。
 

@@ -63,8 +63,8 @@ If you are away from the computer, your browser can notify you that a request is
 You need a Cloudflare account, a GitHub account and a device that supports passkeys.
 
 ```bash
-npx agentkeystay setup   # once: deploy your own service
-npx agentkeystay pair    # once per computer
+npx agentkeystay setup                                     # once: deploy your own service
+npx agentkeystay pair --server https://keys.example.com    # once per computer
 ```
 
 Then let your agents commit. [Getting started](docs/getting-started.md) walks through the setup.

@@ -5,10 +5,10 @@ English · [简体中文](zh-CN/usage.md)
 ## Pair a computer
 
 ```bash
-npx agentkeystay pair
+npx agentkeystay pair --server https://keys.example.com
 ```
 
-The command prints a link and a pairing code. Open the link, check that the page shows the same code, and approve with your passkey. This sets up signing for the current repository. Add `--global` to use it for all repositories on this computer.
+The command prints a link and a pairing code. Open the link, check that the page shows the same code, and approve with your passkey. This sets up signing for the current repository. Add `--global` to use it for all repositories on this computer. Your name and email in Git are not changed. If they differ from the ones chosen during setup, the command tells you how to set them.
 
 A paired computer can sign on ordinary branches without asking you. Pair only computers you control, and remove one from the management page as soon as you stop using it.
 
@@ -22,11 +22,11 @@ git push
 ```
 
 - **Ordinary branch**: the first commit gets a one-hour grant automatically. Later commits reuse it, and a new one is issued when it expires.
-- **Default branch**: the first commit prints an approval link. After you approve, commits on that branch continue without asking until the grant ends.
+- **Default branch**: the first commit needs your approval. At a terminal, Git waits for your answer. When an agent runs Git, the commit stops at once and shows the link. After you approve, the agent runs the same command again, and later commits on that branch continue without asking until the grant ends.
 - **Merge, rebase, amend and cherry-pick**: each new commit is signed. Merges may have two parents.
 - **New branch**: create it locally as usual. It does not have to exist on GitHub first.
 
-A new commit must follow a commit that is already on a branch of the repository on GitHub, or one that AgentKeyStay signed for the same repository. If you have local commits made another way, push them first.
+A new commit must follow a commit that is already on a branch of the repository on GitHub, or one that AgentKeyStay signed for the same repository in the last 30 days. If you have local commits made another way, push them first. The same applies to local commits that a merge brings in.
 
 The author and committer must both be you, with the name and email chosen during setup. To record that an agent helped, add a `Co-authored-by` line to the message.
 
@@ -76,9 +76,9 @@ Tags get their own grant, for one tag name on one commit that is already on GitH
 
 ## The first commit of a new repository
 
-A normal commit must follow one that is already known, and an empty repository has none. For this case the agent asks for an initial-commit grant. The service checks that the repository is empty and signs one commit without a parent. If the branch exists by the time the agent pushes, the push is refused.
+A normal commit must follow one that is already known, and an empty repository has none. For this case Git asks for an initial-commit grant. The service checks that the repository is empty and signs one commit without a parent. Further commits can follow before the first push. Until then, every branch counts as the default branch. If the branch exists by the time the agent pushes, the push is refused.
 
-The GitHub App must have access to the new repository. If it does not, the page links to the GitHub setting.
+The GitHub App must have access to the new repository. If it does not, add the repository under **Connect GitHub** on the management page.
 
 ## Notifications
 
@@ -113,7 +113,8 @@ Agents need little instruction, because Git does the work. This is a starting po
 ## Signed commits
 
 - Commits in this repository are signed through AgentKeyStay. Use `git commit` as usual.
-- If an approval link appears, show me the link and the pairing code, then wait.
+- If a commit stops with an approval link, show me the link and the pairing code, then wait.
+  After I approve, run the same command again.
 - If signing fails, stop and tell me. Keep the changes. Never use `--no-gpg-sign`
   or change the Git identity or signing settings.
 - Do not open the approval page yourself.

@@ -24,7 +24,7 @@ flowchart LR
 | Worker | Checks requests, applies rules, signs, and serves the approval and management pages |
 | Signing key | An Ed25519 key bound to the Worker as a non-extractable `CryptoKey` |
 | D1 database | Requests, grants, rules, paired computers, passkeys, push subscriptions and the log |
-| Git helper | Connected through Git's `gpg.ssh.program` setting. Sends a commit to be signed and verifies the signature it gets back |
+| Git helper | Part of the command line, connected through Git's `gpg.ssh.program` setting. Sends a commit to be signed and verifies the signature it gets back |
 | GitHub App | Lets the Worker read repositories and issue short-lived push tokens |
 
 ## Life of a request
@@ -61,7 +61,7 @@ Types:
 
 ## Integrity of stored records
 
-Everything that affects a decision is stored as a sealed record: requests, grants, rules, paired computers, passkeys, sessions and settings. Each record carries an HMAC made with a Worker secret that is not in the database. It covers the record type, ID, version, lookup value, expiry and content, so a record cannot be edited or reused as another kind. A record that fails the check is treated as missing and logged.
+Everything that affects a decision is stored as a sealed record: requests, grants, rules, paired computers, passkeys, sessions, settings, the GitHub connection and the list of signed commits. Each record carries an HMAC made with a Worker secret that is not in the database. It covers the record type, ID, version, lookup value, expiry and content, so a record cannot be edited or reused as another kind. A record that fails the check is treated as missing and logged.
 
 Updates succeed only if the stored version is still the one that was read. This does not detect a complete older copy being restored, which is listed under [known limits](security.md#database-write-access-can-still-cause-harm).
 
@@ -69,7 +69,7 @@ Deleting every passkey from the database does not open setup again. That needs t
 
 ## Confirming a change
 
-Approving a request, pairing a computer, changing a rule, adding or removing a passkey and resuming after a pause all use the same steps:
+Approving a request, pairing a computer, changing a rule, adding or removing a passkey, connecting GitHub and resuming after a pause all use the same steps:
 
 1. The page asks the Worker to prepare the change. The Worker stores it for five minutes and returns a challenge derived from a random value and the exact content.
 2. The browser asks for the passkey and signs the challenge.
@@ -83,19 +83,25 @@ The Worker sends browser notifications directly to the push service that each br
 
 One message format serves all browsers: Safari can show it by itself, and a small service worker shows it elsewhere. The service worker does not cache pages, so an approval page always comes from the Worker.
 
+## Connecting GitHub
+
+The owner creates a private GitHub App from a form on the management page. GitHub sends the browser back with a one-time code. The Worker accepts the code only together with a value that it showed to the signed-in owner before, and only after a passkey check. It then trades the code for the app's private key and stores the key encrypted.
+
+For every check, the Worker requests a GitHub token for exactly one repository, with read access only, and gives it back afterwards. A push token is requested only for a grant that allows pushing. If the grant ends in the meantime, the token is revoked instead of being handed out. Tags are created by the Worker itself, so a tag grant never comes with a token.
+
 ## Signing rules
 
 A commit is signed only if:
 
 - It is a plain, unsigned commit object with one or two parents, or none for `git.initial`
-- Its first parent is known: already on a branch of the repository on GitHub, or signed earlier by the service for the same repository
+- Its first parent is known: already on a branch of the repository on GitHub, or signed for the same repository by the service within the last 30 days
 - Author and committer match the owner's name and email
 - The message is valid UTF-8 without control characters
 - The grant is valid when signing starts and again when the signature is recorded
 
 The parent rule allows new local branches, rebasing and work that continues after a grant expires. The Worker must confirm that the parent is reachable from a branch, not only that GitHub returns it, because GitHub also returns commits that exist only in a fork.
 
-The client checks that merged history is signed, because the Worker does not see it.
+The Worker sees only the commit itself. When a merge brings in local commits that are not on GitHub yet, the client checks that each of them is signed. It also checks that the signature it receives belongs to the expected key and to exactly this commit.
 
 ## Layout
 
@@ -107,15 +113,13 @@ The client checks that merged history is signed, because the Worker does not see
 | `src/push/` | Browser notifications |
 | `src/web/` | Approval, management and setup pages |
 | `src/git/` | Git request types, commit and tag formats, GitHub App |
-| `client/` | Git helper |
-| `cli/` | `setup`, `pair`, `unpair`, `request`, `end` and `upgrade` |
+| `cli/` | The Git helper, and the commands `setup`, `pair`, `unpair`, `request`, `end` and `upgrade` |
 | `migrations/` | Database changes |
 
 `src/core/` must not depend on `src/git/`. A test enforces this.
 
 ## Open questions
 
-- **One runtime.** The commands need Node.js and the Git helper needs Python. Using one would make setup easier.
 - **Free plan.** Passkey checks and GitHub App tokens need cryptography within the plan's CPU limit of 10 ms per request. This has to be measured.
 - **Organization repositories.** The data model separates the signer from the repository owner, but the rules for shared repositories are undecided.
 - **Independent log.** Copying the log to a place outside the Cloudflare account would help after an account is compromised.

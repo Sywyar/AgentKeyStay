@@ -63,8 +63,8 @@ sequenceDiagram
 需要一个 Cloudflare 账号、一个 GitHub 账号和一台支持 passkey 的设备。
 
 ```bash
-npx agentkeystay setup   # 只做一次：部署你自己的服务
-npx agentkeystay pair    # 每台电脑一次
+npx agentkeystay setup                                     # 只做一次：部署你自己的服务
+npx agentkeystay pair --server https://keys.example.com    # 每台电脑一次
 ```
 
 之后让 Agent 照常提交就行。完整步骤见[部署指南](docs/zh-CN/getting-started.md)。
