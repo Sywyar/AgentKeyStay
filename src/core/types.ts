@@ -1,0 +1,215 @@
+// Shared contract between the core, the HTTP API, notifications and the pages.
+// Times are Unix seconds. Identifiers are 128-bit random values in base64url.
+
+export type Env = {
+  DB: D1Database;
+  /** Public origin, for example https://keys.example.com. Also fixes the passkey RP ID. */
+  ORIGIN: string;
+  /** 32 random bytes in base64url. Authenticates every stored record. */
+  RECORD_KEY: string;
+  /** SHA-256 of the one-time setup code in base64url. Absent once setup is closed. */
+  SETUP_DIGEST?: string;
+  /** End of the setup window, Unix seconds as text. */
+  SETUP_EXPIRES?: string;
+  /** VAPID P-256 private key as a JWK string. Notifications are off when absent. */
+  PUSH_KEY?: string;
+  /** "off" stops all approvals and signing, whatever the database says. */
+  SIGNING?: string;
+};
+
+/** What a rule decides. A grant for a branch then covers many commits. */
+export type Mode = "auto" | "ask" | "never";
+
+/** Rule keys for Git. Other request kinds can add their own. */
+export type Action = "branch" | "default_branch" | "temporary" | "initial" | "workflow" | "tag";
+
+export type Permission = "sign" | "push" | "workflow" | "tag";
+
+/** The checked content of a request. Built by a RequestKind, never copied from the client. */
+export type Subject = {
+  repository: string; // owner/name
+  repositoryId: number;
+  private: boolean;
+  branch: string;
+  defaultBranch: boolean;
+  /** Latest commit of the branch on GitHub, null for a new branch or an empty repository. */
+  head: string | null;
+  permissions: Permission[];
+  /** Only for git.tag. */
+  tag?: string;
+  /** First line of the latest commit message, for display. */
+  headTitle?: string;
+};
+
+export type RequestType = "git.branch" | "git.initial" | "git.tag";
+export type RequestStatus = "pending" | "approved" | "rejected" | "expired";
+
+export type AccessRequest = {
+  id: string;
+  type: RequestType;
+  action: Action;
+  subject: Subject;
+  /** Lifetime of the grant after approval. */
+  duration: number;
+  /** Free text from the agent. Untrusted. */
+  reason: string;
+  /** Null for an environment that is not paired. */
+  deviceId: string | null;
+  /** Name of the paired computer, or the untrusted label sent by the client. */
+  client: string;
+  /** Pairing code such as "K7M-4XQ". */
+  code: string;
+  tokenDigest: string;
+  status: RequestStatus;
+  createdAt: number;
+  expiresAt: number;
+  decidedAt?: number;
+};
+
+export type Grant = {
+  id: string; // same as the request
+  type: RequestType;
+  subject: Subject;
+  deviceId: string | null;
+  client: string;
+  tokenDigest: string;
+  /** Commits or tags signed so far. */
+  signed: number;
+  createdAt: number;
+  expiresAt: number;
+  endedAt?: number;
+};
+
+export type Pairing = {
+  id: string;
+  name: string; // suggested by the client, untrusted
+  system: string; // for example "Windows 11", untrusted
+  code: string;
+  tokenDigest: string;
+  status: RequestStatus;
+  createdAt: number;
+  expiresAt: number;
+};
+
+export type Device = {
+  id: string;
+  name: string;
+  system: string;
+  tokenDigest: string;
+  createdAt: number;
+  lastUsedAt: number;
+};
+
+export type Passkey = {
+  id: string; // credential ID, base64url
+  name: string;
+  publicKey: string; // SPKI, base64url
+  algorithm: -7 | -8 | -257;
+  signCount: number;
+  /** True when the passkey can be synced between devices. */
+  synced: boolean;
+  createdAt: number;
+  lastUsedAt: number;
+};
+
+/** One record per repository. Missing actions use the default. */
+export type Rules = {
+  id: string; // repository ID as text
+  repository: string;
+  modes: Partial<Record<Action, Mode>>;
+};
+
+export type Settings = { id: "main"; paused: boolean; pausedAt?: number };
+
+export type PushSubscriptionRecord = {
+  id: string;
+  name: string; // for example "Edge on Windows"
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  language: Language;
+  createdAt: number;
+  lastSentAt?: number;
+};
+
+export type Language = "zh" | "en";
+
+export type EventKind =
+  | "request.approved" // detail.auto is true when a rule allowed it
+  | "request.rejected"
+  | "grant.revoked"
+  | "grant.ended"
+  | "commit.signed"
+  | "tag.signed"
+  | "device.added"
+  | "device.removed"
+  | "passkey.added"
+  | "passkey.removed"
+  | "rule.changed"
+  | "signing.paused"
+  | "signing.resumed"
+  | "push.added"
+  | "push.removed"
+  | "record.invalid"; // a stored record failed authentication
+
+export type LogEvent = {
+  id: number;
+  at: number;
+  kind: EventKind;
+  /** Short facts for display: repository, branch, tag, commit, client, name, action, mode, auto. */
+  detail: Record<string, string | number | boolean>;
+};
+
+/** Sensitive changes. Each one is shown, then confirmed with a fresh passkey check. */
+export type Intent =
+  | { kind: "sign_in" }
+  | { kind: "request.approve"; requestId: string }
+  | { kind: "device.pair"; pairingId: string; name: string }
+  | { kind: "rule.set"; repositoryId: string; action: Action; mode: Mode }
+  | { kind: "passkey.add"; name: string }
+  | { kind: "passkey.remove"; passkeyId: string }
+  | { kind: "signing.resume" };
+
+/** Defaults and the loosest mode each action may be given. */
+export const RULES: Record<Action, { default: Mode; choices: Mode[] }> = {
+  branch: { default: "auto", choices: ["auto", "ask", "never"] },
+  default_branch: { default: "ask", choices: ["auto", "ask", "never"] },
+  temporary: { default: "ask", choices: ["ask", "never"] },
+  initial: { default: "ask", choices: ["ask", "never"] },
+  workflow: { default: "ask", choices: ["ask", "never"] },
+  tag: { default: "ask", choices: ["ask", "never"] },
+};
+
+export const LIMITS = {
+  requestLifetime: 900, // a request waits 15 minutes
+  intentLifetime: 300,
+  sessionLifetime: 1800,
+  grantDefault: 3600,
+  grantMax: 86400,
+  pendingUnpaired: 20, // open requests from environments that are not paired
+  logRetention: 30 * 86400,
+};
+
+/**
+ * A kind of request. The core knows nothing about Git: it calls these and stores the result.
+ * `resolve` checks the input with GitHub and returns facts the Worker read itself.
+ */
+export type RequestKind = {
+  type: RequestType;
+  resolve(input: Record<string, unknown>, env: Env): Promise<Subject>;
+  action(subject: Subject, paired: boolean): Action;
+};
+
+/** What the notification module offers. Implemented in src/push. */
+export type Notice =
+  | { kind: "request"; requestId: string; expiresAt: number }
+  | { kind: "pairing"; pairingId: string; expiresAt: number }
+  | { kind: "alert"; event: "device.added" | "passkey.added" | "rule.changed" | "record.invalid" }
+  | { kind: "test" };
+
+export type SendResult = { id: string; outcome: "sent" | "gone" | "failed"; status: number };
+
+export type Notifier = {
+  /** Sends to every subscription. Never throws. The caller removes those that are "gone". */
+  send(notice: Notice, subscriptions: PushSubscriptionRecord[]): Promise<SendResult[]>;
+};
