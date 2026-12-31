@@ -52,6 +52,7 @@ function entry(e: LogEvent, t: Text): Html {
   const label = t.events[e.kind === "request.approved" && d.auto === true ? "request.approved.auto" : e.kind] ?? e.kind;
   const facts = [
     d.client ?? d.name,
+    d.paired === false && t.request.unpaired,
     d.all === true && t.manage.allRepositories,
     d.repository,
     d.tag ?? d.branch,
@@ -102,7 +103,7 @@ export function computersPage(page: ManageContext, d: Dashboard): Html {
 ${d.devices.length > 0 && html`<ul class="rows">${d.devices.map((c) => html`<li>${icon("computer")}<div><b>${c.name}</b>${page.now - c.lastUsedAt > LONG_UNUSED && html`<span class="chip chip-flag">${m.unused}</span>`}<p>${c.system} · ${m.lastUsed} ${time(c.lastUsedAt)}</p></div>
 ${askButton(m.remove, `/api/devices/${c.id}/remove`, fill(m.removeDeviceAsk, { name: c.name }))}</li>`)}</ul>`}
 ${status}
-<section><h2 class="section">${m.pairAnother}</h2><div class="panel"><div class="row"><code id="pair">npx agentkeystay pair --server ${page.origin}</code><button class="button plain" data-copy="pair">${t.client.copyCommand}</button></div></div></section>`);
+<section><h2 class="section">${m.pairAnother}</h2><div class="panel"><div class="row"><code id="pair">npx agentkeystay pair --global --server ${page.origin}</code><button class="button plain" data-copy="pair">${t.client.copyCommand}</button></div></div></section>`);
 }
 
 const always: Action[] = ["branch", "default_branch", "temporary", "workflow", "initial", "tag", "handoff"];

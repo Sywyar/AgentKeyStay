@@ -10,6 +10,12 @@ import { signMessage } from "./ssh.ts";
 type SignedCommit = { commit: string };
 
 const lookupOf = (subject: Subject, commit: string) => `${subject.repositoryId}.${commit}`;
+/** A signed tag does not say for which repository it was approved, and could be pushed to another one. */
+const tagLookup = (repositoryId: number, object: string) => `${repositoryId}.tag.${object}`;
+
+/** Whether this service has signed exactly this tag for this repository. */
+export const hasSignedTag = async (env: Env, repositoryId: number, object: string): Promise<boolean> =>
+  (await find(env, "signature", tagLookup(repositoryId, object))) !== null;
 
 async function signBytes({ privateKey, publicKey }: Signer, bytes: Uint8Array): Promise<string> {
   const signature = await signMessage(privateKey, publicKey, bytes);
@@ -17,20 +23,33 @@ async function signBytes({ privateKey, publicKey }: Signer, bytes: Uint8Array): 
   return signature;
 }
 
+const inRepository = <T>(env: Env, { repository, repositoryId }: Subject, work: (repository: Repository) => Promise<T>) =>
+  withRepository(env, repository, "read", repositoryId, work);
+
+const isEmpty = async (repository: Repository) => (await readFacts(repository, {})).isEmpty;
+
 /** The new commit must continue the history of this repository. */
-async function requireParent(env: Env, grant: Grant, subject: Subject, parents: string[]): Promise<void> {
-  const [parent] = parents;
+async function requireParents(env: Env, grant: Grant, subject: Subject, parents: string[]): Promise<void> {
   if (grant.type === "git.initial") {
     if (grant.signed > 0) throw new Refused(403, "grant_used");
-    if (parent) throw new Refused(400, "unsupported_commit");
+    if (parents.length) throw new Refused(400, "unsupported_commit");
+    // Someone may have pushed since the request.
+    if (!(await inRepository(env, subject, isEmpty))) throw new Refused(409, "repository_not_empty");
     return;
   }
-  if (!parent) throw new Refused(400, "unsupported_commit");
-  if (parent === subject.head) return;
-  if (await find<SignedCommit>(env, "signature", lookupOf(subject, parent))) return;
-  const known = await withRepository(env, subject.repository, "read", subject.repositoryId, async (repository) => {
-    const { commit } = await readFacts(repository, { commit: parent });
-    return commit?.messageHeadline !== undefined && (await branchWith(repository, parent)) !== null;
+  if (!parents.length) throw new Refused(400, "unsupported_commit");
+  const isSigned = await Promise.all(parents.map(async (parent) => parent === subject.head || (await find<SignedCommit>(env, "signature", lookupOf(subject, parent))) !== null));
+  if (!isSigned.includes(false)) return;
+  const known = await inRepository(env, subject, async (repository) => {
+    for (const [i, parent] of parents.entries()) {
+      if (isSigned[i]) continue;
+      const { commit } = await readFacts(repository, { commit: parent });
+      if (commit?.messageHeadline === undefined) return false;
+      // What is merged in may come from a fork or from the repository that this one was forked from. GitHub
+      // finds such commits here as well, but none of an unrelated repository.
+      if (i === 0 && (await branchWith(repository, parent)) === null) return false;
+    }
+    return true;
   });
   if (!known) throw new Refused(409, "unknown_parent");
 }
@@ -48,7 +67,7 @@ export async function signCommit(env: Env, token: string | null, input: Record<s
     const { parents } = readCommit(bytes, signer.identity);
     const id = await digest(`${subject.repositoryId}.${content}`);
     const before = await read<SignedCommit>(env, "signature", id);
-    if (!before) await requireParent(env, grant.value, subject, parents);
+    if (!before) await requireParents(env, grant.value, subject, parents);
 
     const signature = await signBytes(signer, bytes);
     const commit = await objectId("commit", withSignature(bytes, signature));
@@ -63,12 +82,15 @@ export async function signCommit(env: Env, token: string | null, input: Record<s
 export async function issueToken(env: Env, token: string | null, input: Record<string, unknown>) {
   const access = input.access as Access;
   if (access !== "read" && access !== "push" && access !== "workflow") throw new Refused(400, "invalid_access");
-  const all = subjectsOf((await authenticateGrant(env, token)).value);
+  const grant = (await authenticateGrant(env, token)).value;
+  const all = subjectsOf(grant);
   const subject = input.repository === undefined && all.length === 1 ? all[0] : all.find((one) => isIn(one, input.repository));
   if (!subject) throw new Refused(403, "target_mismatch");
   if (!subject.permissions.includes(access === "workflow" ? "workflow" : "push")) throw new Refused(403, "not_permitted");
   const repository = await openRepository(env, subject.repository, access, subject.repositoryId);
   try {
+    // This grant is for the first commit only. Whatever comes after its push falls under the rules for branches.
+    if (grant.type === "git.initial" && !(await isEmpty(repository))) throw new Refused(403, "grant_used");
     // The grant could have ended while GitHub was answering.
     await retry(async () => (await recordUse(env, await authenticateGrant(env, token), "token.issued", { access, repository: subject.repository, branch: subject.branch })) || null);
   } catch (error) {
@@ -90,7 +112,9 @@ async function recordTag(env: Env, token: string | null, object: string): Promis
   return retry(async () => {
     const grant = await authenticateGrant(env, token);
     if (grant.value.signed > 0) return grant;
-    return (await recordSignature(env, grant, "tag.signed", { object, commit: grant.value.subject.head! })) ? grant : null;
+    const { repositoryId, head } = grant.value.subject;
+    const lookup = tagLookup(repositoryId, object);
+    return (await recordSignature(env, grant, "tag.signed", { object, commit: head! }, [insert(env, "signature", await digest(lookup), { tag: object }, { lookup })])) ? grant : null;
   });
 }
 

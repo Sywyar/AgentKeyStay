@@ -112,6 +112,8 @@ const api = createApi(git, android, handoff);
 export const app = {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    // With two slashes at the start, a link or redirect to the same path would lead to another site.
+    url.pathname = url.pathname.replace(/^\/{2,}/, "/");
     const path = url.pathname;
     const notifier = createNotifier(env);
     const answer = await api(req, env, ctx, notifier);

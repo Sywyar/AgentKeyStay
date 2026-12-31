@@ -6,6 +6,7 @@ import { decode, encode, utf8, type Bytes } from "../core/encoding.ts";
 import { authenticateGrant, recordSignature, Refused, retry } from "../core/index.ts";
 import type { Env, RequestKind } from "../core/types.ts";
 import { branchWith, readFacts, rest, withRepository, type Repository } from "../git/repository.ts";
+import { hasSignedTag } from "../git/sign.ts";
 import { requireSigner } from "../git/signer.ts";
 import { verifyMessage } from "../git/ssh.ts";
 import { check, CHUNK, openParts, signedData, type Parts } from "./apk.ts";
@@ -50,20 +51,21 @@ async function readPackage(form: FormData) {
   }
 }
 
-/** The tag must be the one that the owner's key has signed, for exactly the commit that was built. */
+/** The tag must be the one that this service has signed for this repository, and for exactly the commit that was built. */
 async function requireSignedTag(env: Env, repository: Repository, { tag, commit }: Job): Promise<void> {
   const refused = () => new Refused(409, "tag_not_signed");
   const found = await rest(repository, "GET", "git/ref/tags/" + tag.split("/").map(encodeURIComponent).join("/"));
-  if (found.status !== 200) throw refused();
-  const { status, data } = await rest(repository, "GET", "git/tags/" + found.data.object.sha);
+  const object = found.data?.object?.sha;
+  if (found.status !== 200 || typeof object !== "string" || !(await hasSignedTag(env, repository.id, object))) throw refused();
+  const { status, data } = await rest(repository, "GET", "git/tags/" + object);
   const { payload, signature } = data?.verification ?? {};
   // Only what the signature covers counts, whatever else GitHub says about the tag.
   if (status !== 200 || typeof payload !== "string" || typeof signature !== "string" || !payload.startsWith(`object ${commit}\ntype commit\ntag ${tag}\ntagger `)) throw refused();
   if (!(await verifyMessage(requireSigner(env).publicKey, utf8(payload), signature))) throw refused();
 }
 
-/** "v1.2.0" and "android-v1.2.0" are for version 1.2.0, "v11.2.0" is not. */
-const isFor = (tag: string, version: string) => tag.endsWith(version) && !/[\d.]$/.test(tag.slice(0, -version.length));
+/** "v1.2.0" and "android-v1.2.0" are for version 1.2.0 only. The version starts at the first number after a separator or "v". */
+const isFor = (tag: string, version: string) => version === tag || version === tag.replace(/^(?:.*?[-_/])?v?(?=\d)/i, "");
 
 const kind = (app: App, job: Job, form: FormData): RequestKind => ({
   type: "android.package",

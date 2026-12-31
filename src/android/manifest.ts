@@ -67,7 +67,13 @@ export function readManifest(bytes: Uint8Array): Manifest {
       const index = u32(a + 4);
       const name = text(index);
       const number = map + 8 + 4 * index < nodes ? u32(map + 8 + 4 * index) : 0;
-      const [kind, value] = [v.getUint8(a + 15), u32(a + 16)];
+      const [raw, kind, value] = [u32(a + 8), v.getUint8(a + 15), u32(a + 16)];
+      if (once.has(path)) {
+        // The package can bring a table that turns other numbers into those of Android.
+        check(number === 0 || number >>> 24 === 1);
+        // A text can be there twice, and Android reads one or the other.
+        check(kind !== STRING || raw === NONE || text(raw) === text(value));
+      }
       if (name === "package" && path === "manifest") {
         first("package");
         check(u32(a) === NONE && number === 0 && kind === STRING);
@@ -82,7 +88,7 @@ export function readManifest(bytes: Uint8Array): Manifest {
         check(kind === STRING);
         found.version = text(value);
       } else {
-        check(kind === NUMBER && name !== "versionCodeMajor");
+        check(kind === NUMBER && value < 0x80000000 && name !== "versionCodeMajor");
         if (name === "versionCode") found.build = value;
         else found.minSdk = value;
       }

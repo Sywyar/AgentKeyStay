@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
+import { finishRegistration } from "../src/core/passkeys.ts";
 import { authenticator, b64, type Authenticator } from "./helpers/authenticator.ts";
 import { digestOf, macOf, newToken, seconds, startSite, unlimited, type Row, type Site } from "./helpers/site.ts";
 
@@ -11,6 +12,22 @@ let cookie: string;
 before(async () => void (site = await startSite()));
 after(() => site.mf.dispose());
 beforeEach(async () => void ({ key, cookie } = await site.setup()));
+
+test("a passkey cannot be added with a session that has just ended", async () => {
+  const start = async () => site.accepted(await site.confirm({ kind: "passkey.add", name: "Late" }, key, { cookie })).registration;
+  const finish = async ({ registrationId, publicKey }: Awaited<ReturnType<typeof start>>, session: string) =>
+    finishRegistration(site.env, { registrationId, ...authenticator().create(publicKey.challenge) }, session);
+  const { id } = await site.inspect("session", { cookie });
+  // The request has passed the first check of the session. Then the owner removes the passkey behind it.
+  for (const gone of [["passkey", key.id], ["session", id]] as const) {
+    const [started, row] = [await start(), (await site.row(gone[0], gone[1]))!];
+    await site.db.prepare("DELETE FROM records WHERE kind = ? AND id = ?").bind(gone[0], gone[1]).run();
+    await assert.rejects(finish(started, id), { code: "conflict" });
+    await site.put(row);
+  }
+  await finish(await start(), id);
+  assert.equal((await site.db.prepare("SELECT count(*) AS n FROM records WHERE kind = 'passkey'").first<{ n: number }>())!.n, 2);
+});
 
 const sign = (token: string) => site.call("/test/sign", { method: "POST", token });
 const id = () => b64(randomBytes(16));

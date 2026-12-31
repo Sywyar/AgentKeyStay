@@ -91,7 +91,7 @@ test("approving creates the grant that was shown", async () => {
   const { grant } = await site.inspect("sign", { method: "POST", token });
   assert.deepEqual(grant.subject, shown.subject);
   const { events } = await site.inspect("dashboard");
-  assert.deepEqual(events[1].detail, { repository: "lin/app", branch: "main", client: "Agent", action: "temporary", auto: false });
+  assert.deepEqual(events[1].detail, { repository: "lin/app", branch: "main", client: "Agent", paired: false, action: "temporary", auto: false });
 });
 
 const wrong: [string, Tweak, string][] = [

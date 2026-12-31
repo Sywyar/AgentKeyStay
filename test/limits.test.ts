@@ -6,7 +6,7 @@ import { network } from "../src/api/limits.ts";
 import { cleanup } from "../src/core/cleanup.ts";
 import { LIMITS } from "../src/core/types.ts";
 import type { Authenticator } from "./helpers/authenticator.ts";
-import { digestOf, newToken, seconds, startSite, type Site } from "./helpers/site.ts";
+import { digestOf, newToken, ORIGIN, seconds, startSite, type Site } from "./helpers/site.ts";
 
 const github = fakeGitHub();
 const app = github.addRepository("app");
@@ -79,6 +79,23 @@ test("attempts at the same moment are all counted", async () => {
   assert.equal(answers.filter(({ status }) => status === 200).length, LIMITS.attempts);
 });
 
+test("asking and rejecting again and again is not free", async () => {
+  await site.db.prepare("DELETE FROM records WHERE kind = 'pairing'").run();
+  let from = 0;
+  const pairing = async () => {
+    const address = `198.51.100.${++from}`;
+    const answer = await site.call("/v1/pairings", { body: { tokenDigest: digestOf(newToken()) }, address });
+    if (answer.status === 201) site.accepted(await site.call(`/api/pairings/${answer.body.id}/reject`, { body: {}, address }));
+    return answer;
+  };
+  assert.deepEqual(await times(2 * LIMITS.pendingUnpaired + 3, pairing), { ok: 2 * LIMITS.pendingUnpaired, too_many_pending: 3 });
+  const { results } = await site.db.prepare("EXPLAIN QUERY PLAN SELECT count(*) FROM records WHERE kind = 'pairing' AND expires_at > 0").all<{ detail: string }>();
+  assert.match(results[0]!.detail, /records_open \(kind=\? AND expires_at>\?\)/, "without reading what is over");
+  // It is over when the first ones expire, without the owner.
+  await site.db.prepare("UPDATE records SET expires_at = ? WHERE kind = 'pairing'").bind(seconds()).run();
+  assert.equal((await pairing()).status, 201);
+});
+
 test("strangers cannot use up what GitHub allows", async () => {
   await site.db.prepare("DELETE FROM attempts").run();
   const targets = [...Array.from({ length: 9 }, (_, i) => ({ repository: "lin/app", branch: "b" + i })), { repository: "lin/none", branch: "x" }];
@@ -90,6 +107,15 @@ test("strangers cannot use up what GitHub allows", async () => {
   site.refused(await ask(), 429, "too_many_attempts");
   assert.deepEqual(github.calls, []);
   site.accepted((await site.ask({ repository: "lin/app", branch: "next" }, { token: device })).answer, 201);
+});
+
+test("no address of this site leads to another one", async () => {
+  for (const path of ["//evil.example.com/x", "///evil.example.com/x", "/./\\evil.example.com/x"]) {
+    const switched = await site.mf.dispatchFetch(ORIGIN + path + "?lang=en", { redirect: "manual" });
+    assert.equal(switched.status, 303);
+    assert.match(switched.headers.get("location")!, /^\/evil/, path);
+    assert.doesNotMatch((await site.call(path)).body as string, /href="\/\//, path);
+  }
 });
 
 test("the addresses of one IPv6 network count together", () => {

@@ -56,7 +56,8 @@ export function findManifest(directory: Uint8Array, end: Uint8Array): Entry {
   const [z, e] = [viewOf(directory), viewOf(end)];
   check(end.length === END && e.getUint32(0, true) === 0x06054b50 && e.getUint32(4, true) === 0 && e.getUint16(20, true) === 0);
   const count = e.getUint16(8, true);
-  check(count === e.getUint16(10, true) && e.getUint32(12, true) === directory.length);
+  // The highest number stands for a longer form of the file, which could have a second directory.
+  check(count < 0xffff && count === e.getUint16(10, true) && e.getUint32(12, true) === directory.length);
   const wanted = new TextEncoder().encode("AndroidManifest.xml");
   let found: Entry | undefined;
   let at = 0;

@@ -137,7 +137,7 @@ test("GitHub has to confirm the run, for this service and this tag", async () =>
   }
   const outside: [string, object][] = [
     ["a branch", { ref: "refs/heads/main", ref_type: "branch" }], ["a pull request", { ref: "refs/pull/7/merge", ref_type: "branch" }],
-    ["a workflow from another commit", { workflow_sha: start }], ["an own machine", { runner_environment: "self-hosted" }],
+    ["a workflow from another commit", { workflow_sha: start }], ["a workflow that it calls elsewhere", { job_workflow_sha: "d".repeat(40) }], ["an own machine", { runner_environment: "self-hosted" }],
   ];
   for (const [what, claims] of outside) {
     const { answer } = await send(apk, { claims });
@@ -185,6 +185,33 @@ test("the tag has to be signed by the owner's key, for the commit that was built
   app.branches.set("main", head);
 });
 
+test("a tag that was approved for another repository does not count", async () => {
+  await rule("auto");
+  // The same commit in both of them, as after a push.
+  notes.commits.set(head, app.commits.get(head)!);
+  notes.branches.set("release", head);
+  await publish("android-v1.4.1", head, "lin/notes");
+  app.tags.set("android-v1.4.1", notes.tags.get("android-v1.4.1")!);
+  site.refused((await send(unsignedApk())).answer, 409, "tag_not_signed");
+  notes.tags.clear();
+  notes.branches.delete("release");
+  app.tags.clear();
+  await publish("android-v1.4.1");
+  site.accepted((await send(unsignedApk())).answer, 201);
+});
+
+test("the whole version of the tag counts", async () => {
+  const cases: [tag: string, right: string[], wrong: string[]][] = [
+    ["v1.4.0-rc2", ["1.4.0-rc2"], ["2", "rc2", "0-rc2", "1.4.0"]], ["v11.2.0", ["11.2.0"], ["1.2.0", "2.0"]], ["1.2.0", ["1.2.0"], ["2.0"]],
+    ["app2-V3.0", ["3.0"], ["2-V3.0", "0"]], ["release/v7", ["7"], ["v7"]], ["beta", ["beta"], ["a"]],
+  ];
+  for (const [tag, right, wrong] of cases) {
+    await publish(tag);
+    for (const version of right) site.accepted((await send(unsignedApk({ version }), { tag })).answer, 201);
+    for (const version of wrong) site.refused((await send(unsignedApk({ version }), { tag })).answer, 400, "wrong_version");
+  }
+});
+
 test("the package has to be the right app in the right version", async () => {
   await publish("android-v1.4.1");
   const cases: [Partial<Build>, string][] = [
@@ -227,7 +254,7 @@ test("what the service gets has to fit together", async () => {
     ["a manifest from another build", { chunks: other.entries.subarray(0, MB) }], ["a shorter chunk", { chunks: entries.subarray(0, MB - 1) }], ["no chunk", { chunks: Buffer.alloc(0) }],
     ["the wrong chunk", { first: "1" }], ["a chunk without the manifest", { first: "1", chunks: entries.subarray(MB, 2 * MB) }], ["no number", { first: "x" }], ["a negative number", { first: "-1" }], ["half a number", { first: "0.5" }],
     ["too few digests", { digests: digests(entries).subarray(0, -64) }], ["too many digests", { digests: Buffer.concat([digests(entries), Buffer.alloc(64)]) }], ["a directory that ends early", { directory: directory.subarray(0, -1) }],
-    ["a longer end", { end: Buffer.concat([end, Buffer.alloc(1)]) }], ["no end", { end: Buffer.alloc(0) }], ["another count", { end: changed(end, 8, 1) }], ["another total", { end: changed(end, 10, 1) }], ["an entry that is not counted", { end: changed(changed(end, 8, 1), 10, 1) }], ["a comment", { end: changed(end, 20, 1) }],
+    ["a longer end", { end: Buffer.concat([end, Buffer.alloc(1)]) }], ["no end", { end: Buffer.alloc(0) }], ["another count", { end: changed(end, 8, 1) }], ["another total", { end: changed(end, 10, 1) }], ["an entry that is not counted", { end: changed(changed(end, 8, 1), 10, 1) }], ["a comment", { end: changed(end, 20, 1) }], ["the count of a longer form", { end: changed(changed(changed(changed(end, 8, 255), 9, 255), 10, 255), 11, 255) }],
     ["a manifest that is encrypted", { directory: changed(directory, 8, 1) }], ["an unknown packing", { directory: changed(directory, 10, 12) }], ["a size that is too small", { directory: changed(directory, 24, 1) }], ["a size that is too large", { directory: changed(directory, 25, 200) }],
     ["a file that is not a form", { digests: "text" }],
   ];
@@ -260,9 +287,17 @@ test("a manifest with an unusual structure is refused", async () => {
   };
   const root = map + 24;
   const attribute = (n: number) => root + 36 + 20 * n;
+  /** Turns "debuggable" into an attribute that Android does not know, with this number. */
+  const rename = (number: number) => (manifest: Buffer) => {
+    const copy = put(map + 20, number)(manifest);
+    copy.write("x", copy.indexOf(Buffer.from("debuggable", "utf16le")), "utf16le");
+    return copy;
+  };
   const cases: [string, (manifest: Buffer) => Buffer][] = [
     ["a wrong length", put(4, plain.length + 4)], ["strings in UTF-8", put(24, 0x100)], ["a hidden name for the version", put(map + 8, 0x01010003)], ["a second name for debuggable", put(map + 20, 0x0101021b)],
     ["a version without its namespace", put(attribute(1), 0xffffffff)], ["a version from the resources", put(attribute(1) + 12, 0x01000008)], ["a version of another type", put(attribute(0) + 12, 0x03000008)],
+    ["another application ID as text", put(attribute(2) + 8, 9)], ["another version as text", put(attribute(1) + 8, 10)],
+    ["a number that the package could give a meaning", rename(0x0501000f)], ["a number of the app itself", rename(0x7f010001)], ["a negative version of Android", put(at(0x00080180) + 24 + 96 + 36 + 16, 0xffffffff)],
     ["two versions", put(attribute(1) + 4, 0)], ["an application ID with a namespace", put(attribute(2), 5)], ["a string that does not exist", put(attribute(1) + 16, 99)],
     ["an unknown node", put(root, 0x00100104)], ["a node of no length", put(root + 4, 0)], ["a node past the end", put(root + 4, 0x10000)], ["a name that is not closed", (manifest) => { const cut = manifest.subarray(0, -24); return put(4, cut.length)(cut); }],
     ["nothing after the strings", (manifest) => { const cut = manifest.subarray(0, map + 24); return put(4, cut.length)(cut); }], ["only a few bytes", (manifest) => manifest.subarray(0, 20)], ["an end in the middle of a number", (manifest) => put(4, 20)(manifest.subarray(0, 20))],
@@ -271,7 +306,7 @@ test("a manifest with an unusual structure is refused", async () => {
     const { answer } = await send(unsignedApk({ spoil }));
     assert.deepEqual([answer.status, answer.body.error], [400, "invalid_package"], what);
   }
-  site.accepted((await send(unsignedApk({ spoil: (manifest) => manifest }))).answer, 201);
+  for (const spoil of [(manifest: Buffer) => manifest, rename(0), rename(0x0101ffff), put(attribute(2) + 8, 0xffffffff)]) site.accepted((await send(unsignedApk({ spoil }))).answer, 201);
 });
 
 test("a large or strange upload is refused before it is read", async () => {

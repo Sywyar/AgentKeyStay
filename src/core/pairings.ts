@@ -15,9 +15,10 @@ export function requirePending(value: Waiting): void {
   if (statusOf(value) !== "pending") throw new Refused(409, "not_pending");
 }
 
-// Reading the stored text is enough for counting. A forged row can only block, never allow.
-const crowded = `(SELECT count(*) FROM records WHERE kind = ? AND expires_at > ?
-  AND CASE WHEN json_valid(body) THEN json_extract(body, '$.status') = 'pending' AND json_extract(body, '$.deviceId') IS NULL END) >= ?`;
+// Reading the stored text is enough for counting. A forged row can only block, never allow. Those that were
+// decided count as well, up to twice as many: anyone can reject what they asked for themselves, and ask again.
+const crowded = `(SELECT count(*) FILTER (WHERE json_extract(body, '$.status') = 'pending') >= ?3 OR count(*) >= 2 * ?3 FROM records
+  WHERE kind = ?1 AND expires_at > ?2 AND CASE WHEN json_valid(body) THEN json_extract(body, '$.deviceId') IS NULL END)`;
 
 /** Limits what environments that are not paired can leave waiting. Checked early, and again when storing. */
 export async function requireRoom(env: Env, kind: Kind): Promise<void> {

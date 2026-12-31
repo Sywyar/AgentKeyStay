@@ -82,12 +82,12 @@ test("names are accepted only if Git accepts them and they cannot mislead", () =
     assert.ok(ok(name), name);
     assert.ok(run("git", ["check-ref-format", "--branch", name], "").ok, "git: " + name);
   }
-  const bad = ["", "-f", "@", "a b", "a..b", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "a@{1}", "/a", "a/", "a//b", ".a", "a/.b", "a.", "a.lock", "a.lock/b", "refs/heads/a", "HEAD", a, "a\nb", "a\u202eb", "a\u200bb", "e\u0301", "x".repeat(201), 5, null];
+  const bad = ["", "-f", "@", "a b", "a..b", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "a@{1}", "/a", "a/", "a//b", ".a", "a/.b", "a.", "a.lock", "a.lock/b", "refs/heads/a", "HEAD", a, "a\nb", "a\u202eb", "a\u200bb", "main\u3164", "v1.4.0\ufe0f", "a\u034fb", "a\u{e0100}", "e\u0301", "x".repeat(201), 5, null];
   for (const name of bad) assert.ok(!ok(name), JSON.stringify(name));
   assert.equal(readOid(a), a);
   for (const id of ["0".repeat(40), a.toUpperCase(), a + "a", "a", null]) assert.throws(() => readOid(id), { code: "invalid_commit_id" });
   assert.ok(validIdentity(signer));
-  for (const identity of [{}, { ...signer, name: " Lin" }, { ...signer, name: "Lin <x>" }, { ...signer, email: "lin" }, { ...signer, email: "a b@c" }, { ...signer, name: "Lin\nX" }]) assert.ok(!validIdentity(identity));
+  for (const identity of [{}, { ...signer, name: " Lin" }, { ...signer, name: "Lin <x>" }, { ...signer, email: "lin" }, { ...signer, email: "a b@c" }, { ...signer, name: "Lin\nX" }, { ...signer, email: "*@*" }, { ...signer, email: "a@b,c@d" }, { ...signer, email: "#a@b" }, { ...signer, email: "!a@b" }]) assert.ok(!validIdentity(identity));
 });
 
 test("ssh-keygen accepts the signature and git computes the same object ID", async () => {

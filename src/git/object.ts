@@ -1,5 +1,5 @@
 // The exact bytes of Git objects. The command line uses this file as well.
-import { concat, utf8, type Bytes } from "../core/encoding.ts";
+import { concat, INVISIBLE, utf8, type Bytes } from "../core/encoding.ts";
 import { Refused } from "../core/errors.ts";
 
 export type Identity = { name: string; email: string };
@@ -21,6 +21,7 @@ export function readName(value: unknown): string {
     utf8(value).length <= 200 &&
     value.normalize("NFC") === value &&
     /^[\p{L}\p{M}\p{N}\p{P}\p{S}]+$/u.test(value) &&
+    value.replace(INVISIBLE, "") === value &&
     !/[\\~^:?*[]|\.\.|@\{|^-|^@$|^refs\/|^HEAD$|^[0-9a-f]{40}$/i.test(value) &&
     value.split("/").every((part) => part !== "" && !part.startsWith(".") && !/\.(lock)?$/i.test(part));
   if (!ok) throw new Refused(400, "invalid_name");
@@ -28,8 +29,9 @@ export function readName(value: unknown): string {
 }
 
 const oneLine = /^[^<>\p{Cc}\p{Zl}\p{Zp}]+$/u;
+/** The email also has to be safe in the list of keys that Git trusts, where some characters have a meaning. */
 export const validIdentity = ({ name, email }: Partial<Identity>): boolean =>
-  !!name && !!email && name.trim() === name && oneLine.test(name) && oneLine.test(email) && /^\S+@\S+$/.test(email);
+  !!name && !!email && name.trim() === name && oneLine.test(name) && oneLine.test(email) && /^[^\s*?,"!#]+@[^\s*?,"!#]+$/.test(email);
 
 /**
  * Reads an unsigned commit and refuses everything that a plain `git commit`, merge or rebase would not write.

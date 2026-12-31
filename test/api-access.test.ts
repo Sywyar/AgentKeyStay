@@ -93,7 +93,7 @@ test("signatures are counted one at a time", async () => {
   const { grants, events } = await site.inspect("dashboard");
   assert.equal(grants[0].signed, 2);
   const signed = events.filter((e: { kind: string }) => e.kind === "commit.signed");
-  assert.deepEqual(signed.map((e: { detail: object }) => e.detail), Array(2).fill({ repository: "lin/app", branch: "fix/login", client: "Agent", commit: "b".repeat(40) }));
+  assert.deepEqual(signed.map((e: { detail: object }) => e.detail), Array(2).fill({ repository: "lin/app", branch: "fix/login", client: "Agent", paired: false, commit: "b".repeat(40) }));
 });
 
 test("removing a computer stops its token, its grants and its waiting requests", async () => {
@@ -391,7 +391,7 @@ test("one answer can be for several repositories", async () => {
   const { grants, events } = await site.inspect("dashboard");
   const mine = grants.find((g: { id: string }) => g.id === id);
   assert.deepEqual([mine.subject, ...mine.others].map((s: { repository: string; branch: string }) => [s.repository, s.branch]), [["lin/other", "main"], ["lin/app", "task/one"]]);
-  assert.deepEqual(events[0].detail, { repository: "lin/other, lin/app", branch: "main, task/one", client: "Agent", action: "temporary", auto: false });
+  assert.deepEqual(events[0].detail, { repository: "lin/other, lin/app", branch: "main, task/one", client: "Agent", paired: false, action: "temporary", auto: false });
   site.accepted(await site.call("/v1/grants/end", { method: "POST", token }));
   assert.ok(!(await site.inspect("dashboard")).grants.some((g: { id: string }) => g.id === id));
 });

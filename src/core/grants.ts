@@ -13,10 +13,10 @@ export const subjectsOf = ({ subject, others = [] }: Pick<Grant, "subject" | "ot
 export const isIn = (subject: Subject, repository: unknown) => typeof repository === "string" && repository.toLowerCase() === subject.repository.toLowerCase();
 
 /** The facts about a request or grant that the log shows. */
-export function summary(one: Pick<Grant, "subject" | "others" | "client">) {
+export function summary(one: Pick<Grant, "subject" | "others" | "client" | "deviceId" | "run">) {
   const all = subjectsOf(one);
   const names = (key: "repository" | "branch") => listed([...new Set(all.map((subject) => subject[key]))]);
-  return { repository: names("repository"), branch: names("branch"), tag: one.subject.tag, app: one.subject.app?.id, version: one.subject.app?.version, client: one.client };
+  return { repository: names("repository"), branch: names("branch"), tag: one.subject.tag, app: one.subject.app?.id, version: one.subject.app?.version, client: one.client, ...(!one.deviceId && !one.run && { paired: false }) };
 }
 
 /** Null when the grant is live, otherwise why it is not. Does not look at the pause switch. */

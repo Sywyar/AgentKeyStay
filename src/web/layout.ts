@@ -75,7 +75,8 @@ export const line = (label: string, value: Html | string) => html`<div><dt>${lab
 export const modeChip = (mode: Mode, t: Text) => html`<span class="mode ${mode}">${t.manage.modes[mode]}</span>`;
 
 export const time = (at: number) => {
-  const iso = new Date(at * 1000).toISOString();
+  // The log is not authenticated, and one damaged entry must not take the page with it.
+  const iso = new Date(Math.min(Math.max(at, 0), 253402300799) * 1000).toISOString();
   return html`<time datetime="${iso}">${iso.slice(0, 16).replace("T", " ")} UTC</time>`;
 };
 

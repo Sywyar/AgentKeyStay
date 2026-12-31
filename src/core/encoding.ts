@@ -76,10 +76,13 @@ export function randomCode(): string {
 }
 
 /** Untrusted text for display: one line, no control or direction characters, limited length. */
+/** Characters that take part in a text without being seen. */
+export const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
+
 export function plainText(value: unknown, max: number): string {
   if (value === undefined || value === null) return "";
   if (typeof value !== "string") throw new Refused(400, "invalid_input");
-  const text = value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+/gu, " ").trim();
+  const text = value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+/gu, " ").replace(INVISIBLE, "").trim();
   return [...text].slice(0, max).join("");
 }
 

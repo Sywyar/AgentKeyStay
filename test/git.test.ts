@@ -196,6 +196,11 @@ test("the page shows what the app can reach", async () => {
   assert.doesNotMatch(stranger, /weather-app|agentkeystay-\d|state=/);
 });
 
+test("a damaged entry in the log does not take the pages with it", async () => {
+  await site.db.prepare("INSERT INTO events (at, kind, detail) VALUES (9000000000000000, 'device.added', '{}'), (-9000000000000000, 'device.added', '{}')").run();
+  for (const path of ["/manage", "/manage/log"]) assert.match((await site.call(path, { cookie })).body as string, /9999-12-31 23:59 UTC/, path);
+});
+
 test("rules can be set for every repository that the app can use", async () => {
   const page = async () => (await site.call("/manage/repositories", { cookie })).body as string;
   const names = async () => [...(await page()).matchAll(/data-repository="[^"]*"[^>]*><span>([^<]+)</g)].map(([, name]) => name);
@@ -291,14 +296,18 @@ test("commits are signed when they continue the history of the repository", asyn
   // Local commits that GitHub does not have yet, then a merge, then a rebase onto the middle of another branch.
   const second = await signed(token, commit([first], "Second\n"));
   await signed(token, commit([second, mapStart], "Merge\n"));
+  await signed(token, commit([second, forkOnly], "Merge a contribution\n"));
   await signed(token, commit([mapStart], "On another branch\n"));
   await signed(token, commit([start], "On an old commit\n"));
   assert.deepEqual((await events("commit.signed")).slice(0, 2).map((e) => [e.commit, e.repository, e.branch, e.client]), [
     [first, "lin/weather-app", "fix/login", "Study desktop"], [second, "lin/weather-app", "fix/login", "Study desktop"],
   ]);
-  assert.equal(JSON.parse((await site.row("grant", (await site.db.prepare("SELECT id FROM records WHERE kind = 'grant'").first<{ id: string }>())!.id))!.body).signed, 5);
+  assert.equal(JSON.parse((await site.row("grant", (await site.db.prepare("SELECT id FROM records WHERE kind = 'grant'").first<{ id: string }>())!.id))!.body).signed, 6);
 
-  for (const parent of ["d".repeat(40), forkOnly, github.repositories[1]!.branches.get("main")!]) site.refused(await sign(token, commit([parent])), 409, "unknown_parent");
+  const elsewhere = github.repositories[1]!.branches.get("main")!;
+  for (const parent of ["d".repeat(40), forkOnly, elsewhere]) site.refused(await sign(token, commit([parent])), 409, "unknown_parent");
+  // The result would follow the other repository's history just as well.
+  for (const parents of [[head, elsewhere], [first, "d".repeat(40)], [elsewhere, head]]) site.refused(await sign(token, commit(parents)), 409, "unknown_parent");
   site.refused(await sign(token, commit([])), 400, "unsupported_commit");
   // The service remembers for one repository only.
   const other = await grant({ repository: "lin/notes", branch: "draft" });
@@ -405,6 +414,24 @@ test("an empty repository gets exactly one first commit, approved each time", as
   await signed(next.token, commit([first]), at);
   site.refused(await sign(next.token, commit([]), at), 400, "unsupported_commit");
   assert.equal(fresh.branches.size, 0);
+});
+
+test("the grant for a first commit is of no use once the repository has one", async () => {
+  const over = { type: "git.initial", repository: "lin/a-new-project", branch: "main", permissions: ["sign", "push"] };
+  const at = { repository: "lin/a-new-project", branch: "main" };
+  const [used, late] = [await grant(over), await grant(over)];
+  await signed(used.token, commit([], "Start\n"), at);
+  const push = (token: string) => site.call("/v1/token", { token, body: { access: "push" } });
+  site.accepted(await push(used.token));
+  github.tokens.clear();
+  fresh.branches.set("main", github.addCommit(fresh, "Start"));
+  try {
+    site.refused(await push(used.token), 403, "grant_used");
+    site.refused(await sign(late.token, commit([], "Another start\n"), at), 409, "repository_not_empty");
+    assert.equal(github.tokens.size, 0, "every token was given back");
+  } finally {
+    fresh.branches.clear();
+  }
 });
 
 test("push tokens reach one repository and only what was approved", async () => {

@@ -2,8 +2,8 @@ import { verifyRegistration } from "../webauthn/index.ts";
 import { digest, encode, equal, isDigest, now, plainText, random, randomId } from "./encoding.ts";
 import { Refused } from "./errors.ts";
 import { event } from "./events.ts";
-import { commit, insert, keyed, list, open, read, remove, store, type Broken, type Sealed } from "./records.ts";
-import { newSession, type NewSession } from "./sessions.ts";
+import { commit, failIf, insert, keyed, list, open, read, remove, store, type Broken, type Sealed } from "./records.ts";
+import { newSession, SIGNED_OUT, type NewSession } from "./sessions.ts";
 import { LIMITS, type Env, type Passkey, type Settings } from "./types.ts";
 
 /** Stored next to intents: both are a challenge that waits for one answer. */
@@ -92,6 +92,9 @@ export async function finishRegistration(
     changes.push(started.changes, store(env, "settings", "setup", setup.marker, marker));
     const settings: Settings = { id: "main", paused: false };
     if (!(await open(env, "settings", "main"))) changes.push(insert(env, "settings", "main", settings));
+  } else {
+    // The owner may be removing the passkey behind this session at this very moment.
+    changes.push(failIf(env, SIGNED_OUT, sessionId));
   }
   if (!(await commit(env, changes))) throw new Refused(409, "conflict");
   return session ? { session } : {};

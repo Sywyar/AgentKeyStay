@@ -1,5 +1,5 @@
 // The stored handoffs. Every version is a row of its own, and the newest one is the current handoff.
-import { now, utf8 } from "../core/encoding.ts";
+import { INVISIBLE, now, utf8 } from "../core/encoding.ts";
 import { authenticateGrant, changeSettings, commit, event, isIn, lock, logInvalid, read, recordUse, Refused, retry, subjectsOf, unlock } from "../core/index.ts";
 import { MAIN_HANDOFF, type Env, type HandoffLimits, type Settings } from "../core/types.ts";
 
@@ -12,12 +12,12 @@ export const limitsOf = (settings: Settings): HandoffLimits => ({ ...DEFAULTS, .
 const SPACE = 200 * 1024 * 1024;
 const DAY = 86400;
 
-export type Version = { repositoryId: number; name: string; version: number; repository: string; client: string; savedAt: number };
+export type Version = { repositoryId: number; name: string; version: number; repository: string; client: string; paired: boolean; savedAt: number };
 type Row = Version & { usedAt: number; size: number; iv: string; body: string };
 
-const FACTS = "repository_id AS repositoryId, name, version, repository, client, saved_at AS savedAt";
-const about = ({ repositoryId, name, version, repository, client, savedAt }: Version) =>
-  ["agentkeystay/handoff/v1", repositoryId, version, repository, client, savedAt, ...(name === MAIN_HANDOFF ? [] : [name])];
+const FACTS = "repository_id AS repositoryId, name, version, repository, client, paired = 1 AS paired, saved_at AS savedAt";
+const about = ({ repositoryId, name, version, repository, client, paired, savedAt }: Version) =>
+  ["agentkeystay/handoff/v1", repositoryId, version, repository, client, savedAt, ...(name === MAIN_HANDOFF && paired ? [] : [name]), ...(paired ? [] : [false])];
 
 /** One version, or the current one. */
 const load = (env: Env, repositoryId: number, name: string, version?: number) =>
@@ -36,7 +36,7 @@ const current = async (env: Env, repositoryId?: number): Promise<Version[]> =>
 function readName(value: unknown): string {
   if (value === undefined || value === null) return MAIN_HANDOFF;
   const name = typeof value === "string" ? value.normalize("NFC") : "";
-  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N}._/+#@-]{0,63}$/u.test(name)) throw new Refused(400, "handoff_bad_name");
+  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N}._/+#@-]{0,63}$/u.test(name) || name.replace(INVISIBLE, "") !== name) throw new Refused(400, "handoff_bad_name");
   return name;
 }
 
@@ -61,20 +61,21 @@ const readVersion = (value: string | null): number | undefined => {
   return Number(value);
 };
 
+const facts = ({ version, client, paired, savedAt }: Version) => ({ version, client, paired: !!paired, savedAt });
+
 /** For an agent. Version 0 means that there is none yet. The other handoffs are listed, so that none is overlooked. */
 export async function readHandoff(env: Env, token: string | null, query: URLSearchParams) {
   const { subject: { repositoryId } } = await authorize(env, token, query.get("repository"));
   const [name, asked] = [readName(query.get("name")), readVersion(query.get("version"))];
   const [row, all, found] = await Promise.all([load(env, repositoryId, name, asked), versions(env, repositoryId, name), current(env, repositoryId)]);
   if (!row && asked) throw new Refused(404, "handoff_no_version");
-  const others = found.filter((one) => one.name !== name).map((one) => ({ name: one.name, version: one.version, client: one.client, savedAt: one.savedAt }));
+  const others = found.filter((one) => one.name !== name).map((one) => ({ name: one.name, ...facts(one) }));
   if (!row) return { name, version: 0, versions: [], others };
   const text = await open(env, row);
   if (text === null) throw new Refused(409, "handoff_unreadable");
   // Reading counts as use. Once a day is enough.
   if (row.usedAt <= now() - DAY) await env.DB.prepare("UPDATE handoffs SET used_at = ? WHERE repository_id = ? AND name = ? AND version = ?").bind(now(), repositoryId, name, row.version).run();
-  const { version, client, savedAt } = row;
-  return { name, version, client, savedAt, text, others, versions: all.map((one) => ({ version: one.version, client: one.client, savedAt: one.savedAt })) };
+  return { name, ...facts(row), text, others, versions: all.map(facts) };
 }
 
 // Forms that are certain to be a credential. Agents are told not to save any, and this catches a slip.
@@ -84,6 +85,9 @@ function readText(value: unknown): string {
   if (typeof value !== "string" || !value.isWellFormed()) throw new Refused(400, "handoff_not_text");
   const text = value.replace(/\r\n?/g, "\n");
   if (/[^\P{Cc}\n\t]/u.test(text)) throw new Refused(400, "handoff_not_text");
+  // An agent can read what the owner does not see on the page. Emoji and some scripts need a few of these characters.
+  const hidden = /(?![\u061c\u200c-\u200f\ufe0e\ufe0f])\p{Default_Ignorable_Code_Point}|[\ufff9-\ufffb]/u.exec(text)?.[0];
+  if (hidden) throw new Refused(400, "handoff_hidden", "U+" + hidden.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0"));
   if (!text.trim()) throw new Refused(400, "handoff_empty");
   if (secret.test(text)) throw new Refused(400, "handoff_secret");
   return text;
@@ -110,12 +114,12 @@ export async function saveHandoff(env: Env, token: string | null, input: Record<
     if (!last && others!.here >= limits.count) throw new Refused(409, "handoff_too_many", String(limits.count));
     if (others!.used + size > SPACE) throw new Refused(409, "handoff_no_space");
 
-    const next: Version = { repositoryId, name, version: (last?.version ?? 0) + 1, repository, client: grant.value.client, savedAt: now() };
+    const next: Version = { repositoryId, name, version: (last?.version ?? 0) + 1, repository, client: grant.value.client, paired: grant.value.deviceId !== null, savedAt: now() };
     const { iv, body } = await lock(env, about(next), text);
     const changes = [
       // Two agents that save at the same time get the same number, and only one of them can use it.
-      env.DB.prepare("INSERT INTO handoffs (repository_id, name, version, repository, client, saved_at, used_at, size, iv, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8, ?9)")
-        .bind(repositoryId, name, next.version, repository, next.client, next.savedAt, size, iv, body),
+      env.DB.prepare("INSERT INTO handoffs (repository_id, name, version, repository, client, saved_at, used_at, size, iv, body, paired) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8, ?9, ?10)")
+        .bind(repositoryId, name, next.version, repository, next.client, next.savedAt, size, iv, body, Number(next.paired)),
       env.DB.prepare("DELETE FROM handoffs WHERE repository_id = ? AND name = ? AND version <= ?").bind(repositoryId, name, next.version - limits.versions),
       // The current versions stay and count first. What is left is for the others, and the oldest of them go.
       env.DB.prepare(`DELETE FROM handoffs WHERE (repository_id, name, version) IN (SELECT repository_id, name, version FROM

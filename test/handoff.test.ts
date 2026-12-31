@@ -126,6 +126,20 @@ test("one approval can cover signing and the handoff in several repositories", a
   assert.deepEqual((await events("handoff.saved")).map((e) => e.repository), ["lin/weather-app", "lin/notes"]);
 });
 
+test("a stranger with the name of a paired computer is not mistaken for it", async () => {
+  await save(await access(), "From the desk");
+  const { id, token } = await ask({ client: "Study desktop" }, false);
+  await approve(id);
+  site.accepted(await save(token, "From a stranger", 1));
+  const { client, paired, versions, others } = site.accepted(await read(token));
+  assert.deepEqual([client, paired, versions.map((one: any) => one.paired), others], ["Study desktop", false, [false, true], []]);
+  assert.deepEqual((await events("handoff.saved")).map((e) => e.paired), [undefined, false]);
+  for (const path of ["/manage/handoff", `/manage/handoff?r=${app.id}`, "/manage/log"]) assert.match((await site.call(path, { cookie })).body as string, /Study desktop[^]{0,60}Not paired/, path);
+  // Nobody can turn this around in the database.
+  await site.db.exec("UPDATE handoffs SET paired = 1 WHERE version = 2");
+  site.refused(await read(token), 409, "handoff_unreadable");
+});
+
 test("a grant allows only what it was given for", async () => {
   const token = await access();
   site.refused(await read(token, undefined, "lin/notes"), 403, "target_mismatch");
@@ -154,8 +168,13 @@ test("only plain text without credentials is accepted, up to the limit", async (
       .map((secret): [string, string] => [`Use this:\n${secret}\nand go on`, "handoff_secret"]),
   ];
   for (const [text, error] of wrong) site.refused(await save(token, text), 400, error);
+  // What an agent would read and the owner would not see.
+  for (const [hidden, about] of [["\u{e0070}\u{e0075}", "U+E0070"], ["\u202e", "U+202E"], ["\u2066", "U+2066"], ["\u200b", "U+200B"], ["\u2063", "U+2063"], ["\ufeff", "U+FEFF"], ["\u{e0101}", "U+E0101"], ["\u3164", "U+3164"]]) {
+    const refusal = await save(token, `Done: login page.${hidden}`);
+    assert.deepEqual([refusal.status, refusal.body], [400, { error: "handoff_hidden", about }]);
+  }
   // Text about such things is fine.
-  assert.equal(site.accepted(await save(token, "Set GITHUB_TOKEN, a ghp_ token or an sk- key, in the settings. See task-runner-with-a-long-name-for-testing.")).version, 1);
+  assert.equal(site.accepted(await save(token, "Set GITHUB_TOKEN, a ghp_ token or an sk- key, in the settings. See task-runner-with-a-long-name-for-testing. 👩‍💻 ❤️ می‌خواهم")).version, 1);
   const line = "- \"quoted\" \\ 夜间模式\n";
   const full = line.repeat(Math.floor((256 * 1024) / Buffer.byteLength(line)));
   assert.equal(site.accepted(await save(token, full, 1)).version, 2);
@@ -185,7 +204,7 @@ test("the text is encrypted and tied to its place", async () => {
   for (const part of ["iv", "body"]) await change(`${part} = (SELECT ${part} FROM handoffs WHERE version = 1 AND repository_id = ${app.id})`, newest);
   await change(`(iv, body) = (SELECT iv, body FROM handoffs WHERE version = 1 AND repository_id = ${app.id})`, newest); // an older text
   await change(`(iv, body) = (SELECT iv, body FROM handoffs WHERE repository_id = ${notes.id})`, newest); // from another repository
-  for (const set of ["client = 'Someone'", "saved_at = saved_at - 60", "repository = 'lin/other'", "body = 'A'", "iv = '!'"]) await change(set, newest);
+  for (const set of ["client = 'Someone'", "paired = 0", "saved_at = saved_at - 60", "repository = 'lin/other'", "body = 'A'", "iv = '!'"]) await change(set, newest);
   assert.ok((await site.invalid()).some((e) => e.record === "handoff" && e.id === `${app.id}.main.2`));
 
   await site.db.exec(`UPDATE handoffs SET body = 'AAAA' WHERE ${newest}`);
@@ -248,7 +267,7 @@ test("handoffs never take the space that signing needs", async () => {
 
 test("the owner sees, compares and deletes handoffs", async () => {
   const page = async (path: string) => site.call(path, { cookie });
-  assert.match((await page("/manage/handoff")).body, /No handoffs yet[^]*npx agentkeystay handoff <span class="option">--save<\/span> notes\.md<\/code>/);
+  assert.match((await page("/manage/handoff")).body, /No handoffs yet[^]*git keystay handoff <span class="option">--save<\/span> notes\.md<\/code>/);
   const token = await access();
   await save(token, "<script>alert(1)</script>\n  indented & more");
   await save(token, "# Next\n#1 and 2 # 3", 1);
@@ -302,7 +321,7 @@ test("tasks can have handoffs of their own", async () => {
   assert.deepEqual(site.accepted(await store("cafe\u0301", "One")), { name: "caf\u00e9", version: 1 });
   assert.equal(site.accepted(await named("caf\u00e9")).text, "One");
   assert.equal(site.accepted(await named("main")).text, "Overview");
-  for (const name of ["", " ", "a b", "-x", "/x", ".x", "a\nb", "a&b", "<b>", "%41", "a\u202eb", "x".repeat(65)]) {
+  for (const name of ["", " ", "a b", "-x", "/x", ".x", "a\nb", "a&b", "<b>", "%41", "a\u202eb", "login\ufe0f", "a\u3164", "x".repeat(65)]) {
     site.refused(await named(name), 400, "handoff_bad_name");
     site.refused(await store(name, "Text"), 400, "handoff_bad_name");
   }
@@ -311,7 +330,7 @@ test("tasks can have handoffs of their own", async () => {
   // Whoever reads one learns about the others, also when there is nothing under that name.
   const main = site.accepted(await named());
   assert.deepEqual(main.others.map((one: any) => one.name).sort(), ["9", "Fix_#12+a@b", "caf\u00e9", "feature/map-layers", "login", "x".repeat(64), "夜间模式"].sort());
-  assert.deepEqual(Object.keys(main.others[0]).sort(), ["client", "name", "savedAt", "version"]);
+  assert.deepEqual(Object.keys(main.others[0]).sort(), ["client", "name", "paired", "savedAt", "version"]);
   assert.equal(main.others.find((one: any) => one.name === "login").version, 2);
   const none = site.accepted(await named("other"));
   assert.deepEqual([none.name, none.version, none.others.length], ["other", 0, 8]);
@@ -385,12 +404,14 @@ test("handoffs from before they had names are still there", async () => {
   const { iv, body } = await lock(site.env, ["agentkeystay/handoff/v1", ...place], "From before");
   old.prepare("INSERT INTO handoffs (repository_id, version, repository, client, saved_at, used_at, size, iv, body) VALUES (?, ?, ?, ?, ?, ?, 11, ?, ?)").run(...place, saved, iv, body);
   old.exec(await sql("0004"));
+  old.exec("CREATE TABLE records (kind TEXT, expires_at INTEGER); CREATE INDEX records_expiry ON records (expires_at)");
+  old.exec(await sql("0005"));
   const rows = old.prepare("SELECT * FROM handoffs").all() as Record<string, string | number>[];
   assert.deepEqual(rows.map((row) => [row.name, row.version]), [["main", 1]]);
   await site.db.prepare(`INSERT INTO handoffs (${Object.keys(rows[0]!)}) VALUES (${Object.keys(rows[0]!).map(() => "?")})`).bind(...Object.values(rows[0]!)).run();
   const token = await access();
   const found = site.accepted(await read(token));
-  assert.deepEqual([found.text, found.version, found.client, found.savedAt], ["From before", 1, "Desk", saved]);
+  assert.deepEqual([found.text, found.version, found.client, found.paired, found.savedAt], ["From before", 1, "Desk", true, saved]);
   assert.equal(site.accepted(await save(token, "From now", 1)).version, 2);
 });
 

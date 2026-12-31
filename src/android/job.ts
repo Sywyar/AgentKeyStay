@@ -44,14 +44,14 @@ export async function verifyJob(env: Env, token: string | null): Promise<Job> {
   const [header = "", body = "", signature = "", ...rest] = (token ?? "").split(".");
   if (!token || token.length > 16_384 || rest.length) throw invalid();
   const { alg, kid, crit } = part(header);
-  const { iss, aud, exp, nbf, repository, repository_id: repositoryId, ref, sha, workflow_sha: workflowSha, runner_environment: runner, run_id: run } = part(body);
+  const { iss, aud, exp, nbf, repository, repository_id: repositoryId, ref, sha, workflow_sha: workflowSha, job_workflow_sha: jobSha, runner_environment: runner, run_id: run } = part(body);
   if (alg !== "RS256" || typeof kid !== "string" || crit !== undefined || iss !== ISSUER || aud !== siteOrigin(env)) throw invalid();
   if (!isId(repositoryId) || !isId(run) || typeof repository !== "string" || typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) throw invalid();
   const bytes = decode(signature);
   if (!bytes || !(await crypto.subtle.verify("RSASSA-PKCS1-v1_5", await publicKey(kid), bytes, utf8(`${header}.${body}`)))) throw invalid();
   const at = now();
   if (typeof exp !== "number" || exp <= at || typeof nbf !== "number" || nbf > at + 60) throw invalid();
-  // The workflow file has to come from the tagged commit as well, and GitHub's own machines have to run it.
-  if (typeof ref !== "string" || !ref.startsWith("refs/tags/") || workflowSha !== sha || runner !== "github-hosted") throw new Refused(403, "tag_run_only");
+  // The workflow file has to come from the tagged commit as well, also one that it calls, and GitHub's own machines have to run it.
+  if (typeof ref !== "string" || !ref.startsWith("refs/tags/") || workflowSha !== sha || (jobSha !== undefined && jobSha !== sha) || runner !== "github-hosted") throw new Refused(403, "tag_run_only");
   return { repository, repositoryId: Number(repositoryId), tag: ref.slice(10), commit: sha, run };
 }

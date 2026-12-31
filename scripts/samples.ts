@@ -60,7 +60,7 @@ export function samples(lang: Language): Record<string, () => string> {
   const ctx = (path: string): ManageContext => ({ ...page(path), now, off: false, pushKey: true, github: true, origin: "https://keys.example.com", android: null });
   const android = { id: "com.example.weather", repository: "lin/weather-app" };
   const build = change({ type: "android.package", action: "package", deviceId: null, run: "18273645501", client: "GitHub Actions", duration: 900, reason: "" }, { tag: "android-v1.4.1", permissions: ["package"], app: { ...android, version: "1.4.1", build: 27, digest: token } });
-  const version = (n: number, over: Partial<Version> = {}): Version => ({ repositoryId: 1, name: "main", version: n, repository: "lin/weather-app", client: n % 3 ? base.client : "ChatGPT", savedAt: now - (12 - n) * 40000 - 600, ...over });
+  const version = (n: number, over: Partial<Version> = {}): Version => ({ repositoryId: 1, name: "main", version: n, repository: "lin/weather-app", client: n % 3 ? base.client : "ChatGPT", paired: n % 3 !== 0, savedAt: now - (12 - n) * 40000 - 600, ...over });
   const versions = [12, 11, 10, 9].map((n) => version(n));
   const handoffs = [versions[0]!, version(4, { name: "feature/map-layers", savedAt: now - 9000 }), version(2, { name: "login", savedAt: now - 4e5 }), version(3, { repositoryId: 2, repository: "lin/notes", savedAt: now - 2e5 }), version(41, { repositoryId: 3, repository: "lin/a-new-project", client: devices[1]!.name, savedAt: now - 3e6 })];
   const note = zh
