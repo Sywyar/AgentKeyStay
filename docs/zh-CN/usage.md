@@ -348,7 +348,7 @@ npx skills remove agentkeystay -g        # 移除
 
 ## 全部命令
 
-`git keystay --help` 列出所有选项。`setup`、`upgrade`、`android`、`pair` 和新环境里的第一次 `request` 用 `npx agentkeystay` 运行，并且不要在仓库文件夹里运行。
+单独运行 `git keystay` 会列出所有选项。`setup`、`upgrade`、`android`、`pair` 和新环境里的第一次 `request` 用 `npx agentkeystay` 运行，并且不要在仓库文件夹里运行。
 
 | 命令 | 用途 | 由谁运行 |
 | --- | --- | --- |

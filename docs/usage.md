@@ -348,7 +348,7 @@ Grants, old versions and records end by themselves. These things do not:
 
 ## Commands
 
-`git keystay --help` shows every option. `setup`, `upgrade`, `android`, `pair` and the first `request` in a new environment start with `npx agentkeystay` instead, outside of any repository.
+`git keystay` without a command shows every option. `setup`, `upgrade`, `android`, `pair` and the first `request` in a new environment start with `npx agentkeystay` instead, outside of any repository.
 
 | Command | Use | Run by |
 | --- | --- | --- |

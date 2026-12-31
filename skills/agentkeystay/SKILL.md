@@ -21,7 +21,7 @@ git config agentkeystay.server
 
 ## Run the program
 
-Run `git keystay COMMAND` in the folder of the repository. `git keystay --help` lists every option. If it differs from this text, follow it.
+Run `git keystay COMMAND` in the folder of the repository. `git keystay` alone lists every command and option. If it differs from this text, follow it.
 
 Do not use `npx` inside a repository. It could start a program that the repository brings along.
 

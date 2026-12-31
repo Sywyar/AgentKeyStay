@@ -371,6 +371,10 @@ test("every command works through Git, from any folder of the repository", async
   await mkdir(sub, { recursive: true });
   await writeFile(join(sub, "notes.md"), "Saved from below");
   const keystay = (folder: string, ...args: string[]) => run("git", ["keystay", ...args], cloud.env, folder);
+  // Git answers "git keystay --help" by itself and shows only what the short form stands for.
+  const help = await keystay(sub);
+  assert.equal(help.code, 0);
+  assert.match(help.out, /^agentkeystay wait CODE$/m);
   assert.match((await keystay(sub, "handoff", "alias", "--save", "notes.md")).out, /^Saved as version 1/);
   assert.equal((await keystay(cloud.clone, "handoff", "alias")).out, "Saved from below\n");
   // Git sets a folder of its own for another working tree.
