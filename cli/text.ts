@@ -66,6 +66,7 @@ agentkeystay apk UNSIGNED.apk SIGNED.apk --server ADDRESS
   owner to approve it. The job needs the permission id-token: write.`,
   unexpected: (type: string) => `unexpected error (${type}). Nothing was signed.`,
   cancelled: "Cancelled.",
+  oldNode: (found: string) => `Node.js 24 or later is needed, and this is ${found}. Nothing has changed.`,
   needsTerminal: "Run this command yourself in a terminal. It handles access to your Cloudflare account, which no agent should see.",
 
   service: {
@@ -378,6 +379,7 @@ agentkeystay apk 未签名.apk 已签名.apk --server 地址
   任务需要 id-token: write 权限。`,
   unexpected: (type) => `意外错误（${type}）。没有签署任何内容。`,
   cancelled: "已取消。",
+  oldNode: (found) => `需要 Node.js 24 或更新版本，这里是 ${found}。什么都没有改变。`,
   needsTerminal: "请亲自在终端里运行这个命令。它会用到你的 Cloudflare 账号权限，不能让 Agent 接触。",
 
   service: {

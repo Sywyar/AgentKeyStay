@@ -535,8 +535,10 @@ test("setup refuses to run where no person is at the terminal", async (t) => {
   const folder = await mkdtemp(join(tmpdir(), "aks-setup-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
   await bundleCli({ outfile: join(folder, "dist", "cli.mjs") });
-  const start = () => spawnSync(process.execPath, [join(folder, "dist", "cli.mjs"), "setup"], { encoding: "utf8", input: "", env: { PATH: process.env.PATH, LC_ALL: "C.UTF-8" } });
+  const start = (...before: string[]) => spawnSync(process.execPath, [...before, join(folder, "dist", "cli.mjs"), "setup"], { encoding: "utf8", input: "", env: { PATH: process.env.PATH, LC_ALL: "C.UTF-8" } });
   assert.match(start().stderr, /Parts of the program are missing/);
+  const old = start("--import", 'data:text/javascript,Object.defineProperty(process, "versions", { value: { ...process.versions, node: "22.24.0" } })');
+  assert.deepEqual([old.status, old.stderr], [1, "AgentKeyStay: Node.js 24 or later is needed, and this is 22.24.0. Nothing has changed.\n"]);
   await cp(new URL("../migrations", import.meta.url).pathname, join(folder, "migrations"), { recursive: true });
   await writeFile(join(folder, "dist", "worker.js"), "");
   const { status, stderr, stdout } = start();

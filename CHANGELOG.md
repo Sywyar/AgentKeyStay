@@ -8,6 +8,10 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rele
 
 - The overview of a new service leads from the first passkey through GitHub and the first computer to the first signed commit, and shows the next step when you come back from another tab or a terminal
 
+### Changed
+
+- `setup`, `upgrade`, `android`, `pair` and `request` say that they need Node.js 24 instead of starting on an older version
+
 ## [0.1.2] - 2027-01-01
 
 ### Added

@@ -20,9 +20,16 @@ import { version } from "./version.ts";
 process.env.NoDefaultCurrentDirectoryInExePath = "1";
 
 async function atTerminal<T>(change: (options: T, ...rest: [ReturnType<typeof openTerminal>, ReturnType<typeof loadRelease>]) => Promise<void>, options: T): Promise<void> {
+  requireNode();
   const release = loadRelease();
   const terminal = openTerminal();
   await change(options, terminal, release).finally(terminal.close);
+}
+
+/** For the commands that people start with npx, which does not check this itself. What Git starts keeps working. */
+function requireNode(): void {
+  const { node } = process.versions;
+  if (Number(node.split(".")[0]) < 24) throw new Problem(text.oldNode(node));
 }
 
 const value = { type: "string" } as const;
@@ -41,11 +48,13 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     await atTerminal((options: typeof values, terminal, release) => android(positionals, options, terminal, release), values);
   },
   async pair(args) {
+    requireNode();
     const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { server: value, name: value, global: flag } });
     await pair(positionals, values);
   },
   unpair: (args) => unpair(parseArgs({ args, options: { server: value } }).values),
   async request(args) {
+    requireNode();
     const options = { server: value, repo: value, branch: value, hours: value, reason: value, name: value, push: flag, workflow: flag, handoff: flag };
     const { positionals, values } = parseArgs({ args, allowPositionals: true, options });
     await request(positionals, values);
