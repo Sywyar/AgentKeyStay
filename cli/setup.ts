@@ -4,7 +4,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validIdentity, type Identity } from "../src/git/object.ts";
-import { cloudflare, CloudflareError, NEW_TOKEN_PAGE, TOKENS_PAGE, type Cloudflare } from "./cloudflare.ts";
+import { authorize } from "./authorize.ts";
+import { cloudflare, CloudflareError, type Cloudflare } from "./cloudflare.ts";
 import { gitText } from "./git.ts";
 import { Problem } from "./service.ts";
 import type { Terminal } from "./terminal.ts";
@@ -244,42 +245,31 @@ export async function answers(origin: string, terminal: Terminal): Promise<boole
   return false;
 }
 
-/** Has the owner create a token, changes one service with it, and waits until the token is deleted again. */
-export async function withToken(name = "agentkeystay", terminal: Terminal, change: (target: Target, account: string) => Promise<string>): Promise<void> {
+/** Has the owner approve access to the Cloudflare account, changes one service with it, and gives the access back. */
+export async function withAccess(name = "agentkeystay", terminal: Terminal, change: (target: Target, account: string) => Promise<string>): Promise<void> {
   const t = text.setup;
   if (!/^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$/.test(name)) throw new Problem(t.badName);
 
-  terminal.say(t.step(1, t.tokenTitle) + "\n" + t.tokenHow(NEW_TOKEN_PAGE));
-  terminal.browse(NEW_TOKEN_PAGE);
-  const token = await terminal.askHidden(t.token);
-  if (!/^[\w-]{20,}$/.test(token)) throw new Problem(t.notToken);
-  const api = cloudflare(token);
-  const accounts = await api<Named[]>("GET", "/accounts?per_page=50");
+  terminal.say(t.step(1, text.cloudflare.title));
+  const access = await authorize(terminal);
   let last: string;
   try {
-    if (!accounts.length) throw new Problem(t.noAccount);
+    const api = cloudflare(access.token);
+    const accounts = await api<Named[]>("GET", "/accounts?per_page=50");
+    if (!accounts.length) throw new Problem(text.cloudflare.noAccount);
     const account = await choose(terminal, t.account, accounts);
     const zones = await api<Named[]>("GET", `/zones?account.id=${account.id}&status=active&per_page=50`);
     last = await change({ api, account: account.id, name, script: `/accounts/${account.id}/workers/scripts/${name}`, zones }, account.name);
-  } catch (error) {
-    terminal.say(`\n${t.leftToken}\n  ${TOKENS_PAGE}\n`);
-    throw error;
+  } finally {
+    // It could replace the whole service, so it should not outlive the change. This also runs after Ctrl+C.
+    terminal.say("  " + ((await access.end()) ? text.cloudflare.ended : text.cloudflare.notEnded));
   }
-
-  // The token could replace the whole service, so it should not outlive the change.
-  terminal.say(t.step(3, t.deleteTitle) + "\n" + t.deleteHow(TOKENS_PAGE));
-  terminal.browse(TOKENS_PAGE);
-  const refused = () => api("GET", "/accounts?per_page=5").then(() => false, (error) => error instanceof CloudflareError);
-  // The change is made, so its result has to appear even after Ctrl+C.
-  const gone = await terminal.waitFor(t.deleteWait, refused).catch(() => false);
-  terminal.say("  " + (gone ? t.deleted : t.kept));
-
   // Last, so that it is the only thing left to do.
   terminal.say(last);
 }
 
 export const setup = (options: { name?: string; recover?: boolean }, terminal: Terminal, release: Release): Promise<void> =>
-  withToken(options.name, terminal, async (target, account) => {
+  withAccess(options.name, terminal, async (target, account) => {
     const t = text.setup;
     const { name } = target;
     const service = await findService(target);
@@ -316,7 +306,7 @@ export const setup = (options: { name?: string; recover?: boolean }, terminal: T
   });
 
 export const upgrade = (options: { name?: string }, terminal: Terminal, release: Release): Promise<void> =>
-  withToken(options.name, terminal, async (target) => {
+  withAccess(options.name, terminal, async (target) => {
     const t = text.setup;
     const service = await findService(target);
     if (!service) throw new Problem(t.noService(target.name));

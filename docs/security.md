@@ -37,6 +37,7 @@ Agents, temporary environments, repository contents and the network are not trus
 | Records are written straight into the database | Grants, computers, passkeys and rules carry an authentication code made with a secret that only the Worker has. Invalid records are rejected and reported |
 | Someone reads the database | Handoffs are encrypted with a secret that only the Worker has. Each text is tied to its repository, name, version, author and time, so it cannot be changed or moved |
 | Someone else gets hold of the link for adding a device | A passkey made with it does nothing until you confirm it on the device that shows the link, with your own passkey and the same code on both. The link takes one answer and ends after 10 minutes |
+| `setup` or `upgrade` gets access to your Cloudflare account | You approve a short list of permissions in the browser. Cloudflare sends its answer straight to your computer, where it only works together with a value that the program keeps to itself. The project never gets it. The access ends with the command, or at the latest after an hour |
 | A stranger claims a new deployment | Registering the first passkey needs the one-time setup link |
 
 ## Known limits
@@ -81,7 +82,7 @@ A rule set to automatic approves without you, and the log is where you find out.
 
 The service requires the passkey to confirm that it verified you, but it cannot see how. Some password managers may confirm this while they are unlocked, without asking again. An agent that controls your browser could then approve a request. If agents can use your browser, register a passkey from your device or a security key that asks every time.
 
-A program on your computer can also start a passkey check itself, without a browser and with a text of its own choice. Confirm only checks that you have just started yourself. If one appears out of nowhere, cancel it.
+A program on your computer can also start a passkey check itself, without a browser and with a text of its own choice. Confirm only checks that you have just started yourself. If one appears out of nowhere, cancel it. The same goes for Cloudflare's page that asks whether AgentKeyStay may access your account: any program on your computer can open it under that name.
 
 ### A misled agent can show you the wrong page
 
@@ -106,7 +107,7 @@ The log is stored in the same Cloudflare account as the service. Someone who con
 ## Recommendations
 
 - Turn on two-factor authentication for Cloudflare and GitHub.
-- Do not give agents Cloudflare credentials or connectors that can deploy Workers or edit the database. Delete the token that `setup` asked for as soon as it is done.
+- Do not give agents Cloudflare credentials or connectors that can deploy Workers or edit the database. The access that you approve for `setup` ends with the command.
 - Protect default and release branches with GitHub rulesets, and tags if they start a release.
 - Run `npx agentkeystay` outside of repositories, and `git keystay` inside.
 - Let the GitHub App access only the repositories you need.
@@ -129,7 +130,7 @@ Sign in with another passkey and remove the lost one.
 
 ### You lost every passkey
 
-Run `npx agentkeystay setup --recover` on a trusted computer. With a new Cloudflare token, it removes all passkeys, ends all sessions and creates a new one-time setup link. Paired computers, rules and the signing key stay. This is why the Cloudflare account must be well protected.
+Run `npx agentkeystay setup --recover` on a trusted computer. After you approve access to Cloudflare, it removes all passkeys, ends all sessions and creates a new one-time setup link. Paired computers, rules and the signing key stay. This is why the Cloudflare account must be well protected.
 
 ### Replacing the signing key
 

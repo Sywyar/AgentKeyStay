@@ -1,10 +1,12 @@
 // A stand-in for the parts of Cloudflare that the setup and upgrade commands use. It runs what was uploaded.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
 type Binding = { type: string; name: string; text?: string; id?: string; key_base64?: string; format?: string; algorithm?: object; usages?: string[] };
 type Failure = { status: number; code: number; message: string };
-export const TOKEN = "cfut_" + "t".repeat(40);
+export const TOKEN = "cfoat_" + "t".repeat(40);
+const online = globalThis.fetch; // Tests replace the global one.
 
 // Cloudflare hands the keys over ready to use. Miniflare cannot, so this small module imports them the same way.
 const wrapper = `import app from "./worker.js";
@@ -27,7 +29,12 @@ export async function fakeCloudflare() {
     domains: [] as { hostname: string; service: string }[],
     reachable: { free: false, domain: null as string | null },
     schedules: [] as object[],
-    tokenDeleted: false,
+    /** What the owner does in the browser, and what Cloudflare then gives. */
+    owner: "approves" as "approves" | "denies" | "leaves out a permission",
+    /** True from the approval until the access is given back. */
+    access: false,
+    /** What the browser was asked to open. */
+    asked: null as URLSearchParams | null,
     uploads: 0,
     calls: [] as string[],
     /** Answers a call in place of the API: with a failure, or "lost" for a connection that breaks. */
@@ -53,7 +60,7 @@ export async function fakeCloudflare() {
     state.calls.push(call);
     const early = state.before?.(call);
     if (early) throw early;
-    if (request.headers.get("Authorization") !== "Bearer " + TOKEN || state.tokenDeleted) throw { status: 403, code: 9109, message: "Invalid access token" };
+    if (request.headers.get("Authorization") !== "Bearer " + TOKEN || !state.access) throw { status: 403, code: 9109, message: "Invalid access token" };
     const body = request.headers.get("Content-Type")?.startsWith("application/json") ? ((await request.json()) as any) : null;
     const [, worker, part] = /^\/accounts\/acc1\/workers\/scripts\/([\w-]+)(\/\w+)?$/.exec(path) ?? [];
     if (worker) {
@@ -115,10 +122,43 @@ export async function fakeCloudflare() {
     throw { status: 404, code: 7003, message: "No route for " + call };
   }
 
+  /** In place of the browser: the owner answers, and Cloudflare names the address that opens next. */
+  function visit(address: string): string {
+    const { origin, pathname, searchParams } = new URL(address);
+    assert.equal(origin + pathname, "https://dash.cloudflare.com/oauth2/auth");
+    state.asked = searchParams;
+    const next = new URL(searchParams.get("redirect_uri")!);
+    if (state.owner === "denies") next.searchParams.set("error", "access_denied");
+    else next.searchParams.set("code", "code1");
+    next.searchParams.set("state", searchParams.get("state")!);
+    return next.href;
+  }
+
+  async function oauth(request: Request): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    state.calls.push(`${request.method} ${pathname}`);
+    const early = state.before?.(`${request.method} ${pathname}`);
+    if (early === "lost") throw new TypeError("fetch failed");
+    const form = new URLSearchParams(await request.text());
+    if (form.get("client_id") !== state.asked?.get("client_id")) return Response.json({ error: "invalid_client" }, { status: 401 });
+    if (pathname === "/oauth2/revoke") {
+      if (form.get("token") === TOKEN) state.access = false;
+      return new Response(null, { status: 200 });
+    }
+    const proof = createHash("sha256").update(form.get("code_verifier")!).digest("base64url");
+    const right = form.get("grant_type") === "authorization_code" && form.get("code") === "code1" && proof === state.asked.get("code_challenge") && form.get("redirect_uri") === state.asked.get("redirect_uri");
+    if (!right || early) return Response.json({ error: "invalid_grant" }, { status: 400 });
+    state.access = true;
+    const scopes = state.asked.get("scope")!.split(" ");
+    return Response.json({ access_token: TOKEN, token_type: "bearer", expires_in: 3599, scope: scopes.slice(state.owner === "approves" ? 0 : 1).join(" ") });
+  }
+
   /** In place of the global fetch. */
   async function handle(input: unknown, init?: RequestInit): Promise<Response> {
     const request = new Request(input as string, { ...init, signal: null });
     const { hostname } = new URL(request.url);
+    if (hostname === "127.0.0.1") return online(request);
+    if (hostname === "dash.cloudflare.com") return oauth(request);
     if (hostname === "api.cloudflare.com")
       return api(request).then((result) => Response.json({ success: true, errors: [], result }), (error) => {
         if (error === "lost") throw new TypeError("fetch failed");
@@ -130,5 +170,5 @@ export async function fakeCloudflare() {
     const response = await mf.dispatchFetch(request.url, { method: request.method, headers: Object.fromEntries(request.headers), body: request.method === "GET" ? undefined : await request.text(), redirect: "manual" });
     return new Response(await response.text(), { status: response.status, headers: [...response.headers] as [string, string][] });
   }
-  return { state, database, handle, stop: () => mf.dispose() };
+  return { state, database, handle, visit, stop: () => mf.dispose() };
 }

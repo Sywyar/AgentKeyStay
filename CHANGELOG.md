@@ -15,7 +15,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rele
 - Connection to GitHub through a private app that you create and own
 - Signing of commits, including merges, rebases, and the first commit of an empty repository
 - Push tokens for a single repository, and signed tags that never replace an existing one
-- `agentkeystay setup`, which creates the service in your Cloudflare account, continues after an interruption, and recovers from lost passkeys
+- `agentkeystay setup`, which creates the service in your Cloudflare account after you approve access in the browser, continues after an interruption, and recovers from lost passkeys
 - `agentkeystay upgrade`, which replaces the code of a service and keeps its keys, settings and records
 - `agentkeystay pair`, which sets up plain `git commit` on a computer, for all repositories or for the folders you name, and `agentkeystay unpair`, which puts the earlier Git settings back
 - `git keystay`, which runs every command in a repository without `npx`

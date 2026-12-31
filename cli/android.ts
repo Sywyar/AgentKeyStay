@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitText } from "./git.ts";
 import { Problem } from "./service.ts";
-import { agreed, answers, choose, findService, renew, withToken, type Release } from "./setup.ts";
+import { agreed, answers, choose, findService, renew, withAccess, type Release } from "./setup.ts";
 import type { Terminal } from "./terminal.ts";
 import { text } from "./text.ts";
 
@@ -74,7 +74,7 @@ export async function android([path, ...rest]: string[], options: { name?: strin
   const repository = await askFor(terminal, t.repository, /^[A-Za-z0-9-]{1,39}\/[\w.-]{1,100}$/, t.badRepository);
   terminal.say(t.summary(app, repository, name, certificate.fingerprint256));
 
-  await withToken(options.name, terminal, async (target) => {
+  await withAccess(options.name, terminal, async (target) => {
     const service = await findService(target);
     if (!service) throw new Problem(text.setup.noService(target.name));
     terminal.say(text.setup.step(2, t.title(service.origin)));

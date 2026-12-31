@@ -2,6 +2,7 @@
 type Named = { name: string; email: string };
 
 const en = {
+  lang: "en",
   help: `agentkeystay setup [--name NAME] [--recover]
 
   Creates the service in your Cloudflare account. Run it yourself, not through an agent.
@@ -237,7 +238,19 @@ agentkeystay apk UNSIGNED.apk SIGNED.apk --server ADDRESS
   },
 
   cloudflare: {
-    refused: "Cloudflare refused the token. Run the command again, and leave all permissions in the form as they are.",
+    title: "Allow access to Cloudflare",
+    how: (url: string) => `  Your browser opens Cloudflare. Approve there, and the command goes on by itself.\n\n  ${url}\n`,
+    waiting: "Waiting for the browser. If its last page does not open, paste the address of that page here",
+    wrongAddress: "This is not the whole address of the last page.",
+    approvedPage: "Approved. Continue in the terminal.",
+    deniedPage: "Not approved. Nothing was changed.",
+    denied: "You did not approve the access. Nothing was changed.",
+    failed: "Cloudflare did not give access. Nothing was changed. Run the command again.",
+    incomplete: "Cloudflare did not give all permissions. Nothing was changed. Run the command again and approve all of them.",
+    noAccount: "Cloudflare did not give access to an account.",
+    ended: "Access to Cloudflare ended",
+    notEnded: "The access to Cloudflare could not be ended now. It ends by itself within an hour.",
+    refused: "Cloudflare refused this. Run the command again, and check that your role in the account may change Workers.",
     unknown: "unknown error",
     noAnswer: "No usable answer from Cloudflare. Run the same command again in a moment. It continues where it stopped.",
   },
@@ -245,15 +258,9 @@ agentkeystay apk UNSIGNED.apk SIGNED.apk --server ADDRESS
   setup: {
     incomplete: "Parts of the program are missing. Start it with: npx agentkeystay setup",
     badName: "The name can only have lowercase letters, digits and hyphens.",
-    step: (number: number, title: string) => `\n[${number}/3] ${title}\n`,
+    step: (number: number, title: string) => `\n[${number}/2] ${title}\n`,
     number: "Number",
 
-    tokenTitle: "Create a Cloudflare token",
-    tokenHow: (url: string) => `  The form that opens in your browser is filled in already.
-  Choose "Continue to summary", then "Create Token", and copy the token.\n\n  ${url}\n`,
-    token: "Paste the token (it stays hidden)",
-    notToken: "This is not a Cloudflare token.",
-    noAccount: "The token has no access to an account.",
     account: "Account",
 
     createTitle: "Create the service",
@@ -286,15 +293,6 @@ agentkeystay apk UNSIGNED.apk SIGNED.apk --server ADDRESS
     notConnected: (host: string) => `${host} could not be connected. If it has a DNS record, remove that in Cloudflare and run the command again.`,
     noCleanup: "The daily cleanup is off.",
 
-    deleteTitle: "Delete the Cloudflare token",
-    deleteHow: (url: string) => `  The service no longer needs the token, but anyone who has it could replace the service.
-  In the list that opens in your browser, find "AgentKeyStay setup".
-  Open the three dots to its right and choose "Delete".\n\n  ${url}\n`,
-    deleteWait: "Waiting until it is deleted. Press Enter to skip.",
-    deleted: "The token is gone.",
-    kept: "The token still works. Delete it later.",
-    leftToken: "The token still works. Use it to try again, or delete it:",
-
     upgradeTitle: (origin: string) => `Upgrade ${origin}`,
     newer: "The service is newer than this program. Run: npx agentkeystay@latest upgrade",
     workerUpgraded: "Worker upgraded, keys and settings kept",
@@ -306,6 +304,7 @@ agentkeystay apk UNSIGNED.apk SIGNED.apk --server ADDRESS
 };
 
 const zh: typeof en = {
+  lang: "zh-CN",
   help: `agentkeystay setup [--name 名称] [--recover]
 
   在你的 Cloudflare 账号中创建服务。请亲自运行，不要交给 Agent。
@@ -539,7 +538,19 @@ agentkeystay apk 未签名.apk 已签名.apk --server 地址
   },
 
   cloudflare: {
-    refused: "Cloudflare 拒绝了这个令牌。请重新运行命令，表单里的权限保持原样。",
+    title: "授权访问 Cloudflare",
+    how: (url) => `  浏览器会打开 Cloudflare，在那里同意后，命令会自动继续。\n\n  ${url}\n`,
+    waiting: "正在等待浏览器。如果最后的页面打不开，把它的地址粘贴到这里",
+    wrongAddress: "这不是最后那个页面的完整地址。",
+    approvedPage: "已授权，请回到命令行",
+    deniedPage: "没有授权，什么都没有改变",
+    denied: "你没有同意授权，什么都没有改变。",
+    failed: "Cloudflare 没有给出授权，什么都没有改变。请重新运行命令。",
+    incomplete: "Cloudflare 没有给出全部权限，什么都没有改变。请重新运行命令，并同意全部权限。",
+    noAccount: "Cloudflare 没有授权访问任何账号。",
+    ended: "Cloudflare 授权已撤销",
+    notEnded: "暂时无法撤销 Cloudflare 授权，它会在一小时内自动失效。",
+    refused: "Cloudflare 拒绝了这次操作。请重新运行命令，并确认你在这个账号里可以修改 Worker。",
     unknown: "未知错误",
     noAnswer: "没有收到 Cloudflare 的有效响应。请稍后重新运行同样的命令，会从中断处继续。",
   },
@@ -547,15 +558,9 @@ agentkeystay apk 未签名.apk 已签名.apk --server 地址
   setup: {
     incomplete: "程序文件不完整，请这样启动：npx agentkeystay setup",
     badName: "名称只能包含小写字母、数字和连字符。",
-    step: (number, title) => `\n[${number}/3] ${title}\n`,
+    step: (number, title) => `\n[${number}/2] ${title}\n`,
     number: "编号",
 
-    tokenTitle: "创建 Cloudflare 令牌",
-    tokenHow: (url) => `  浏览器会打开已经填好的表单。
-  点“继续以显示摘要”（Continue to summary），再点“创建令牌”（Create Token），然后复制令牌。\n\n  ${url}\n`,
-    token: "粘贴令牌（不会显示）",
-    notToken: "这不是 Cloudflare 令牌。",
-    noAccount: "这个令牌不能访问任何账号。",
     account: "账号",
 
     createTitle: "创建服务",
@@ -587,14 +592,6 @@ agentkeystay apk 未签名.apk 已签名.apk --server 地址
     addressLate: "地址还没有响应，新地址可能需要几分钟才能生效。",
     notConnected: (host) => `无法连接 ${host}。如果它已有 DNS 记录，请先在 Cloudflare 上删除，再重新运行命令。`,
     noCleanup: "每日清理没有启用。",
-
-    deleteTitle: "删除 Cloudflare 令牌",
-    deleteHow: (url) => `  服务已经不需要这个令牌了，但拿到它的人可以替换整个服务。
-  浏览器会打开令牌列表，找到“AgentKeyStay setup”，点它右侧的三点图标，选“删除”（Delete）。\n\n  ${url}\n`,
-    deleteWait: "正在等待令牌被删除，按回车可以跳过。",
-    deleted: "令牌已失效。",
-    kept: "令牌仍然有效，记得稍后删除。",
-    leftToken: "令牌仍然有效，可以用来重试，不用时请删除：",
 
     upgradeTitle: (origin) => `更新 ${origin}`,
     newer: "服务的版本比这个程序新，请运行：npx agentkeystay@latest upgrade",

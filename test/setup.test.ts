@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, before, beforeEach, mock, test } from "node:test";
-import { NEW_TOKEN_PAGE } from "../cli/cloudflare.ts";
 import { android, keysIn, readKeystore } from "../cli/android.ts";
 import { setup, upgrade, type Release } from "../cli/setup.ts";
 import { openTerminal, type Terminal } from "../cli/terminal.ts";
@@ -17,6 +16,7 @@ import { keyLine } from "../src/git/ssh.ts";
 import { authenticator, type Authenticator } from "./helpers/authenticator.ts";
 import { fakeCloudflare, TOKEN } from "./helpers/cloudflare.ts";
 
+const online = globalThis.fetch;
 let release: Release;
 let cloud: Awaited<ReturnType<typeof fakeCloudflare>>;
 const free = "https://agentkeystay.lin.workers.dev";
@@ -37,9 +37,13 @@ afterEach(async () => {
   await cloud.stop();
 });
 
-/** Answers the questions in order. The token is deleted when the command waits for it, unless told otherwise. */
-async function run(answers: string[], options: Parameters<typeof setup>[0] = {}, token = TOKEN, atEnd: "delete" | "skip" | "cancel" | "offline" = "delete", command: typeof setup = setup) {
-  cloud.state.tokenDeleted = false;
+/** Goes where Cloudflare sends the browser. What it returns is pasted instead. */
+type Browser = (address: string) => Promise<string | void>;
+let page = "";
+const comesBack: Browser = async (address) => void (page = await (await fetch(address)).text());
+
+/** Answers the questions in order. */
+async function run(answers: string[], options: Parameters<typeof setup>[0] = {}, command: typeof setup = setup, browser: Browser = comesBack) {
   let text = "";
   const left = [...answers];
   const next = (question: string) => {
@@ -47,24 +51,20 @@ async function run(answers: string[], options: Parameters<typeof setup>[0] = {},
     assert.ok(left.length, "unexpected question: " + question);
     return left.shift()!;
   };
+  let visited: Promise<string | void> | undefined;
   const terminal: Terminal = {
     say: (line) => void (text += line + "\n"),
-    waitFor: async (note, check) => {
-      text += note + "\n";
-      assert.equal(await check(), false, "the token works until it is deleted");
-      if (atEnd === "cancel") throw new Error("Cancelled.");
-      cloud.state.tokenDeleted = atEnd === "delete";
-      if (atEnd === "offline") cloud.state.before = () => "lost";
-      return check();
-    },
     ask: async (question, fallback = "") => next(question) || fallback,
-    askHidden: async (question) => ((text += question + "\n"), question.startsWith("Password") ? PASSWORD : token),
-    browse: () => {},
+    askHidden: async (question) => ((text += question + "\n"), PASSWORD),
+    askUnless: (question, other) => ((text += question + "\n"), Promise.race([other, visited!.then((typed) => typed ?? new Promise<string>(() => {}))])),
+    browse: (url) => void (visited = browser(cloud.visit(url))),
     pause: async () => {},
     close: () => {},
   };
   const problem = await command(options, terminal, release).then(() => null, (error: Error) => error.message);
-  assert.ok(!text.includes(TOKEN) && !problem?.includes(TOKEN), "the token is never shown");
+  await visited; // The page has to arrive, whatever the program does next.
+  assert.ok(!text.includes(TOKEN) && !problem?.includes(TOKEN), "the access is never shown");
+  assert.equal(cloud.state.access, false, "the access is always given back");
   return { text, problem, unused: left, link: /https:\/\/\S+\/setup#[\w-]{43}/.exec(text)?.[0] };
 }
 /** The password that every keystore here has. */
@@ -91,8 +91,8 @@ test("setup creates a service that accepts the first passkey from the link", asy
   assert.deepEqual(done.unused, []);
   assert.equal(new URL(done.link!).origin, free);
   assert.doesNotMatch(done.text, /ssh-ed25519/, "the public key is only on the page");
-  // One thing at a time: the link comes when the token is dealt with, and nothing follows it.
-  assert.match(done.text, /\[1\/3\][^]*\[2\/3\][^]*\[3\/3\][^]*three dots[^]*The token is gone\.[^]*Done\.[^]*\/setup#[\w-]{43}\s*$/);
+  // One thing at a time: the link comes when the access has ended, and nothing follows it.
+  assert.match(done.text, /\[1\/2\] Allow access[^]*\[2\/2\] Create the service[^]*Access to Cloudflare ended\s+Done\.[^]*\/setup#[\w-]{43}\s*$/);
   assert.equal(done.text.match(/\/setup#/g)!.length, 1);
 
   const answer = await register(done.link!, authenticator({ origin: free }));
@@ -215,14 +215,14 @@ test("an account without a workers.dev name gets one", async () => {
   assert.equal(binding("ORIGIN").text, "https://agentkeystay.lin-example.workers.dev");
 });
 
-test("nothing is created without a yes, a valid identity and a valid token", async () => {
+test("nothing is created without a yes, a valid identity and a role that allows it", async () => {
   const refused = await run(["1", "Lin <b>", "x", "Lin Example", "no address", "Lin Example", "lin@example.com", "n"]);
   assert.match(refused.problem!, /Nothing was created/);
-  assert.match((await run([], {}, "cfut_" + "x".repeat(40))).problem!, /refused the token/);
-  cloud.state.before = () => ({ status: 400, code: 6003, message: "Invalid request headers" });
-  assert.match((await run([])).problem!, /refused the token/);
+  cloud.state.before = (call) => (call.endsWith("/settings") ? { status: 403, code: 10000, message: "Authentication error" } : null);
+  assert.match((await run([])).problem!, /Cloudflare refused this\..*your role/);
   cloud.state.before = null;
-  assert.match((await run([], {}, "hello")).problem!, /not a Cloudflare token/);
+  cloud.state.accounts = [];
+  assert.match((await run([])).problem!, /did not give access to an account/);
   assert.deepEqual([cloud.state.databases.length, cloud.state.uploads], [0, 0]);
 });
 
@@ -240,30 +240,79 @@ test("a missing cleanup does not stop the setup", async () => {
   assert.match(done.text, /daily cleanup is off\. Cloudflare: Too many cron triggers\. \(10072\)/);
 });
 
-test("the link appears whatever happens to the token", async () => {
-  const skipped = await run(create, {}, TOKEN, "skip");
-  assert.match(skipped.text, /still works\. Delete it later/);
-  assert.ok(skipped.link);
-  const cancelled = await run([], {}, TOKEN, "cancel");
-  assert.match(cancelled.text, /still works\. Delete it later/);
-  assert.equal((await register(cancelled.link!, authenticator({ origin: free }))).status, 200);
+test("access is asked for in the browser, for this run only and for no more than needed", async () => {
+  await run(create);
+  const asked = Object.fromEntries(cloud.state.asked!);
+  assert.deepEqual(asked.scope!.split(" "), ["workers-scripts.admin", "d1.write", "account-settings.read", "zone.read", "workers-routes.write"]);
+  assert.match(asked.redirect_uri!, /^http:\/\/127\.0\.0\.1:\d+\/callback$/);
+  assert.match(asked.client_id!, /^[0-9a-f]{32}$/);
+  assert.deepEqual([asked.response_type, asked.code_challenge_method], ["code", "S256"]);
+  for (const one of [asked.state, asked.code_challenge]) assert.match(one!, /^[\w-]{43}$/);
+  assert.match(page, /Approved\. Continue in the terminal\./);
+  await run([]);
+  const again = Object.fromEntries(cloud.state.asked!);
+  assert.notEqual(again.state, asked.state);
+  assert.notEqual(again.code_challenge, asked.code_challenge);
+  await assert.rejects(online(again.redirect_uri + "?state=" + again.state), "nothing listens any more");
 });
 
-test("a token counts as deleted only when Cloudflare refuses it", async () => {
-  const offline = await run(create, {}, TOKEN, "offline");
-  assert.match(offline.text, /still works\. Delete it later/);
-  assert.ok(offline.link);
+test("the answer can be pasted, and only the right one counts", async () => {
+  const done = await run(create, {}, setup, async (address) => address);
+  assert.equal(done.problem, null);
+  assert.ok(done.link);
+
+  // Pages and programs that do not know the state are not heard.
+  let answers: number[] = [];
+  const guessed = await run([], {}, upgrade, async (address) => {
+    const { origin, searchParams } = new URL(address);
+    const right = searchParams.get("state");
+    for (const path of ["/", "/callback", "/callback?code=x", "/callback?code=x&state=" + right!.replace(/.$/, "_"), `/other?code=x&state=${right}`]) answers.push((await fetch(origin + path)).status);
+    await comesBack(address);
+  });
+  assert.equal(guessed.problem, null);
+  assert.deepEqual(answers, [404, 404, 404, 404, 404]);
+});
+
+test("nothing happens without the full approval", async () => {
+  const before = () => [cloud.state.databases.length, cloud.state.uploads];
+  cloud.state.owner = "denies";
+  assert.match((await run([])).problem!, /You did not approve the access\. Nothing was changed/);
+  assert.match(page, /Not approved\. Nothing was changed\./);
+  cloud.state.owner = "leaves out a permission";
+  assert.match((await run([])).problem!, /did not give all permissions/);
+  cloud.state.owner = "approves";
+  cloud.state.before = (call) => (call === "POST /oauth2/token" ? { status: 400, code: 1, message: "x" } : null);
+  assert.match((await run([])).problem!, /did not give access\. Nothing was changed/);
+  cloud.state.before = (call) => (call === "POST /oauth2/token" ? "lost" : null);
+  assert.match((await run([])).problem!, /No usable answer from Cloudflare/);
+  assert.ok(!cloud.state.calls.some((call) => call.includes("/accounts")));
+  assert.deepEqual(before(), [0, 0]);
+});
+
+test("the link appears also when the access cannot be ended", async () => {
+  let lost = 0;
+  cloud.state.before = (call) => {
+    if (call !== "POST /oauth2/revoke") return null;
+    if (++lost === 2) cloud.state.access = false; // Cloudflare ends it by itself later on.
+    return "lost";
+  };
+  const done = await run(create);
+  assert.equal(done.problem, null);
+  assert.match(done.text, /could not be ended now\. It ends by itself within an hour\.\s+Done\./);
+  assert.equal((await register(done.link!, authenticator({ origin: free }))).status, 200);
 });
 
 test("the setup speaks Chinese as well", async () => {
   useLanguage("zh");
   const done = await run(create);
   assert.equal(done.problem, null);
-  assert.match(done.text, /\[1\/3\] 创建 Cloudflare 令牌[^]*\[2\/3\] 创建服务[^]*\[3\/3\] 删除 Cloudflare 令牌[^]*三点图标[^]*令牌已失效[^]*完成。/);
-  // Only names, addresses and the labels of Cloudflare's own buttons stay in English.
-  const rest = done.text.replace(/https:\S+|"?AgentKeyStay setup"?|Continue to summary|Create Token|Lin's Account|Lin Example|lin@example\.com|[\w.-]+\.(dev|com)/g, "");
-  assert.deepEqual([...new Set(rest.match(/[A-Za-z]{3,}/g))].sort(), ["Cloudflare", "Delete", "GitHub", "Worker", "agentkeystay", "passkey"]);
-  assert.match((await run([], {}, "hello")).problem!, /这不是 Cloudflare 令牌/);
+  assert.match(done.text, /\[1\/2\] 授权访问 Cloudflare[^]*\[2\/2\] 创建服务[^]*Cloudflare 授权已撤销[^]*完成。/);
+  assert.match(page, /lang="zh-CN"[^]*已授权，请回到命令行/);
+  // Only names and addresses stay in English.
+  const rest = done.text.replace(/https:\S+|Lin's Account|Lin Example|lin@example\.com|[\w.-]+\.(dev|com)/g, "");
+  assert.deepEqual([...new Set(rest.match(/[A-Za-z]{3,}/g))].sort(), ["Cloudflare", "GitHub", "Worker", "agentkeystay", "passkey"]);
+  cloud.state.owner = "denies";
+  assert.match((await run([])).problem!, /你没有同意授权/);
 });
 
 test("the language follows the system and can be chosen", async (t) => {
@@ -279,7 +328,7 @@ test("the language follows the system and can be chosen", async (t) => {
 });
 
 const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : 1);
-const runUpgrade = (options: Parameters<typeof upgrade>[0] = {}) => run([], options, TOKEN, "delete", upgrade);
+const runUpgrade = (options: Parameters<typeof upgrade>[0] = {}) => run([], options, upgrade);
 /** A later release with another page title and one more table. */
 const later = () => ({ version: "1.10.0", worker: release.worker.replaceAll("Your signing service", "Your upgraded service"), migrations: [...release.migrations, { name: "9999.sql", sql: "CREATE TABLE extra (id INTEGER PRIMARY KEY) STRICT;" }] });
 const migrated = async () => (await (await cloud.database()).prepare("SELECT name FROM migrations ORDER BY name").all<{ name: string }>()).results.map((row) => row.name);
@@ -304,7 +353,7 @@ test("an upgrade replaces the code and keeps every key, setting and record", asy
   assert.equal(cloud.state.schedules.length, 1);
   assert.match(await (await cloud.handle(free + "/", {})).text(), /Your upgraded service/);
   assert.equal((await cloud.handle(free + "/manage", { headers: { Cookie: cookie } })).status, 200, "the records are still valid");
-  assert.match(done.text, /\[2\/3\] Upgrade https:[^]*keys and settings kept[^]*\[3\/3\][^]*The token is gone\.\s+Done\. https:\S+ is up to date\.\s*$/);
+  assert.match(done.text, /\[2\/2\] Upgrade https:[^]*keys and settings kept[^]*Access to Cloudflare ended\s+Done\. https:\S+ is up to date\.\s*$/);
   assert.equal(done.link, undefined);
   const upload = cloud.state.calls.findIndex((call) => /^PUT .*\/scripts\/agentkeystay$/.test(call));
   assert.ok(cloud.state.calls.findLastIndex((call) => call.endsWith("/query")) < upload, "the tables come before the code");
@@ -323,7 +372,7 @@ test("an upgrade that could lose a key is refused as a whole", async () => {
   };
   const refused = await runUpgrade();
   assert.match(refused.problem!, /SIGNING_KEY cannot be inherited.*10057/);
-  assert.match(refused.text, /The token still works[^]*api-tokens\s*$/);
+  assert.match(refused.text, /Access to Cloudflare ended\s*$/);
   assert.equal(cloud.state.uploads, 1);
 });
 
@@ -375,13 +424,13 @@ test("the key of an app moves from its keystore into the service", async (t) => 
   const { cookie } = await register((await run(create)).link!, authenticator({ origin: free }));
   const kept = structuredClone(cloud.state.bindings!);
   const path = keystore(folder, "release.p12");
-  const add = (answers: string[], ...files: string[]) => run(answers, {}, TOKEN, "delete", (options, terminal, all) => android(files, options, terminal, all));
+  const add = (answers: string[], ...files: string[]) => run(answers, {}, (options, terminal, all) => android(files, options, terminal, all));
 
   const done = await add(["weather", "com.example.weather", "weather-app", "lin/weather-app", "y"], path);
   assert.deepEqual([done.problem, done.unused], [null, []]);
   const [{ key, certificate }] = readKeystore(path, PASSWORD) as [ReturnType<typeof readKeystore>[number]];
   assert.ok(done.text.includes(certificate.fingerprint256) && done.text.includes("O=Lin, CN=Weather"));
-  assert.match(done.text, /not an application ID[^]*look like OWNER\/NAME[^]*\[2\/3\] Add the key[^]*Key ready[^]*\[3\/3\][^]*can sign com\.example\.weather/);
+  assert.match(done.text, /not an application ID[^]*look like OWNER\/NAME[^]*\[2\/2\] Add the key[^]*Key ready[^]*Access to Cloudflare ended[^]*can sign com\.example\.weather/);
   assert.ok(!done.text.includes(PASSWORD) && !done.text.includes("PRIVATE"));
   assert.deepEqual(cloud.state.bindings!.filter(({ name }) => !name.startsWith("ANDROID_")).sort(byName), kept.sort(byName), "everything else stays");
   assert.deepEqual([binding("ANDROID_APP").text, binding("ANDROID_REPOSITORY").text], ["com.example.weather", "lin/weather-app"]);
@@ -408,11 +457,11 @@ test("the key of an app moves from its keystore into the service", async (t) => 
   assert.notEqual(binding("ANDROID_SIGNING_KEY").key_base64, pkcs8);
 });
 
-test("a keystore that cannot be used is explained before a token is needed", async (t) => {
+test("a keystore that cannot be used is explained before access is needed", async (t) => {
   const folder = await mkdtemp(join(tmpdir(), "aks-android-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
   cloud.state.calls = [];
-  const add = async (...files: string[]) => (await run([], {}, TOKEN, "delete", (options, terminal, all) => android(files, options, terminal, all))).problem!;
+  const add = async (...files: string[]) => (await run([], {}, (options, terminal, all) => android(files, options, terminal, all))).problem!;
   assert.match(await add(), /Add the file with the key/);
   assert.match(await add("a", "b"), /Add the file with the key/);
   assert.match(await add(join(folder, "missing.p12")), /cannot be read: .*missing\.p12/);
@@ -424,7 +473,7 @@ test("a keystore that cannot be used is explained before a token is needed", asy
   assert.deepEqual(cloud.state.calls, []);
 });
 
-test("the program on a paired computer is replaced without a token", async (t) => {
+test("the program on a paired computer is replaced without access to Cloudflare", async (t) => {
   const home = await mkdtemp(join(tmpdir(), "aks-local-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const program = join(home, "dist", "cli.mjs");
@@ -436,12 +485,6 @@ test("the program on a paired computer is replaced without a token", async (t) =
   await writeFile(installed, "old");
   assert.match(start().stdout, /signing program on this computer is up to date/);
   assert.equal(await readFile(installed, "utf8"), await readFile(program, "utf8"));
-});
-
-test("the token link asks for no more than the setup needs", () => {
-  const { origin, searchParams } = new URL(NEW_TOKEN_PAGE);
-  assert.equal(origin, "https://dash.cloudflare.com");
-  assert.deepEqual(JSON.parse(searchParams.get("permissionGroupKeys")!).map((one: { key: string; type: string }) => `${one.key}:${one.type}`), ["workers_scripts:edit", "d1:edit", "account_settings:read", "zone:read", "workers_routes:edit"]);
 });
 
 test("a hidden answer never reaches the screen", async () => {
@@ -462,23 +505,24 @@ test("a hidden answer never reaches the screen", async () => {
   await assert.rejects(terminal.pause(60_000), /Cancelled/);
 });
 
-test("waiting ends with the check, with Enter or with Ctrl+C", async () => {
+test("a question ends with what is typed, with an answer from elsewhere or with Ctrl+C", async () => {
   const open = () => {
     const [input, output] = [Object.assign(new PassThrough(), { isTTY: true }), Object.assign(new PassThrough(), { isTTY: true })];
     output.resume();
     return { input, terminal: openTerminal(input, output) };
   };
+  const never = new Promise<number>(() => {});
   const first = open();
-  assert.equal(await first.terminal.waitFor("Wait", async () => true), true);
+  assert.equal(await first.terminal.askUnless("Wait", Promise.resolve(5)), 5);
   const next = first.terminal.ask("Name");
   first.input.write("Lin\r");
   assert.equal(await next, "Lin", "questions still work afterwards");
-  const skipped = first.terminal.waitFor("Wait", async () => false);
-  first.input.write("\r");
-  assert.equal(await skipped, false);
+  const typed = first.terminal.askUnless("Wait", never);
+  first.input.write(" http://127.0.0.1/ \r");
+  assert.equal(await typed, "http://127.0.0.1/");
   first.terminal.close();
   const second = open();
-  const cancelled = second.terminal.waitFor("Wait", async () => false);
+  const cancelled = second.terminal.askUnless("Wait", never);
   setTimeout(() => second.input.write("\x03"), 20);
   await assert.rejects(cancelled, /Cancelled/);
   const third = open();

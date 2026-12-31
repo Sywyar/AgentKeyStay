@@ -11,8 +11,8 @@ export type Terminal = {
   ask(question: string, fallback?: string): Promise<string>;
   /** Like ask, but nothing that is typed or pasted appears. */
   askHidden(question: string): Promise<string>;
-  /** Repeats a check until it is true, or until the person presses Enter or 15 minutes have passed. */
-  waitFor(note: string, check: () => Promise<boolean>): Promise<boolean>;
+  /** Like ask, but an answer can also come from elsewhere. Then the question ends by itself. */
+  askUnless<T>(question: string, other: Promise<T>): Promise<string | T>;
   browse(url: string): void;
   pause(ms: number): Promise<void>;
   close(): void;
@@ -36,18 +36,16 @@ export function openTerminal(input: Input = process.stdin, output: Output = proc
   const closed = new AbortController();
   lines.on("SIGINT", () => lines.close());
   lines.on("close", () => closed.abort());
-  const pause = (ms: number, skip?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const pause = (ms: number) => new Promise<void>((resolve, reject) => {
     if (closed.signal.aborted) return reject(new Problem(text.cancelled));
     const finish = () => {
       clearTimeout(timer);
       closed.signal.removeEventListener("abort", finish);
-      skip?.removeEventListener("abort", finish);
       if (closed.signal.aborted) reject(new Problem(text.cancelled));
       else resolve();
     };
     const timer = setTimeout(finish, ms);
     closed.signal.addEventListener("abort", finish);
-    skip?.addEventListener("abort", finish);
   });
   const answer = async (question: string, hide: boolean) => {
     try {
@@ -70,18 +68,22 @@ export function openTerminal(input: Input = process.stdin, output: Output = proc
       // The address is on the screen as well, so it does not matter when no browser can be started.
       spawn(program!, [...args, url], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
     },
-    async waitFor(note, check) {
-      const [skipped, over] = [new AbortController(), new AbortController()];
-      lines.question(note + " ", { signal: AbortSignal.any([closed.signal, over.signal]) }).then(() => skipped.abort(), () => {});
+    async askUnless(question, other) {
+      const over = new AbortController();
+      const typed = lines.question(question + ": ", { signal: AbortSignal.any([closed.signal, over.signal]) }).then((line) => line.trim());
       try {
-        for (const end = Date.now() + 15 * 60_000; !skipped.signal.aborted && Date.now() < end; await pause(3000, skipped.signal)) if (await check()) return true;
-        return false;
+        const first = await Promise.race([typed, other.then((found) => ({ found }))]);
+        if (typeof first === "string") return first;
+        output.write("\n");
+        return first.found;
+      } catch {
+        throw new Problem(text.cancelled);
       } finally {
-        if (!skipped.signal.aborted) output.write("\n");
+        typed.catch(() => {});
         over.abort();
       }
     },
-    pause: (ms) => pause(ms),
+    pause,
     close: () => lines.close(),
   };
 }

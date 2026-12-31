@@ -1,23 +1,12 @@
-// Requests to the Cloudflare API with a token that is only kept in memory.
+// Requests to the Cloudflare API with the access that the owner has approved.
 import { Problem } from "./service.ts";
 import { text } from "./text.ts";
-
-const permissions = [
-  { key: "workers_scripts", type: "edit" },
-  { key: "d1", type: "edit" },
-  { key: "account_settings", type: "read" },
-  { key: "zone", type: "read" },
-  { key: "workers_routes", type: "edit" }, // To connect a domain of one's own.
-];
-export const TOKENS_PAGE = "https://dash.cloudflare.com/profile/api-tokens";
-/** Opens Cloudflare's form for a new token with these permissions filled in. */
-export const NEW_TOKEN_PAGE = `${TOKENS_PAGE}?${new URLSearchParams({ permissionGroupKeys: JSON.stringify(permissions), accountId: "*", zoneId: "all", name: "AgentKeyStay setup" })}`.replaceAll("+", "%20");
 
 export class CloudflareError extends Problem {
   readonly status: number;
   constructor(status: number, errors: { code?: number; message?: string }[]) {
     const [first] = errors;
-    super(status === 401 || status === 403 || first?.code === 6003 // The last one means that it has the wrong form.
+    super(status === 401 || status === 403
       ? text.cloudflare.refused
       : `Cloudflare: ${first?.message ?? text.cloudflare.unknown} (${first?.code ?? status})`);
     this.status = status;

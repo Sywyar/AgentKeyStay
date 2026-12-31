@@ -31,14 +31,16 @@ npx agentkeystay setup
 
 Run this yourself in a trusted terminal, not through an agent and not inside a repository. The command will:
 
-1. Open Cloudflare with a form for an API token that has only the permissions it needs. Create the token and paste it. It stays in memory and is not shown or saved.
+1. Open Cloudflare in your browser and ask for access to your account, with only the permissions it needs. After you approve, the command goes on by itself. The access stays in memory and is not shown or saved.
 2. Ask for the address and for the name and email of your commits, then show everything before it creates anything.
 3. Create a D1 database and a Worker.
 4. Generate an Ed25519 signing key in memory and store it in the Worker as a non-exportable key. The private key is not written to disk.
-5. Ask you to delete the token and wait until it no longer works: open the three dots next to **AgentKeyStay setup** and choose **Delete**. The token could replace the service, so do not keep it.
+5. End its access to Cloudflare. If that fails, the access ends by itself within an hour.
 6. Print the one-time setup link.
 
 If something interrupts the command, run it again. It continues where it stopped and never replaces an existing service. To run a second service, for example for testing, add `--name`.
+
+On a computer without a browser, such as one that you reach over SSH, open the printed link anywhere else. The last page does not open there. Paste its address into the terminal.
 
 The command speaks English or Chinese, depending on your system. To choose, set the environment variable `AGENTKEYSTAY_LANG` to `en` or `zh`.
 
@@ -76,7 +78,7 @@ Add a branch ruleset in GitHub for the default branch of each repository you con
 npx agentkeystay@latest upgrade
 ```
 
-Run it yourself, like `setup`. With a new Cloudflare token it updates the database, replaces the code and asks you to delete the token. The signing key, passkeys, paired computers, rules and settings are kept. If Cloudflare cannot keep all of them, it refuses the upgrade and the old version stays.
+Run it yourself, like `setup`. After you approve in the browser, it updates the database, replaces the code and ends its access again. The signing key, passkeys, paired computers, rules and settings are kept. If Cloudflare cannot keep all of them, it refuses the upgrade and the old version stays.
 
 If you deployed under another name, add `--name`. If something interrupts the command, run it again.
 
