@@ -24,6 +24,7 @@ const soon = () => Math.floor(Date.now() / 1000) + 900;
 const requestId = "Zm9vYmFyYmF6cXV4MTIzNA";
 const notices = (): Notice[] => [
   { kind: "request", requestId, expiresAt: soon() },
+  { kind: "unpaired", requestId, expiresAt: soon() },
   { kind: "pairing", pairingId: requestId, expiresAt: soon() },
   { kind: "alert", event: "device.added" },
   { kind: "alert", event: "record.invalid" },
@@ -121,7 +122,7 @@ test("refuses keys that are not a P-256 point and 16 bytes", () => {
 
 test("sends a declarative message that leads to the right page", async () => {
   const { sent, notifier } = service();
-  const paths = ["/r/" + requestId, "/p/" + requestId, "/manage", "/manage", "/manage"];
+  const paths = ["/r/" + requestId, "/r/" + requestId, "/p/" + requestId, "/manage", "/manage", "/manage"];
   for (const notice of notices()) await notifier.send(notice, [subscription("a")]);
   assert.deepEqual(
     sent.map(({ init }) => read(init.body).notification["navigate"]),
@@ -184,7 +185,7 @@ test("an expired request is not sent", async () => {
 
 test("both languages are complete and name nothing private", async () => {
   assert.deepEqual(Object.keys(TEXTS).sort(), ["en", "zh"]);
-  const kinds = ["alert", "pairing", "request", "test"];
+  const kinds = ["alert", "pairing", "request", "test", "unpaired"];
   for (const [language, texts] of Object.entries(TEXTS)) {
     assert.deepEqual(Object.keys(texts).sort(), kinds);
     for (const { title, body } of Object.values(texts)) {

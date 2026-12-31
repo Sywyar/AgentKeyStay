@@ -161,6 +161,7 @@ const zh = {
     push: "通知",
     pushHere: "在这台设备上开启",
     pushOffHere: "在这台设备上关闭",
+    pushUnpaired: "未配对的环境申请时也通知",
     pushTest: "发送测试通知",
     pushState: {
       checking: "正在检查这台设备…",
@@ -438,6 +439,7 @@ const en: Text = {
     push: "Notifications",
     pushHere: "Turn on for this device",
     pushOffHere: "Turn off for this device",
+    pushUnpaired: "Also notify for unpaired environments",
     pushTest: "Send a test",
     pushState: {
       checking: "Checking this device…",

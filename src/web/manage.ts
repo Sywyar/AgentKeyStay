@@ -189,7 +189,8 @@ ${!only && html`<button class="button plain" data-intent="${intent({ kind: "pass
 <button class="button primary" data-push-on hidden>${m.pushHere}</button><button class="button plain" data-push-off hidden>${m.pushOffHere}</button></div>
 <ol class="steps" data-push-steps hidden>${m.homeSteps.map((s) => html`<li>${s}</li>`)}</ol>${status}
 ${d.push.length > 0 && html`<ul class="rows">${d.push.map((s) => html`<li>${icon("phone")}<div><b>${s.name}</b><p>${m.added} ${time(s.createdAt)}</p></div>
-<div class="actions"><button class="button plain" data-post="/api/push/${s.id}/test" data-done="${t.client.pushSent}">${m.pushTest}</button><button class="button plain" data-post="/api/push/${s.id}/remove">${m.remove}</button></div></li>`)}</ul>`}</div></section>
+<div class="actions"><button class="button plain" data-post="/api/push/${s.id}/test" data-done="${t.client.pushSent}">${m.pushTest}</button><button class="button plain" data-post="/api/push/${s.id}/remove">${m.remove}</button></div></li>`)}</ul>
+<div class="lines"><label><span>${m.pushUnpaired}</span><input type="checkbox" role="switch" autocomplete="off" data-switch="/api/push/unpaired"${d.settings.notifyUnpaired ? " checked" : ""}></label></div>`}</div></section>
 <section class="setting"><h2 class="section">${m.pause2}</h2><div>
 ${d.settings.paused || page.off ? signingState(d, page, t) : askButton(m.pause, "/api/signing/pause", m.pauseAsk, "danger")}${status}</div></section>`);
 }

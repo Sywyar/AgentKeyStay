@@ -138,7 +138,13 @@ export type Rules = {
 /** Without modes, the repositories follow the rules for all of them again. */
 export type RuleChange = { repositories: "all"; modes: Modes } | { repositories: { id: string; name: string }[]; modes: Modes | null };
 
-export type Settings = { id: "main"; paused: boolean; pausedAt?: number };
+export type Settings = {
+  id: "main";
+  paused: boolean;
+  pausedAt?: number;
+  /** Requests from environments that are not paired send notifications too. Off unless the owner wants it. */
+  notifyUnpaired?: boolean;
+};
 
 export type PushSubscriptionRecord = {
   id: string;
@@ -213,6 +219,7 @@ export const LIMITS = {
   pendingUnpaired: 20, // open requests from environments that are not paired
   attempts: 20, // by one address in a minute, without a token or session
   unpairedTargets: 20, // repositories in a minute, in all requests from environments that are not paired
+  unpairedNotices: 1, // notifications in a minute about such requests
   logRetention: 30 * 86400,
 };
 
@@ -242,6 +249,7 @@ export type Change = {
 /** What the notification module offers. Implemented in src/push. */
 export type Notice =
   | { kind: "request"; requestId: string; expiresAt: number }
+  | { kind: "unpaired"; requestId: string; expiresAt: number }
   | { kind: "pairing"; pairingId: string; expiresAt: number }
   | { kind: "alert"; event: "device.added" | "passkey.added" | "rule.changed" | "record.invalid" }
   | { kind: "test" };

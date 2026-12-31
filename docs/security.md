@@ -62,7 +62,7 @@ Someone who can write to the database cannot create or widen a grant. They could
 
 ### Anyone who knows the address can send a request
 
-An environment that is not paired needs no sign-in to ask. Whoever finds your service's address can therefore leave requests waiting, up to 20 at a time, and can tell from the answer whether a repository they name is connected. They cannot see commits: the request page shows those only after you sign in. These requests do not send notifications.
+An environment that is not paired needs no sign-in to ask. Whoever finds your service's address can therefore leave requests waiting, up to 20 at a time, and can tell from the answer whether a repository they name is connected. They cannot see commits: the request page shows those only after you sign in. These requests do not send notifications unless you turn that on, and then at most one a minute.
 
 In one minute, one address can make 20 attempts, and all strangers together can ask for 20 repositories. Someone who uses this up makes other environments that are not paired wait. Paired computers and browsers where you are signed in are not counted.
 

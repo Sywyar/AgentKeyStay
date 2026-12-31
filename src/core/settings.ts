@@ -1,7 +1,7 @@
 import { now } from "./encoding.ts";
 import { Refused } from "./errors.ts";
 import { event } from "./events.ts";
-import { commit, open, read, retry, store, type Sealed } from "./records.ts";
+import { commit, open, read, retry, store, update, type Sealed } from "./records.ts";
 import type { Env, Settings } from "./types.ts";
 
 export const switchedOff = (env: Env) => env.SIGNING?.trim().toLowerCase() === "off";
@@ -27,8 +27,19 @@ export async function setPaused(env: Env, paused: boolean): Promise<void> {
   await retry(async () => {
     const found = await open<Settings>(env, "settings", "main");
     if (found && "value" in found && found.value.paused === paused) return true;
-    const value: Settings = paused ? { id: "main", paused, pausedAt: now() } : { id: "main", paused };
+    const { pausedAt: _, ...kept } = found && "value" in found ? found.value : {} as Settings;
+    const value: Settings = { ...kept, id: "main", paused, ...(paused && { pausedAt: now() }) };
     const changes = [store(env, "settings", "main", found, value), event(env, paused ? "signing.paused" : "signing.resumed", {})];
     return (await commit(env, changes)) || null;
+  });
+}
+
+export async function setNotifyUnpaired(env: Env, on: unknown): Promise<void> {
+  if (typeof on !== "boolean") throw new Refused(400, "invalid_setting");
+  await retry(async () => {
+    const settings = await read<Settings>(env, "settings", "main");
+    // Writing a new record here could undo a pause.
+    if (!settings) throw new Refused(409, "conflict");
+    return (await commit(env, [update(env, settings, { ...settings.value, notifyUnpaired: on })])) || null;
   });
 }

@@ -7,7 +7,7 @@ import { finishRegistration, siteOrigin, startSetup } from "../core/passkeys.ts"
 import { read } from "../core/records.ts";
 import { createRequest, rejectRequest } from "../core/requests.ts";
 import { endSession } from "../core/sessions.ts";
-import { setPaused } from "../core/settings.ts";
+import { setNotifyUnpaired, setPaused } from "../core/settings.ts";
 import type { AccessRequest, Change, Env, Grant, Notifier, Pairing, RequestKind } from "../core/types.ts";
 import { vapidPublicKey } from "../push/index.ts";
 import { bearer, json, readJson, sessionCookie } from "./http.ts";
@@ -64,8 +64,8 @@ const routes: Route[] = [
       await countRequest(env, body);
     }
     const { request, repeated } = await createRequest(env, module.kinds, body, bearer(req));
-    if (!repeated && request.deviceId && request.status === "pending")
-      notify(env, ctx, notifier, { kind: "request", requestId: request.id, expiresAt: request.expiresAt });
+    if (!repeated && request.status === "pending")
+      notify(env, ctx, notifier, { kind: request.deviceId ? "request" : "unpaired", requestId: request.id, expiresAt: request.expiresAt });
     return waiting(env, "r", request);
   }],
   ["GET", "/v1/requests/:id", "client", async ({ req, env, id }) => {
@@ -120,6 +120,7 @@ const routes: Route[] = [
     return json({ key });
   }],
   ["POST", "/api/push", "session", async ({ env, body }) => json({ ok: true, id: await subscribe(env, body) })],
+  ["POST", "/api/push/unpaired", "session", ({ env, body }) => done(setNotifyUnpaired(env, body.on))],
   ["POST", "/api/push/:id/remove", "session", ({ env, id }) => done(unsubscribe(env, id))],
   ["POST", "/api/push/:id/test", "session", ({ env, notifier, id }) => done(sendTest(env, notifier, id))],
 ];

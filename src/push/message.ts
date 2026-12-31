@@ -7,12 +7,14 @@ const minutes = LIMITS.requestLifetime / 60;
 export const TEXTS: Record<Language, Record<Notice["kind"], { title: string; body: string }>> = {
   zh: {
     request: { title: "有一个申请在等你", body: `打开查看详情，${minutes} 分钟内有效。` },
+    unpaired: { title: "一个未配对的环境在申请", body: `打开后先核对配对码，${minutes} 分钟内有效。` },
     pairing: { title: "有一台电脑在等待配对", body: `打开查看详情，${minutes} 分钟内有效。` },
     alert: { title: "有一项变更需要你看一下", body: "打开管理页查看详情。" },
     test: { title: "这是一条测试通知", body: "以后有申请时，会在这里提醒你。" },
   },
   en: {
     request: { title: "A request is waiting for you", body: `Open it to see the details. It is valid for ${minutes} minutes.` },
+    unpaired: { title: "An unpaired environment is asking", body: `Open it and compare the pairing code first. It is valid for ${minutes} minutes.` },
     pairing: { title: "A computer is waiting to be paired", body: `Open it to see the details. It is valid for ${minutes} minutes.` },
     alert: { title: "Something changed", body: "Open the management page to check." },
     test: { title: "This is a test notification", body: "You will be reminded here when a request is waiting." },
@@ -20,7 +22,7 @@ export const TEXTS: Record<Language, Record<Notice["kind"], { title: string; bod
 };
 
 function target(notice: Notice): { path: string; tag: string } {
-  if (notice.kind === "request") return { path: "/r/" + notice.requestId, tag: "request-" + notice.requestId };
+  if (notice.kind === "request" || notice.kind === "unpaired") return { path: "/r/" + notice.requestId, tag: "request-" + notice.requestId };
   if (notice.kind === "pairing") return { path: "/p/" + notice.pairingId, tag: "pairing-" + notice.pairingId };
   return { path: "/manage", tag: notice.kind };
 }

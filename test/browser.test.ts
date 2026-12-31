@@ -188,6 +188,30 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.until("document.readyState === 'complete' && location.pathname === '/manage/rules' && !document.querySelector('.rows')");
   assert.equal((await ask({ branch: "fix/three" })).body.status, "approved");
 
+  // Notifications for unpaired environments can be chosen once a device has them.
+  const box = "[data-switch='/api/push/unpaired']";
+  await page.open(service.origin + "/manage/settings");
+  assert.equal(await page.run(`document.querySelector("${box}")`), null);
+  await page.run(`(async () => {
+    const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const text = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+    const keys = { p256dh: text(await crypto.subtle.exportKey("raw", pair.publicKey)), auth: text(crypto.getRandomValues(new Uint8Array(16))) };
+    const body = JSON.stringify({ name: "Phone", language: "en", endpoint: "https://fcm.googleapis.com/fcm/send/x", keys });
+    return (await fetch("/api/push", { method: "POST", headers: { "Content-Type": "application/json" }, body })).status;
+  })()`);
+  await page.open(service.origin + "/manage/settings");
+  await page.click(box);
+  await page.until(`document.querySelector("${box}").checked && !document.querySelector("${box}").ariaDisabled`);
+  await page.open(service.origin + "/manage/settings");
+  assert.equal(await page.run(`document.querySelector("${box}").checked`), true);
+  await page.run("void (window.fetch = () => Promise.reject(new Error()))");
+  await page.click(box);
+  await page.until("document.querySelector('#push .status.bad')?.innerText.length > 5");
+  assert.equal(await page.run(`document.querySelector("${box}").checked`), true, "a change that was not saved is not shown");
+  await page.open(service.origin + "/manage/settings");
+  await page.click("[data-post^='/api/push/'][data-post$='/remove']");
+  await page.until(`document.readyState === "complete" && !document.querySelector("${box}")`);
+
   // Pausing stops approval. Resuming needs the passkey.
   await page.open(service.origin + "/manage/settings");
   await page.click("[data-post='/api/signing/pause']");

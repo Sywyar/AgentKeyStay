@@ -141,7 +141,8 @@ When you are at the computer, the link in the conversation is enough. For the ti
 
 - The page does not have to be open, but on a computer Chrome and usually Firefox have to be running. If they are closed, the notification appears when you start them again, as long as the request is still valid. Safari, and Edge on Windows, can also deliver notifications while closed. Turn them on for your phone as well, so that you do not depend on a computer.
 - A notification says that a request is waiting and opens it. It does not name the repository, and there is no approve button.
-- Only paired computers can trigger one, and each request sends one at most. Temporary environments only show the link in the conversation, so strangers cannot flood you.
+- Each request sends one at most, to every device where you turned them on.
+- At first, only paired computers can trigger one. Anyone who knows the address can send a request without pairing, so for those you have to turn on **Also notify for unpaired environments** in **Settings**. You then get at most one a minute. Compare the pairing code before you approve.
 - You are also told when a computer or passkey is added, a rule changes, or a stored record fails its check.
 
 Browsers deliver notifications through their own service: Google for Chrome, Microsoft for Edge on Windows, Mozilla for Firefox and Apple for Safari. The content is encrypted, so these services cannot read it. If your network blocks one of them, use another browser.

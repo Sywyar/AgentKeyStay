@@ -211,6 +211,21 @@ document.addEventListener("click", async (event) => {
   }
 });
 
+document.addEventListener("change", ({ target }) => {
+  const { switch: url } = target.dataset;
+  if (!url) return;
+  const on = target.checked;
+  const back = () => (target.checked = !on);
+  if (busy) return back();
+  run(target, text.sending, async () => {
+    await post(url, { on }).catch((error) => {
+      back();
+      throw error;
+    });
+    return "";
+  });
+});
+
 // Rules for all repositories, or for the selected ones. Several changes are saved with one check.
 const rules = $("[data-rules]");
 if (rules) {

@@ -2,8 +2,10 @@ import { now, plainText, randomId } from "../core/encoding.ts";
 import { Refused } from "../core/errors.ts";
 import { event, takeInvalid } from "../core/events.ts";
 import { commit, insert, list, read, remove, retry, update, type Sealed } from "../core/records.ts";
+import { loadSettings } from "../core/settings.ts";
 import type { Env, Notice, Notifier, PushSubscriptionRecord as Subscription, SendResult } from "../core/types.ts";
 import { validSubscription } from "../push/index.ts";
+import { countNotice } from "./limits.ts";
 
 const drop = (env: Env, subscription: Sealed<Subscription>) =>
   commit(env, [remove(env, subscription), event(env, "push.removed", { name: subscription.value.name })]);
@@ -20,9 +22,15 @@ async function deliver(env: Env, notifier: Notifier, notice: Notice, to: Sealed<
   return results;
 }
 
+/** Anyone who knows the address can cause this kind, so the owner has to want it, and it stays rare. */
+const wanted = async (env: Env, { kind }: Notice) =>
+  kind !== "unpaired" || ((await loadSettings(env)).notifyUnpaired === true && (await countNotice(env)));
+
 /** Tells the owner in the background. A failure here never reaches the caller. */
 export function notify(env: Env, ctx: ExecutionContext, notifier: Notifier, notice: Notice): void {
-  const send = async () => deliver(env, notifier, notice, await list<Subscription>(env, "push"));
+  const send = async () => {
+    if (await wanted(env, notice)) await deliver(env, notifier, notice, await list<Subscription>(env, "push"));
+  };
   ctx.waitUntil(send().catch(() => console.error("notification failed")));
 }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 import { authenticator, b64, type Authenticator } from "./helpers/authenticator.ts";
-import { digestOf, macOf, newToken, seconds, startSite, type Row, type Site } from "./helpers/site.ts";
+import { digestOf, macOf, newToken, seconds, startSite, unlimited, type Row, type Site } from "./helpers/site.ts";
 
 let site: Site;
 let key: Authenticator;
@@ -171,6 +171,45 @@ test("only a request from a paired computer that needs approval notifies, once",
   assert.equal(sent.length, 1);
   assert.deepEqual(sent[0]!.notice, { kind: "request", requestId: request, expiresAt: answer.body.expiresAt });
   assert.deepEqual(sent[0]!.to.sort(), [a, b].sort());
+});
+
+test("a request from elsewhere notifies only if the owner wants it, and once a minute", async () => {
+  await subscribe("one");
+  await notices(0);
+  const turn = (on: unknown, options: object = { cookie }) => site.call("/api/push/unpaired", { body: { on }, ...options });
+  site.refused(await turn(true, {}), 401, "no_session");
+  site.refused(await turn("yes"), 400, "invalid_setting");
+  site.accepted((await site.ask()).answer, 201);
+  assert.deepEqual(await notices(0), []);
+
+  site.accepted(await turn(true));
+  await site.db.prepare("DROP TRIGGER unlimited").run();
+  const { id: first, answer } = await site.ask();
+  site.accepted((await site.ask()).answer, 201);
+  assert.deepEqual((await notices(1)).map((n) => n.notice), [{ kind: "unpaired", requestId: first, expiresAt: answer.body.expiresAt }]);
+  // Paired computers are not held back by it.
+  const { token } = await site.pair(key);
+  await notices(0);
+  site.accepted((await site.ask({ branch: "main" }, { token })).answer, 201);
+  assert.deepEqual((await notices(1)).map((n) => n.notice.kind), ["request"]);
+  await unlimited(site.db);
+
+  // Pausing keeps the choice, and the choice keeps the pause.
+  site.accepted(await site.call("/api/signing/pause", { body: {}, cookie }));
+  site.accepted(await turn(false));
+  site.accepted(await turn(true));
+  const stored = async () => JSON.parse((await site.row("settings", "main"))!.body);
+  const { pausedAt, ...rest } = await stored();
+  assert.deepEqual(rest, { id: "main", paused: true, notifyUnpaired: true });
+  assert.ok(pausedAt > 0);
+  site.accepted(await site.confirm({ kind: "signing.resume" }, key, { cookie }));
+  assert.deepEqual(await stored(), { id: "main", paused: false, notifyUnpaired: true });
+  site.accepted(await turn(false));
+  site.accepted((await site.ask()).answer, 201);
+  assert.deepEqual(await notices(0), []);
+  // A forged record counts as paused, and this is no way around it.
+  await site.edit("settings", "main", { paused: false, pausedAt: 1 }, { forge: true });
+  site.refused(await turn(true), 409, "conflict");
 });
 
 test("changes that matter send an alert, an invalid record only once", async () => {

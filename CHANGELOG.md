@@ -18,6 +18,6 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rele
 - `agentkeystay pair`, which sets up plain `git commit` on a computer, and `agentkeystay unpair`, which puts the earlier Git settings back
 - `agentkeystay request` and `agentkeystay end` for temporary environments that should not be paired. With `--push`, `git push` works there as well, and one approval can cover several repositories
 - `agentkeystay tag`, which publishes a signed tag on GitHub and adds it to the local repository
-- Browser notifications for requests from paired computers
+- Browser notifications for requests from paired computers and, if you want them, from other environments
 - Limits on how often someone who is not signed in can try
 - Documentation in English and Chinese
