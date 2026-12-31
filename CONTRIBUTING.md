@@ -32,7 +32,6 @@ fix(core): 拒绝同意已过期的申请
 - **Subject:** say what changes, without a full stop.
 - **Body:** leave one blank line after the subject. Then list the changes and their purpose, one per line, each starting with `- `, with no blank lines between them. A small change that the subject fully explains needs no body.
 - Write only facts that can be checked in the repository. Leave out internal task numbers, private discussions, ignored files, abandoned attempts and test counts.
-- Do not add signatures, trailers, links or session IDs of tools, agents or models. This also applies to pull requests, code comments and documents.
 - Mention an issue and thank its author once, in the commit that does the main work.
 
 Before each commit, and before each amendment:
