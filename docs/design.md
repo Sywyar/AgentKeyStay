@@ -8,6 +8,8 @@ Use this guide when you write interface text, add a page or describe AgentKeySta
 
 **AgentKeyStay is a signing service you host yourself. Coding agents can use your key, but they can never take it.**
 
+The slogan is "Agents commit. The key stays." It says what the name means.
+
 | Question | Answer |
 | --- | --- |
 | Who is it for? | Developers who let agents commit under their name, on their own computer or in a cloud sandbox |

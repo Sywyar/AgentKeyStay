@@ -75,6 +75,7 @@ export function samples(lang: Language): Record<string, () => string> {
   const github = (over: Partial<GitHubView>) => githubPage(page("/manage/github"), { ...connected, ...over });
   const pages = {
     "request": () => requestPage(page("/r/x"), base, false, true),
+    "request-commit": () => requestPage(page("/r/x"), change({ reason: zh ? "新增天气预警" : "Add weather alerts" }, { permissions: ["sign"] }), false, true), // In the pictures of the README.
     "request-cloud": () => requestPage(page("/r/x"), change(cloud, { branch: "feature/map-layers", defaultBranch: false }), false, true),
     "request-several": () => requestPage(page("/r/x"), several, false, true),
     "request-several-signed-out": () => requestPage(page("/r/x"), several, false, false),

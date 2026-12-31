@@ -69,7 +69,7 @@ A change is finished when these say the same as the code:
 | What is protected, trusted or stored | [Security model](docs/security.md) |
 | A type of request, a table, a format or a folder | [Architecture](docs/architecture.md) |
 | Installation, upgrade or removal | [Getting started](docs/getting-started.md) |
-| Colours, layout or words in the interface | [Design guide](docs/design.md), and the samples in `scripts/samples.ts` |
+| Colours, layout or words in the interface | [Design guide](docs/design.md), the samples in `scripts/samples.ts`, and the pictures of the README: `npm run pictures` |
 | Commits, tests or the way we work | This file |
 
 The README, everything in `docs/` and all interface text exist in English and Chinese, and both change together. If you can write only one, say so and a maintainer will help with the other.
