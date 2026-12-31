@@ -234,7 +234,7 @@ jobs:
         with:
           name: unsigned
           path: unsigned
-      - run: npx --yes agentkeystay@0.0.0 apk unsigned/app-release-unsigned.apk app.apk --server https://keys.example.com
+      - run: npx --yes agentkeystay@0.1.0 apk unsigned/app-release-unsigned.apk app.apk --server https://keys.example.com
 ```
 
 - Create the tag with `git keystay tag`. The service signs only packages from a run for a tag that it has signed itself for this repository.
