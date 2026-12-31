@@ -85,7 +85,7 @@ test("problems are explained", async () => {
   await writeFile(path("other.apk"), unsignedApk({ version: "2.0" }));
   await says(/The tag has to end with the version/, actions, service.origin, "other.apk", "signed.apk");
   const none = await run(process.execPath, [cli, "apk", "unsigned.apk", "signed.apk"], actions);
-  assert.match(none.err, /Add the address of the service: npx agentkeystay apk/);
+  assert.match(none.err, /Add the address of the service to the command: --server/);
   tag = "v1.4.1";
   await says(/has not been signed by this service/);
   tag = "android-v1.4.1";

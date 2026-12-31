@@ -1,17 +1,38 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { Problem } from "./service.ts";
+import { readFileSync, statSync } from "node:fs";
+import { Problem, readOrigin } from "./service.ts";
+import { loadServer } from "./store.ts";
 import { text } from "./text.ts";
 
 /** Runs git. Null when it fails, which often just means that a value is not set. */
 export function git(args: string[], input?: string | Uint8Array): Buffer | null {
-  const { status, stdout, error } = spawnSync("git", args, { input, maxBuffer: 1 << 30, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+  // A folder in a repository can look like a repository without files, and its settings can start programs.
+  const { status, stdout, error } = spawnSync("git", ["-c", "safe.bareRepository=explicit", ...args], { input, maxBuffer: 1 << 30, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
   if (error) throw new Problem(text.git.notStarted);
   return status === 0 ? stdout : null;
 }
 export const gitText = (...args: string[]): string => git(args)?.toString().replace(/\r?\n$/, "") ?? "";
 
 export const isRepository = () => git(["rev-parse", "--git-dir"]) !== null;
+
+/** Goes on in this folder, which has to be in a repository. */
+export function enter(folder: string, named: boolean): void {
+  const found = statSync(folder, { throwIfNoEntry: false })?.isDirectory();
+  if (found) process.chdir(folder);
+  if (!found || !isRepository()) throw new Problem(named ? text.request.notRepository(folder) : text.request.noRepository);
+}
+
+/**
+ * The service to use. Git's settings can come with a copied repository, so an address from there counts only if this
+ * computer already knows the service.
+ */
+export function chosenService(option: string | undefined, setting = gitText("config", "agentkeystay.server")): string {
+  const address = option ?? setting;
+  if (!address) throw new Problem(text.noAddress);
+  const url = readOrigin(address);
+  if (option === undefined && !loadServer(url)) throw new Problem(text.service.unknown(url));
+  return url;
+}
 
 /** The branch that a new commit belongs to. During a rebase, HEAD is detached and Git notes the branch in a file. */
 export function currentBranch(): string {

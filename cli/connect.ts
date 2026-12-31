@@ -14,6 +14,8 @@ const script = join(folder, "bin", "git-sign");
 const allowed = join(folder, "allowed_signers");
 /** The value that makes Git ask this program for a sign-in. */
 export const credentialHelper = `!${quote(slashes(script))} credential`;
+/** Every command as "git keystay", in each shell. Unlike with npx, no file in the repository can take its place. */
+const alias: [string, string[]][] = [["alias.keystay", [`!${quote(slashes(script))}`]]];
 
 /** Keeps a copy that outlives the npx cache, and a small script that Git can start on every system. */
 function install(): string {
@@ -28,9 +30,6 @@ exec "$node" ${quote(slashes(program))} "$@"
 `, 0o700);
   return slashes(script);
 }
-
-/** Replaces the program that Git starts. False when this computer has none. */
-export const replaceProgram = (): boolean => existsSync(program) && install() !== "";
 
 /** One repository, or the global settings when `gitDir` is null, with the values of each setting before and after the change. */
 type Place = { server: string; gitDir: string | null; values: Record<string, [before: string[], after: string[]]> };
@@ -50,6 +49,29 @@ function setValues(gitDir: string | null, name: string, values: string[]): void 
 
 const saveAllowed = () => writePrivate(allowed, loadServers().map(({ email, publicKey }) => `${email} namespaces="git" ${publicKey}\n`).join(""));
 
+/** Writes settings in one place, and remembers what was there before. */
+function change(server: string, gitDir: string | null, wanted: [name: string, after: string[]][]): void {
+  const places = loadPlaces();
+  const values = { ...places.find((one) => one.gitDir === gitDir)?.values };
+  for (const [name, after] of wanted) {
+    const now = valuesOf(gitDir, name);
+    const earlier = values[name];
+    // What an earlier pairing wrote is not what the owner had.
+    values[name] = [earlier && same(earlier[1], now) ? earlier[0] : now, after];
+  }
+  savePlaces([...places.filter((one) => one.gitDir !== gitDir), { server, gitDir, values }]);
+  for (const [name, after] of wanted) setValues(gitDir, name, after);
+}
+
+/** Replaces the program that Git starts. False when this computer has none. */
+export function replaceProgram(): boolean {
+  if (!existsSync(program)) return false;
+  install();
+  // An earlier version may have connected these places without it.
+  for (const { server, gitDir } of loadPlaces()) if (gitDir === null || existsSync(gitDir)) change(server, gitDir, alias);
+  return true;
+}
+
 /** Makes Git sign through this service, in the current repository or everywhere. */
 export function connect(server: Server, everywhere: boolean, more: Record<string, string | string[]> = {}): void {
   saveServer(server);
@@ -64,36 +86,37 @@ export function connect(server: Server, everywhere: boolean, more: Record<string
     // Lets git log --show-signature recognize the key. An existing list is left alone.
     ...((!list || list === slashes(allowed)) && { "gpg.ssh.allowedSignersFile": slashes(allowed) }),
     ...more,
-  }).map(([name, value]): [string, string[]] => [name, [value].flat()]);
+  }).map(([name, value]): [string, string[]] => [name, [value].flat()]).concat(alias);
   const gitDir = everywhere ? null : gitText("rev-parse", "--path-format=absolute", "--git-common-dir");
-  const places = loadPlaces();
-  const values = { ...places.find((one) => one.gitDir === gitDir)?.values };
-  for (const [name, after] of wanted) {
-    const now = valuesOf(gitDir, name);
-    const earlier = values[name];
-    // What an earlier pairing wrote is not what the owner had.
-    values[name] = [earlier && same(earlier[1], now) ? earlier[0] : now, after];
-  }
-  savePlaces([...places.filter((one) => one.gitDir !== gitDir), { server: server.url, gitDir, values }]);
-  for (const [name, after] of wanted) setValues(gitDir, name, after);
+  change(server.url, gitDir, wanted);
+  // Settings of a single working tree or of this repository can count more than what was just written.
+  const other = wanted.filter(([name, after]) => after.length === 1 && gitText("config", name) !== after[0]).map(([name]) => name);
+  if (other.length) console.error(text.git.overruled(other));
 }
 
-/** Puts every setting back that still has the value written by `connect`, and forgets the service. */
-export function disconnect(url: string): void {
+/** Puts every setting back that still has the value written by `connect`, and forgets the service. Returns the settings that Git did not let go. */
+export function disconnect(url: string): string[] {
   const places = loadPlaces();
+  const left: string[] = [];
   for (const { gitDir, values } of places.filter((one) => one.server === url)) {
     if (gitDir !== null && !existsSync(gitDir)) continue;
-    for (const [name, [before, after]] of Object.entries(values)) if (same(valuesOf(gitDir, name), after)) setValues(gitDir, name, before);
+    for (const [name, [before, after]] of Object.entries(values))
+      try {
+        if (same(valuesOf(gitDir, name), after)) setValues(gitDir, name, before);
+      } catch {
+        left.push(`${gitDir ?? "--global"}  ${name}`);
+      }
   }
   savePlaces(places.filter((one) => one.server !== url));
   dropServer(url);
-  if (loadServers().length) return saveAllowed();
+  if (loadServers().length) return saveAllowed(), left;
   for (const name of ["bin", "servers", "grants", "allowed_signers", "places.json"]) rmSync(join(folder, name), { recursive: true, force: true });
   try {
     rmdirSync(folder);
   } catch {
     // Something else is in it.
   }
+  return left;
 }
 
 /** Only the owner's name and email are signed, and changing them is up to the person at the computer. */

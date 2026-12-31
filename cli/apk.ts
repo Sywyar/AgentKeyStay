@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { CHUNK, combine, contentStart, digestChunks, END, findManifest, signedData, sized, u32 } from "../src/android/apk.ts";
 import { concat } from "../src/core/encoding.ts";
 import { Refused } from "../src/core/errors.ts";
-import { call, decision, newToken, Problem, readOrigin, ServiceError } from "./service.ts";
+import { call, decision, newToken, pageFor, Problem, readOrigin, ServiceError } from "./service.ts";
 import { text } from "./text.ts";
 
 const MAGIC = Buffer.from("APK Sig Block 42");
@@ -64,16 +64,17 @@ async function upload({ entries, directory, end }: Sections, digests: Uint8Array
 async function ask(server: string, sections: Sections, digests: Uint8Array, token: string, tokenDigest: string): Promise<void> {
   const form = await upload(sections, digests);
   form.set("tokenDigest", tokenDigest);
-  const { id, status, url } = await call(server, "/v1/packages", await identity(server), form);
+  const answer = await call(server, "/v1/packages", await identity(server), form);
+  const { id, status } = answer;
   if (status === "approved") return;
-  console.log(`AgentKeyStay: ${text.apk.needed}\n  ${url}\n${text.waiting}`);
+  console.log(`AgentKeyStay: ${text.apk.needed}\n  ${pageFor(server, "r", answer)}\n${text.waiting}`);
   const decided = await decision(server, "/v1/requests/" + id, token);
   if (decided !== "approved") throw new Problem(decided === "rejected" ? text.apk.rejected : text.apk.expired);
 }
 
 export async function apk([input, output, ...rest]: string[], options: { server?: string }): Promise<void> {
   if (!input || !output || rest.length) throw new Problem(text.apk.usage);
-  if (!options.server) throw new Problem(text.noAddress("apk unsigned.apk signed.apk"));
+  if (!options.server) throw new Problem(text.noAddress);
   const server = readOrigin(options.server);
   const sections = split(readFileSync(input));
   const digests = await digestChunks(sections.entries);

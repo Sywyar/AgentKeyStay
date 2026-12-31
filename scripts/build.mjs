@@ -48,9 +48,11 @@ const embedded = {
   },
 };
 
+const { version } = JSON.parse(await readFile(new URL("package.json", root), "utf8"));
+
 /** @param {import("esbuild").BuildOptions} options */
 export const bundle = (options) =>
-  build({ bundle: true, format: "esm", target: "es2022", platform: "browser", plugins: [embedded], absWorkingDir: fileURLToPath(root), ...options });
+  build({ bundle: true, define: { VERSION: JSON.stringify(version) }, format: "esm", target: "es2022", platform: "browser", plugins: [embedded], absWorkingDir: fileURLToPath(root), ...options });
 
 /** The command line as one file without dependencies. */
 export const bundleCli = (options) => bundle({ entryPoints: ["cli/index.ts"], platform: "node", target: "node24", ...options });

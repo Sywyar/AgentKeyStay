@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { objectId, splitSignature, withSignature } from "../src/git/object.ts";
 import { parseKeyLine, verifyMessage } from "../src/git/ssh.ts";
-import { currentBranch, currentRepository, gitText, readCommits } from "./git.ts";
-import { call, decision, newToken, Problem, readOrigin, ServiceError } from "./service.ts";
+import { currentBranch, currentRepository, git, gitText, readCommits } from "./git.ts";
+import { call, decision, newToken, pageFor, Problem, readOrigin, ServiceError } from "./service.ts";
 import { dropTicket, loadServer, loadTicket, loadTickets, saveTicket, type Server, type Ticket } from "./store.ts";
 import { text } from "./text.ts";
 
@@ -23,7 +23,7 @@ export const keyOf = (target: Target) => {
 export const usual = () => (gitText("config", "--type=bool", "agentkeystay.push") === "true" ? ["sign", "push"] : ["sign"]);
 
 // The grant is over. A new one may be possible, so this is not an error yet.
-export const over = new Set(["grant_ended", "grant_expired", "device_removed", "invalid_token", "request_expired", "request_rejected"]);
+export const over = new Set(["grant_ended", "grant_expired", "device_removed", "invalid_token", "request_expired", "request_rejected", "grant_used"]);
 
 /** Ends a grant or withdraws a request, and forgets it. It goes on while another repository here still uses it. */
 export async function endGrant(target: Target): Promise<void> {
@@ -37,7 +37,9 @@ export async function ask(targets: Target[], permissions: string[], reason: stri
   const { server, ...first } = targets[0]!;
   const subject = targets.length > 1 ? { type: "git.branch", targets: (targets as BranchTarget[]).map(({ repository, branch }) => ({ repository, branch })) } : first;
   const { token, tokenDigest } = newToken();
-  const { id, status, url, code } = await call(server.url, "/v1/requests", server.token, { ...subject, permissions, reason, duration, client: server.client, tokenDigest });
+  const answer = await call(server.url, "/v1/requests", server.token, { ...subject, permissions, reason, duration, client: server.client, tokenDigest });
+  const { id, status, code } = answer;
+  const url = pageFor(server.url, "r", answer);
   // This one replaces a grant that did not allow enough.
   for (const target of targets) await endGrant(target);
   const ticket = { id, token, url, code, permissions, waiting: status !== "approved" };
@@ -80,7 +82,7 @@ export async function withGrant<T>(target: Target, permissions: string[], reason
     try {
       return await use(ticket.waiting ? await approval([target], ticket) : ticket);
     } catch (error) {
-      if (!(error instanceof ServiceError) || !(over.has(error.code) || error.code === "grant_used")) throw error;
+      if (!(error instanceof ServiceError && over.has(error.code))) throw error;
       dropTicket(keyOf(target));
     }
   if (target.type === "git.branch" || target.type === "git.initial") permissions = [...new Set([...usual(), ...permissions])];
@@ -91,7 +93,9 @@ export async function withGrant<T>(target: Target, permissions: string[], reason
 /** The service sees only the commit itself, so what a merge brings in has to be checked here. */
 async function checkMerged(first: string, second: string, publicKey: Uint8Array): Promise<void> {
   // Commits that are already on a remote are nothing new.
-  const ids = gitText("rev-list", second, "--not", first, "--remotes").split("\n").filter(Boolean);
+  const found = git(["rev-list", second, "--not", first, "--remotes"]);
+  if (!found) throw new Problem(text.git.unreadable);
+  const ids = found.toString().split("\n").filter(Boolean);
   for (const [id, commit] of readCommits(ids)) {
     const parts = splitSignature(commit);
     if (!parts || !(await verifyMessage(publicKey, parts.payload, parts.signature)))

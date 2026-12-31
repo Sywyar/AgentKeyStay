@@ -25,7 +25,7 @@ before(async () => {
   const { outputFiles } = await bundle({ entryPoints: ["src/index.ts"], write: false });
   const folder = new URL("../migrations/", import.meta.url).pathname;
   const names = (await readdir(folder)).sort();
-  release = { worker: outputFiles![0]!.text, migrations: await Promise.all(names.map(async (name) => ({ name, sql: await readFile(folder + name, "utf8") }))) };
+  release = { version: "1.9.0", worker: outputFiles![0]!.text, migrations: await Promise.all(names.map(async (name) => ({ name, sql: await readFile(folder + name, "utf8") }))) };
 });
 beforeEach(async () => {
   useLanguage("en");
@@ -117,7 +117,7 @@ test("the keys belong together and every secret is a secret", async () => {
   const message = Buffer.from("message");
   assert.ok(verify(null, message, publicKey, Buffer.from(await subtle.sign("Ed25519", privateKey, message))));
   const byType = (type: string) => cloud.state.bindings!.filter((one) => one.type === type).map((one) => one.name).sort();
-  assert.deepEqual(byType("plain_text"), ["ORIGIN", "SIGNER_EMAIL", "SIGNER_NAME", "SIGNING", "SIGNING_PUBLIC_KEY"]);
+  assert.deepEqual(byType("plain_text"), ["ORIGIN", "SIGNER_EMAIL", "SIGNER_NAME", "SIGNING", "SIGNING_PUBLIC_KEY", "VERSION"]);
   assert.deepEqual(byType("secret_text"), ["PUSH_KEY", "RECORD_KEY", "SETUP_DIGEST", "SETUP_EXPIRES", "VAULT_KEY"]);
   for (const name of ["RECORD_KEY", "VAULT_KEY"]) assert.equal(Buffer.from(binding(name).text!, "base64url").length, 32);
   assert.ok(Math.abs(Number(binding("SETUP_EXPIRES").text) - Date.now() / 1000 - 3600) < 30);
@@ -277,9 +277,10 @@ test("the language follows the system and can be chosen", async (t) => {
     assert.match(help(env), /Creates the service in your Cloudflare account/, JSON.stringify(env));
 });
 
+const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : 1);
 const runUpgrade = (options: Parameters<typeof upgrade>[0] = {}) => run([], options, TOKEN, "delete", upgrade);
 /** A later release with another page title and one more table. */
-const later = () => ({ worker: release.worker.replaceAll("Your signing service", "Your upgraded service"), migrations: [...release.migrations, { name: "9999.sql", sql: "CREATE TABLE extra (id INTEGER PRIMARY KEY) STRICT;" }] });
+const later = () => ({ version: "1.10.0", worker: release.worker.replaceAll("Your signing service", "Your upgraded service"), migrations: [...release.migrations, { name: "9999.sql", sql: "CREATE TABLE extra (id INTEGER PRIMARY KEY) STRICT;" }] });
 const migrated = async () => (await (await cloud.database()).prepare("SELECT name FROM migrations ORDER BY name").all<{ name: string }>()).results.map((row) => row.name);
 
 test("an upgrade replaces the code and keeps every key, setting and record", async (t) => {
@@ -287,13 +288,17 @@ test("an upgrade replaces the code and keeps every key, setting and record", asy
   t.after(() => void (release = before));
   const { cookie } = await register((await run(create)).link!, authenticator({ origin: free }));
   binding("SIGNING").text = "off"; // Changed by hand in Cloudflare.
-  const kept = structuredClone(cloud.state.bindings);
+  const kept = structuredClone(cloud.state.bindings!);
   cloud.state.schedules = [];
   release = later();
   cloud.state.calls = [];
   const done = await runUpgrade();
   assert.equal(done.problem, null);
-  assert.deepEqual(cloud.state.bindings, kept);
+  assert.equal(binding("VERSION").text, "1.10.0");
+  kept.find((one) => one.name === "VERSION")!.text = "1.10.0";
+  const sorted = () => cloud.state.bindings!.toSorted(byName);
+  kept.sort(byName);
+  assert.deepEqual(sorted(), kept);
   assert.deepEqual(await migrated(), ["0001.sql", "0002.sql", "0003.sql", "0004.sql", "0005.sql", "9999.sql"]);
   assert.equal(cloud.state.schedules.length, 1);
   assert.match(await (await cloud.handle(free + "/", {})).text(), /Your upgraded service/);
@@ -304,7 +309,7 @@ test("an upgrade replaces the code and keeps every key, setting and record", asy
   assert.ok(cloud.state.calls.findLastIndex((call) => call.endsWith("/query")) < upload, "the tables come before the code");
   // Doing it again changes nothing.
   assert.equal((await runUpgrade()).problem, null);
-  assert.deepEqual([cloud.state.bindings, await migrated()], [kept, ["0001.sql", "0002.sql", "0003.sql", "0004.sql", "0005.sql", "9999.sql"]]);
+  assert.deepEqual([sorted(), await migrated()], [kept, ["0001.sql", "0002.sql", "0003.sql", "0004.sql", "0005.sql", "9999.sql"]]);
 });
 
 test("an upgrade that could lose a key is refused as a whole", async () => {
@@ -345,6 +350,9 @@ test("an upgrade needs a service of the same age or older", async (t) => {
   await runUpgrade();
   release = before;
   assert.match((await runUpgrade()).problem!, /newer than this program/);
+  // Also when the newer one needed no other tables.
+  await (await cloud.database()).prepare("DELETE FROM migrations WHERE name = '9999.sql'").run();
+  assert.match((await runUpgrade()).problem!, /newer than this program/);
   assert.equal(cloud.state.uploads, 2);
 });
 
@@ -374,7 +382,7 @@ test("the key of an app moves from its keystore into the service", async (t) => 
   assert.ok(done.text.includes(certificate.fingerprint256) && done.text.includes("O=Lin, CN=Weather"));
   assert.match(done.text, /not an application ID[^]*look like OWNER\/NAME[^]*\[2\/3\] Add the key[^]*Key ready[^]*\[3\/3\][^]*can sign com\.example\.weather/);
   assert.ok(!done.text.includes(PASSWORD) && !done.text.includes("PRIVATE"));
-  assert.deepEqual(cloud.state.bindings!.slice(0, kept.length), kept, "everything else stays");
+  assert.deepEqual(cloud.state.bindings!.filter(({ name }) => !name.startsWith("ANDROID_")).sort(byName), kept.sort(byName), "everything else stays");
   assert.deepEqual([binding("ANDROID_APP").text, binding("ANDROID_REPOSITORY").text], ["com.example.weather", "lin/weather-app"]);
   assert.equal(binding("ANDROID_CERTIFICATE").text, certificate.raw.toString("base64url"));
   const { type, algorithm, usages, key_base64: pkcs8 } = binding("ANDROID_SIGNING_KEY");

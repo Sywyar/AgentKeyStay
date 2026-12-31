@@ -1,12 +1,11 @@
 // Grants that are asked for by hand. An environment that is not paired gets its access this way.
-import { statSync } from "node:fs";
 import { hostname } from "node:os";
 import { resolve } from "node:path";
 import { LIMITS } from "../src/core/types.ts";
 import { connect, credentialHelper, explainIdentity } from "./connect.ts";
-import { currentBranch, currentRemote, currentRepository, gitText, isRepository, pushAddress } from "./git.ts";
+import { chosenService, currentBranch, currentRemote, currentRepository, enter, gitText, isRepository, pushAddress } from "./git.ts";
 import { readSigner } from "./pair.ts";
-import { call, Problem, readOrigin, ServiceError } from "./service.ts";
+import { call, Problem, ServiceError } from "./service.ts";
 import { approval, ask, keyOf, over, usual, type BranchTarget } from "./sign.ts";
 import { dropTicket, loadServer, loadTicket, loadTickets, type Server, type Ticket } from "./store.ts";
 import { text } from "./text.ts";
@@ -44,15 +43,10 @@ async function secondsLeft(targets: BranchTarget[], permissions: string[]): Prom
 export async function request(names: string[], options: Options): Promise<void> {
   const folders = [...new Set((names.length ? names : ["."]).map((name) => resolve(name)))];
   const several = folders.length > 1;
-  const enter = (folder: string) => {
-    const found = statSync(folder, { throwIfNoEntry: false })?.isDirectory();
-    if (found) process.chdir(folder);
-    if (!found || !isRepository()) throw new Problem(names.length ? text.request.notRepository(folder) : text.request.noRepository);
-  };
-  const connected = folders.map((folder) => (enter(folder), gitText("config", "agentkeystay.server")));
-  const service = options.server ?? connected.find(Boolean);
-  if (!service) throw new Problem(text.noAddress("request"));
-  const url = readOrigin(service);
+  const connected = new Set(folders.map((folder) => (enter(folder, names.length > 0), gitText("config", "agentkeystay.server"))));
+  connected.delete("");
+  if (options.server === undefined && connected.size > 1) throw new Problem(text.request.severalServices);
+  const url = chosenService(options.server, [...connected][0]);
   const hours = Number(options.hours ?? 1);
   if (!Number.isInteger(hours) || hours < 1 || hours > 24) throw new Problem(text.request.badHours);
   if (options.repo !== undefined && !/^[^/\s]+\/[^/\s]+$/.test(options.repo)) throw new Problem(text.request.badRepository);
@@ -66,7 +60,7 @@ export async function request(names: string[], options: Options): Promise<void> 
   const targets = new Map<string, BranchTarget>();
   const wanted = new Set(permissions);
   const places = folders.map((folder) => {
-    enter(folder);
+    enter(folder, true);
     const branch = options.branch ?? currentBranch();
     const repository = options.repo ?? currentRepository(branch);
     const remote = currentRemote(branch);
@@ -97,7 +91,7 @@ export async function request(names: string[], options: Options): Promise<void> 
   const ready = { ...server, ...(await readSigner(url, loadTicket(keyOf(all[0]!))!.token)) };
   const unset = { "user.name": ready.name, "user.email": ready.email };
   for (const { folder, target, remote, address } of places) {
-    enter(folder);
+    enter(folder, true);
     const { repository, branch } = target;
     connect(ready, false, {
       // A remote that goes through a proxy does not show which repository it is.

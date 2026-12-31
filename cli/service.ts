@@ -26,6 +26,17 @@ export function readOrigin(address: string): string {
   return url.origin;
 }
 
+/**
+ * The page where the owner decides. A false service could send the request on to the real one, for itself, and return
+ * the real link and code. So the link has to belong to the service that was asked.
+ */
+export function pageFor(server: string, page: "r" | "p", { id, url }: { id?: unknown; url?: unknown }): string {
+  const own = `${server}/${page}/${id}`;
+  if (typeof id !== "string" || !/^[\w-]{22}$/.test(id) || typeof url !== "string" || !URL.canParse(url)) throw new Problem(text.service.noAnswer(server));
+  if (url !== own) throw new Problem(text.service.otherAddress(server, new URL(url).origin));
+  return own;
+}
+
 const TRIES = 3;
 
 /** Every call gives the same answer when it is repeated, so a connection that hangs or breaks is tried again. */
@@ -49,7 +60,8 @@ async function callOnce(server: string, path: string, token: string | null, body
     headers: { ...(token && { Authorization: "Bearer " + token }), ...(body && !form && { "Content-Type": "application/json" }) },
     ...(body && { body: form ? body : JSON.stringify(body) }),
   });
-  const answer: any = await response.json();
+  // Control characters could change what the terminal shows.
+  const answer: any = JSON.parse(await response.text(), (_, value) => (typeof value === "string" ? value.replace(/[^\P{Cc}\n\t]/gu, "") : value));
   if (!response.ok) throw new ServiceError(typeof answer?.error === "string" ? answer.error : "internal_error", typeof answer?.about === "string" ? answer.about : undefined);
   return answer;
 }

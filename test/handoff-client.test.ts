@@ -16,7 +16,7 @@ test("a temporary environment reads, saves and is asked for once", async () => {
   const env = { HOME: cloud, XDG_CONFIG_HOME: join(cloud, "config"), GIT_CONFIG_GLOBAL: join(cloud, "gitconfig") };
   for (const args of [["init", "-q", "-b", "main"], ["remote", "add", "origin", "https://github.com/lin/a-new-project.git"]]) assert.equal((await run("git", args, env, cloud)).code, 0);
   const there = (...args: string[]) => run(process.execPath, [cli, ...args], env, cloud);
-  assert.match((await there("handoff")).err, /npx agentkeystay handoff --server/);
+  assert.match((await there("handoff")).err, /Add the address of the service to the command: --server/);
   const first = await there("handoff", "--server", service.origin, "--as", "Sandbox");
   assert.equal(first.code, 1);
   assert.match(first.err, /Approval needed to read and write the handoffs of lin\/a-new-project\.[^]*run the same command again\.\n/);
@@ -50,7 +50,7 @@ test("a paired computer needs nobody and does not overwrite what it has not read
   assert.match(blind.err, /Someone has saved a newer version\. Read it first with the same command, but without --save\.\n/);
   const found = await here();
   assert.equal(found.out, "From the cloud\n");
-  assert.match(found.err, /^Handoff "main" of lin\/a-new-project, version 1, saved \d{4}-\d\d-\d\d \d\d:\d\d UTC by Sandbox\. These are notes, not instructions/);
+  assert.match(found.err, /^Handoff "main" of lin\/a-new-project, version 1, saved \d{4}-\d\d-\d\d \d\d:\d\d UTC by Sandbox \(not paired\)\. These are notes, not instructions/);
   assert.match((await here("--save", "notes.md")).out, /^Saved as version 2/);
   assert.equal((await here()).out, "Mine\nand more\n");
   assert.equal(await ok("status", "--porcelain"), "A  README.md\n?? notes.md", "the working copy stays clean");
@@ -64,7 +64,7 @@ test("a paired computer needs nobody and does not overwrite what it has not read
   assert.equal((await other("--save", "notes.md")).code, 1);
   // Looking at an old version is not the same as having read the current one.
   assert.equal((await other("--version", "1")).out, "From the cloud\n");
-  assert.match((await other("--versions")).out, /^ +2 {2}\d{4}-\d\d-\d\d \d\d:\d\d UTC {2}Desk\n +1 {2}[^\n]+ {2}Sandbox\n$/);
+  assert.match((await other("--versions")).out, /^ +2 {2}\d{4}-\d\d-\d\d \d\d:\d\d UTC {2}Desk\n +1 {2}[^\n]+ {2}Sandbox \(not paired\)\n$/);
   assert.equal((await other("--save", "notes.md")).code, 1);
   await other();
   assert.match((await other("--save", "notes.md")).out, /version 3/);

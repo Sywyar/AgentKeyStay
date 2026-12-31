@@ -9,13 +9,14 @@ import { gitText } from "./git.ts";
 import { Problem } from "./service.ts";
 import type { Terminal } from "./terminal.ts";
 import { text } from "./text.ts";
+import { version } from "./version.ts";
 
-export type Release = { worker: string; migrations: { name: string; sql: string }[] };
+export type Release = { version: string; worker: string; migrations: { name: string; sql: string }[] };
 type Named = { id: string; name: string };
 type Binding = { type: string; name: string; text?: string; id?: string; database_id?: string };
 /** What is needed to work on one service. */
 type Target = { api: Cloudflare; account: string; name: string; script: string; zones: Named[] };
-type Service = { origin: string; database: string; bindings: string[] };
+type Service = { origin: string; database: string; bindings: string[]; version: string };
 
 const COMPATIBILITY_DATE = "2026-12-08";
 const SETUP_LIFETIME = 3600;
@@ -28,6 +29,7 @@ export function loadRelease(): Release {
     const folder = join(here, "..", "migrations");
     const names = readdirSync(folder).filter((name) => name.endsWith(".sql")).sort();
     return {
+      version,
       worker: readFileSync(join(here, "worker.js"), "utf8"),
       migrations: names.map((name) => ({ name, sql: readFileSync(join(folder, name), "utf8") })),
     };
@@ -60,7 +62,7 @@ export async function findService({ api, script, name }: Target): Promise<Servic
   const database = binding("d1", "DB");
   const [origin, id] = [binding("plain_text", "ORIGIN")?.text, database?.id ?? database?.database_id];
   if (!origin || !id || !binding("secret_key", "SIGNING_KEY")) throw new Problem(text.setup.otherWorker(name));
-  return { origin, database: id, bindings: settings.bindings.map((one) => one.name) };
+  return { origin, database: id, bindings: settings.bindings.map((one) => one.name), version: binding("plain_text", "VERSION")?.text ?? "" };
 }
 
 const query = <T>({ api, account }: Target, database: string, sql: string) =>
@@ -159,8 +161,10 @@ async function upload({ api, script }: Target, release: Release, bindings: objec
   await api("PUT", script + options, form);
 }
 
-/** Puts the code of this release in place. Every key and setting stays, unless there is a new one in `added`. */
-export async function renew(target: Target, { database, bindings }: Service, terminal: Terminal, release: Release, added: ({ name: string } & Record<string, unknown>)[] = []): Promise<void> {
+/** Puts the code of this release in place. Every key and setting stays, unless there is a new one in `more`. */
+export async function renew(target: Target, { database, bindings, version: current }: Service, terminal: Terminal, release: Release, more: ({ name: string } & Record<string, unknown>)[] = []): Promise<void> {
+  const added = [...more, { type: "plain_text", name: "VERSION", text: release.version }];
+  if (current.localeCompare(release.version, "en", { numeric: true }) > 0) throw new Problem(text.setup.newer);
   // The tables come first: the old code works with the new ones, but not the other way round.
   await migrate(target, database, release.migrations);
   terminal.say("  " + text.setup.databaseReady);
@@ -178,7 +182,7 @@ async function deploy(target: Target, release: Release, database: string, origin
   ]);
   const publicKey = base64url(new Uint8Array(await subtle.exportKey("raw", signing.publicKey)));
   const setup = newSetupCode();
-  const plain = { ORIGIN: origin, SIGNER_NAME: name, SIGNER_EMAIL: email, SIGNING_PUBLIC_KEY: publicKey, SIGNING: "on" };
+  const plain = { ORIGIN: origin, SIGNER_NAME: name, SIGNER_EMAIL: email, SIGNING_PUBLIC_KEY: publicKey, SIGNING: "on", VERSION: release.version };
   const secret = {
     RECORD_KEY: base64url(randomBytes(32)),
     VAULT_KEY: base64url(randomBytes(32)),

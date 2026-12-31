@@ -14,6 +14,10 @@ import { actAsSshKeygen } from "./sign.ts";
 import { tag } from "./tag.ts";
 import { openTerminal } from "./terminal.ts";
 import { text } from "./text.ts";
+import { version } from "./version.ts";
+
+// Windows would look for git and other programs in the current folder first, and a repository could bring its own.
+process.env.NoDefaultCurrentDirectoryInExePath = "1";
 
 async function atTerminal<T>(change: (options: T, ...rest: [ReturnType<typeof openTerminal>, ReturnType<typeof loadRelease>]) => Promise<void>, options: T): Promise<void> {
   const release = loadRelease();
@@ -36,7 +40,10 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { name: value } });
     await atTerminal((options: typeof values, terminal, release) => android(positionals, options, terminal, release), values);
   },
-  pair: (args) => pair(parseArgs({ args, options: { server: value, name: value, global: flag } }).values),
+  async pair(args) {
+    const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { server: value, name: value, global: flag } });
+    await pair(positionals, values);
+  },
   unpair: (args) => unpair(parseArgs({ args, options: { server: value } }).values),
   async request(args) {
     const options = { server: value, repo: value, branch: value, hours: value, reason: value, name: value, push: flag, workflow: flag, handoff: flag };
@@ -64,8 +71,19 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   credential: ([operation = ""]) => credential(operation),
 };
 
+/** As "git keystay", the program starts in the top folder of the repository. This goes back to where the person is. */
+function leaveGit(): void {
+  const { GIT_PREFIX: folder } = process.env;
+  if (folder === undefined) return;
+  // Git has set these for its own repository, but a command can be about another folder.
+  for (const name of ["GIT_PREFIX", "GIT_DIR", "GIT_WORK_TREE"]) delete process.env[name];
+  if (folder) process.chdir(folder);
+}
+
 async function main([name, ...args]: string[]): Promise<number> {
   if (name === "-Y") return actAsSshKeygen([name, ...args]);
+  if (name === "--version") return console.log(version), 0;
+  if (name !== "credential") leaveGit();
   const command = name !== undefined && Object.hasOwn(commands, name) ? commands[name] : undefined;
   if (command) await command(args);
   else console.log(text.help);

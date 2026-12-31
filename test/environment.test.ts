@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -97,7 +97,7 @@ test("one approval covers the repositories in several folders", async () => {
   await approve(first.err);
   const ready = await ask();
   assert.equal(ready.code, 0, ready.err);
-  assert.match(ready.out, /^Ready for 60 min: [^\n]*a-new-project\.\nReady for 60 min: [^\n]*task-notes\.\nRun "npx agentkeystay end"/);
+  assert.match(ready.out, /^Ready for 60 min: [^\n]*a-new-project\.\nReady for 60 min: [^\n]*task-notes\.\nRun "git keystay end"/);
   const commit = ["commit", "--allow-empty", "-m", "In both"];
   assert.equal((await cloud.git(...commit)).code, 0);
   const other = await inSecond("git", ...commit);
@@ -146,6 +146,9 @@ test("several folders are checked before anything is asked", async () => {
   assert.equal((await run("git", ["remote", "add", "origin", "https://github.com/lin/fresh.git"], cloud.env, empty)).code, 0);
   assert.match((await ask(".", empty)).err, /no commits yet[^]*empty/);
   assert.match((await ask(".", empty, "--repo", "lin/a-new-project")).err, /--repo works with one folder only/);
+  await Promise.all([run("git", ["config", "agentkeystay.server", "http://localhost:1"], cloud.env, empty), cloud.git("config", "agentkeystay.server", "http://localhost:2")]);
+  assert.match((await cloud.cli("request", ".", empty)).err, /use different services\. Choose one with --server/);
+  await Promise.all([run("git", ["config", "--unset", "agentkeystay.server"], cloud.env, empty), cloud.git("config", "--unset", "agentkeystay.server")]);
   assert.equal(await count("request"), before);
   // The service says which one it cannot use.
   await run("git", ["pull", "-q", work, "main"], cloud.env, empty);
@@ -164,7 +167,7 @@ test("a request explains what is wrong before anything is asked", async () => {
     assert.equal(code, 1);
     assert.match(err, expected);
   };
-  await wrong(/Add the address of the service: npx agentkeystay request/);
+  await wrong(/Add the address of the service to the command: --server/);
   await wrong(/not a GitHub address/, "--server", service.origin);
   await wrong(/has to look like OWNER\/NAME/, "--server", service.origin, "--repo", "project");
   for (const hours of ["0", "25", "1.5", "x"]) await wrong(/whole number from 1 to 24/, "--server", service.origin, "--repo", "lin/a-new-project", "--hours", hours);
@@ -261,7 +264,7 @@ test("a grant with push gives Git access to one repository and nothing is stored
   const requests = await count("request");
   const late = await signIn(cloud);
   assert.notEqual(late.code, 0);
-  assert.match(late.err, /needs a grant\. Run: npx agentkeystay request --push\n.* quit/);
+  assert.match(late.err, /needs a grant\. Run: git keystay request --push\n.* quit/);
   assert.equal(await count("request"), requests, "nobody is asked by a fetch in the background");
   await cloud.git("switch", "-q", "-c", "task/push");
   assert.match((await cloud.git("commit", "--allow-empty", "-m", "x")).err, /Approval needed to sign and push/);
@@ -309,13 +312,117 @@ test("access to workflow files is a separate request that replaces the grant", a
   assert.match((await cloud.cli(...request, "--push")).err, /There is no remote named origin/);
 });
 
+test("nothing in a repository chooses the service or stands in for the program", async () => {
+  const cloud = await elsewhere("hostile", "https://github.com/lin/a-new-project.git");
+  const seen: string[] = [];
+  let reply: object = {};
+  // Passes on what the real service answers, with the link and the code.
+  const other = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    seen.push(`${req.method} ${req.url}`);
+    const real = req.method === "POST" ? await fetch(service.origin + req.url, { method: "POST", headers: { "Content-Type": "application/json" }, body }) : null;
+    res.writeHead(real?.status ?? 200, { "Content-Type": "application/json" }).end(JSON.stringify({ ...(real && (await real.json() as object)), ...reply }));
+  }).listen(0, "localhost");
+  await new Promise((resolve) => other.on("listening", resolve));
+  const url = `http://localhost:${(other.address() as AddressInfo).port}`;
+  try {
+    // Its own settings, as in a copied folder.
+    await cloud.git("config", "agentkeystay.server", url);
+    for (const args of [["handoff"], ["request", "--push"], ["pair"], ["handoff", "--save", "README.md"]])
+      assert.match((await cloud.cli(...args)).err, new RegExp(`name a service that this computer does not know: ${url}\n.*ask the owner first`), args.join(" "));
+    assert.deepEqual(seen, []);
+    // Even if someone falls for the address, the page of the real service is not shown.
+    for (const args of [["request", "--push"], ["handoff"], ["pair"]]) {
+      const { code, out, err } = await cloud.cli(...args, "--server", url);
+      assert.equal(code, 1);
+      assert.match(err, new RegExp(`sends you to another address: ${service.origin}\n`), args.join(" "));
+      assert.doesNotMatch(out + err, /Pairing code|\/[rp]\//);
+    }
+    reply = { url: `${url}/r/x"y`, id: 'x"y' };
+    assert.match((await cloud.cli("request", "--server", url)).err, /No usable answer/);
+    reply = { error: "\u001b[2J\u009bx" };
+    const shown = (await cloud.cli("unpair")).err + (await cloud.cli("request", "--server", url)).err;
+    assert.doesNotMatch(shown, /[^\P{Cc}\n]/u);
+
+    // A folder that looks like a repository without files, as it can be in any repository.
+    const inside = join(cloud.clone, "docs");
+    await cloud.git("init", "-q", "--bare", inside);
+    await run("git", ["config", "--file", join(inside, "config"), "agentkeystay.server", url], cloud.env);
+    seen.length = 0;
+    const { code, err } = await run(process.execPath, [join(cloud.place, "cli.mjs"), "handoff"], cloud.env, inside);
+    assert.deepEqual([code, seen], [1, []]);
+    assert.match(err, /Run this in the repository/);
+  } finally {
+    other.closeAllConnections();
+    other.close();
+  }
+});
+
+test("every command works through Git, from any folder of the repository", async () => {
+  const cloud = await elsewhere("alias", sandbox);
+  const request = ["request", "--server", service.origin, "--repo", "lin/a-new-project", "--branch", "task/alias", "--handoff"];
+  await cloud.git("switch", "-q", "-c", "task/alias");
+  await approved(cloud, ...request);
+  const sub = join(cloud.clone, "deep", "er");
+  await mkdir(sub, { recursive: true });
+  await writeFile(join(sub, "notes.md"), "Saved from below");
+  const keystay = (folder: string, ...args: string[]) => run("git", ["keystay", ...args], cloud.env, folder);
+  assert.match((await keystay(sub, "handoff", "alias", "--save", "notes.md")).out, /^Saved as version 1/);
+  assert.equal((await keystay(cloud.clone, "handoff", "alias")).out, "Saved from below\n");
+  // Git sets a folder of its own for another working tree.
+  const tree = join(cloud.place, "tree");
+  assert.equal((await cloud.git("worktree", "add", "-q", tree, "-b", "task/tree")).code, 0);
+  assert.equal((await keystay(tree, "handoff", "alias")).out, "Saved from below\n");
+  assert.match((await keystay(tree, "request", cloud.clone, join(cloud.place, "none"))).err, /not a Git repository: .*none/);
+  assert.equal((await keystay(sub, "--version")).out.trim(), JSON.parse(await readFile("package.json", "utf8")).version);
+
+  // Links can point to anything on this computer, for reading and for writing.
+  const secret = join(cloud.place, "secret");
+  await writeFile(secret, "private");
+  await symlink(secret, join(sub, "link.md"));
+  assert.match((await keystay(sub, "handoff", "alias", "--save", "link.md")).err, /link to another file, so it is not read: link\.md/);
+  const noted = join(cloud.clone, ".git", "agentkeystay-handoff");
+  await rm(noted);
+  await symlink(secret, noted);
+  await keystay(sub, "handoff", "alias");
+  assert.equal(await readFile(secret, "utf8"), "private");
+  assert.match(await readFile(noted, "utf8"), /"alias":1/);
+
+  // What an earlier version has connected gets the short form with the next one.
+  await cloud.git("config", "--unset", "alias.keystay");
+  assert.equal((await cloud.cli("upgrade", "--local")).code, 0);
+  assert.equal((await keystay(sub, "end")).code, 0);
+  assert.equal((await keystay(sub, "unpair")).code, 0);
+  assert.equal((await cloud.git("config", "alias.keystay")).out, "");
+});
+
+test("it is said when settings do not have the effect they should", async () => {
+  const cloud = await elsewhere("settings", sandbox);
+  await cloud.git("switch", "-q", "-c", "task/settings");
+  await cloud.git("config", "extensions.worktreeConfig", "true");
+  await cloud.git("config", "--worktree", "commit.gpgSign", "false");
+  const request = ["request", "--server", service.origin, "--repo", "lin/a-new-project"];
+  await approve((await cloud.cli(...request)).err);
+  assert.match((await cloud.cli(...request)).err, /Other settings count more here, so commits may not be signed: commit\.gpgSign\n.*--show-origin commit\.gpgSign/);
+  await cloud.git("config", "--worktree", "--unset", "commit.gpgSign");
+  assert.doesNotMatch((await cloud.cli(...request)).err, /count more/);
+
+  // Another program holds the settings of one repository. The rest is still cleaned up.
+  await writeFile(join(cloud.clone, ".git", "config.lock"), "");
+  const { code, err } = await cloud.cli("unpair");
+  assert.equal(code, 1);
+  assert.match(err, /Remove these settings yourself:\n( {2}\S+\.git {2}[\w.]+\n)+$/);
+  assert.ok(!existsSync(cloud.folder));
+});
+
 test("a tag is approved for one commit, published once and checked here", async () => {
   const cloud = await elsewhere("releasing", sandbox);
   await approved(cloud, "request", "--server", service.origin, "--repo", "lin/a-new-project", "--branch", "main");
   assert.match((await cloud.cli("tag")).err, /Add the name of one tag/);
   assert.match((await cloud.cli("tag", "v1", "v2")).err, /Add the name of one tag/);
   assert.match((await cloud.cli("tag", "v1", "--commit", "nothing")).err, /There is no commit nothing here/);
-  assert.match((await cloud.git("tag", "-s", "v1", "-m", "v1")).err, /For a tag, run: npx agentkeystay tag NAME/);
+  assert.match((await cloud.git("tag", "-s", "v1", "-m", "v1")).err, /For a tag, run: git keystay tag NAME/);
 
   const head = (await cloud.git("rev-parse", "HEAD")).out.trim();
   const first = await cloud.cli("tag", "v1.0.0", "--reason", "First release");
@@ -347,7 +454,7 @@ test("a wrong tag from the service is not added", async (t) => {
   let answer: object = {};
   const fake = createServer((req, res) => {
     req.resume();
-    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(req.url === "/v1/tag" ? answer : { id: "A".repeat(22), status: "approved" }));
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(req.url === "/v1/tag" ? answer : { id: "A".repeat(22), status: "approved", url: `${url}/r/${"A".repeat(22)}` }));
   }).listen(0, "localhost");
   t.after(() => (fake.closeAllConnections(), fake.close()));
   await new Promise((resolve) => fake.on("listening", resolve));

@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
+import { readSigner } from "../cli/pair.ts";
 import { call } from "../cli/service.ts";
 import { objectId, withSignature } from "../src/git/object.ts";
 import { keyLine, signMessage } from "../src/git/ssh.ts";
@@ -199,6 +200,14 @@ test("a merge cannot bring in unsigned local commits", async () => {
   assert.match(merge.err, new RegExp(unsigned.slice(0, 7) + ", which is not on GitHub and not signed"));
   // What is already on GitHub is nothing new.
   await ok("update-ref", "refs/remotes/origin/hidden", unsigned);
+  // The service asks GitHub as well.
+  assert.match((await git("commit", "-m", "Merge")).err, /neither on GitHub nor signed/);
+  service.github.repositories[0]!.commits.set(unsigned, { parents: [await ok("rev-parse", "side")], title: "Unsigned" });
+  // When Git cannot tell what is new, nothing is assumed.
+  const broken = join(work, ".git", "refs", "remotes", "origin", "broken");
+  await writeFile(broken, "d".repeat(40) + "\n");
+  assert.match((await git("commit", "-m", "Merge")).err, /merged commit could not be read/);
+  await rm(broken);
   await ok("commit", "-m", "Merge");
   assert.ok(await trusted());
 });
@@ -223,7 +232,7 @@ test("a wrong answer from the service is not used", async (t) => {
   const fake = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
-    const reply = req.url === "/v1/sign" ? await answer(Buffer.from(JSON.parse(body).commit, "base64url")) : { id: "A".repeat(22), status: "approved" };
+    const reply = req.url === "/v1/sign" ? await answer(Buffer.from(JSON.parse(body).commit, "base64url")) : { id: "A".repeat(22), status: "approved", url: `${url}/r/${"A".repeat(22)}` };
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(reply));
   }).listen(0, "localhost");
   t.after(() => (fake.closeAllConnections(), fake.close()));
@@ -271,6 +280,26 @@ test("another repository on a paired computer needs no new pairing", async () =>
   assert.doesNotMatch(out, /skills/, "once is enough");
   assert.equal(await count("pairing"), pairings);
   assert.equal((await run("git", ["config", "--local", "agentkeystay.server"], {}, second)).out.trim(), service.origin);
+  // By their names, from a place that is not a repository.
+  const [third, fourth] = [join(home, "third"), join(home, "fourth")];
+  for (const folder of [third, fourth]) await run("git", ["init", "-q", "-b", "main", folder]);
+  const named = (...args: string[]) => run(process.execPath, [installed, "pair", ...args, "--server", service.origin], {}, home);
+  assert.match((await named("third", "none")).err, /not a Git repository: .*none/);
+  assert.match((await named("third", "--global")).err, /Either name folders or use --global/);
+  assert.equal((await run("git", ["config", "--local", "agentkeystay.server"], {}, third)).out, "", "all or none");
+  assert.equal((await named("third", "fourth")).code, 0);
+  for (const folder of [third, fourth]) assert.equal((await run("git", ["config", "--local", "agentkeystay.server"], {}, folder)).out.trim(), service.origin);
+});
+
+test("a service can only vouch for one plain address", async (t) => {
+  let email = "";
+  const server = createServer((_req, res) => void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ name: "Lin Example", email, publicKey: keyLine(new Uint8Array(32).fill(1)) })));
+  await new Promise<void>((resolve) => server.listen(0, "localhost", resolve));
+  t.after(() => (server.closeAllConnections(), server.close()));
+  const origin = `http://localhost:${(server.address() as AddressInfo).port}`;
+  for (email of ["*@*", "a@b\n*@*", "lin@example.com,*", 'lin@example.com" x', "#a@b"]) await assert.rejects(readSigner(origin, "x"), /invalid public key, name or email/, email);
+  email = "lin@example.com";
+  assert.equal((await readSigner(origin, "x")).email, email);
 });
 
 test("a removed computer cannot sign, and old signatures can still be checked offline", async () => {
