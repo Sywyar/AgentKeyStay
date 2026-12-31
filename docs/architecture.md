@@ -97,34 +97,40 @@ A commit is signed only if:
 
 - It is a plain, unsigned commit object with one or two parents, or none for `git.initial`
 - Its first parent is known: already on a branch of the repository on GitHub, or signed for the same repository by the service within the last 30 days
+- The second parent of a merge is known in the same way, or is at least a commit that GitHub returns for the repository, such as the head of a pull request from a fork
+- For `git.initial`, the repository is still empty on GitHub
 - Author and committer match the owner's name and email
 - The message is valid UTF-8 without control characters
 - The grant is valid when signing starts and again when the signature is recorded
 
 The parent rule allows new local branches, rebasing and work that continues after a grant expires. The Worker must confirm that the parent is reachable from a branch, not only that GitHub returns it, because GitHub also returns commits that exist only in a fork.
 
-The Worker sees only the commit itself. When a merge brings in local commits that are not on GitHub yet, the client checks that each of them is signed. It also checks that the signature it receives belongs to the expected key and to exactly this commit.
+The Worker sees only the commit itself. When a merge brings in local commits that are not on GitHub yet, the client checks that each of them is signed, and refuses if Git cannot list them. It also checks that the signature it receives belongs to the expected key and to exactly this commit.
 
 ## Android packages
 
 A workflow run asks with a statement that GitHub has signed for it (OpenID Connect). It counts like a paired computer, but only for this type and for the one configured repository. The Worker accepts it if:
 
 - The statement is addressed to this service and has not expired
-- The run belongs to a tag, both the code and the workflow file come from the tagged commit, and the machine is hosted by GitHub
-- The tag object carries a signature by the service's own Git key, for exactly this tag and commit
+- The run belongs to a tag, the code, the workflow file and a reusable workflow, if the job is in one, all come from the tagged commit, and the machine is hosted by GitHub
+- The tag object carries a signature by the service's own Git key, for exactly this tag and commit, and the service has a record of signing it for this repository
 - The commit is still on a branch of the repository
 
-Android signs a digest that is made from the digests of every megabyte of the file. The client therefore sends these digests, the file's directory and only the part that contains the manifest. The Worker calculates the digest of the whole file itself, so the manifest it reads belongs to the package that is signed. It checks the application ID, the version, the minimum Android version and that this is not a debug build.
+Android signs a digest that is made from the digests of every megabyte of the file. The client therefore sends these digests, the file's directory and only the part that contains the manifest. The Worker calculates the digest of the whole file itself, so the manifest it reads belongs to the package that is signed. It checks the application ID, the version, the minimum Android version and that this is not a debug build. A manifest that could be read in two ways, for example with a different text and typed value, is refused.
 
 After the approval, the Worker builds the data to sign from the stored digest and its own certificate, and returns only the signature. The client checks it and puts it into the file as APK Signature Scheme v3. The entries of the file do not change.
 
 ## Handoffs
 
-Each version is a row of its own, with the ID of the repository on GitHub, a name and a version number as its key. A renamed repository therefore keeps its handoffs. The main one has the name `main`. The text is encrypted with AES-GCM and the Worker secret that also protects the key of the GitHub App. Repository, name, version, author and time are part of the encryption, so a row that was changed or moved does not open.
+Each version is a row of its own, with the ID of the repository on GitHub, a name and a version number as its key. A renamed repository therefore keeps its handoffs. The main one has the name `main`. The text is encrypted with AES-GCM and the Worker secret that also protects the key of the GitHub App. Repository, name, version, author, whether the author was paired, and time are part of the encryption, so a row that was changed or moved does not open.
 
 The client sends the number of the version that it has read last. The Worker refuses to save if there is a newer one. If two agents save at the same time, both get the same number, and the database accepts only one of them. Saving the same text again changes nothing, so a call can be repeated when its answer was lost.
 
 The client keeps the number of the last version it has read of each handoff inside the `.git` folder, separately for each worktree. Old versions are removed when a new one is saved and once a day.
+
+## Versions
+
+The Worker has a variable `VERSION` with the version of the program that deployed it. An older program refuses to replace a newer service. The tables are changed before the code is replaced, so every change has to work with the previous version of the code as well. Files in `migrations/` are never edited once they are released.
 
 ## Layout
 

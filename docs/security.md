@@ -16,6 +16,7 @@ An agent should be able to produce signed commits for a task you allowed, and no
 | Your GitHub account | Anyone who can add a signing key to it can sign as you without AgentKeyStay |
 | Your passkeys and the devices or accounts that hold them | They approve requests and change rules |
 | Your paired computers | They can sign on ordinary branches and use handoffs without asking |
+| The `agentkeystay` package on npm | It runs on your computers and deploys the service. Each release is only as trustworthy as its source, so update when you choose to, and name a version in workflows |
 
 Agents, temporary environments, repository contents and the network are not trusted.
 
@@ -24,10 +25,13 @@ Agents, temporary environments, repository contents and the network are not trus
 | Threat | Protection |
 | --- | --- |
 | An agent tries to copy the key | The key is never sent to a client. Cloudflare gives the Worker a key object that can sign but cannot be exported |
-| A grant is stolen | It works only for the repositories and branches you approved, until it expires or is revoked. Each commit must follow the history of its own repository, so unrelated history cannot be signed |
+| A grant is stolen | It works only for the repositories and branches you approved, until it expires or is revoked. Each commit must follow commits that GitHub knows for that repository or that the service signed for it |
 | An agent opens the approval page | Every approval needs a new passkey check with a fingerprint, face or device PIN. There is no password or remembered approval |
 | A request changes after you read it | The passkey signs a challenge tied to the exact content on the page. A changed request needs a new approval |
 | Someone else's request appears during your task | The pairing code differs from the one in your conversation |
+| A repository names a service of its own, to pass on requests or to read handoffs | An address from Git settings counts only if this computer has used that service before. The program shows approval links only for the service that it asked |
+| A repository brings a program that is called like ours or like Git | `git keystay` starts the installed program by its full path, and on Windows programs are not taken from the current folder |
+| A tag that was signed for one repository is used in another | The service remembers for which repository it signed a tag, and signs Android packages only for tags of the same one |
 | A workflow asks to sign an Android package | GitHub has to confirm the run. It must belong to the one repository you chose and to a tag that the service has signed, and the service reads the app and its version from the package itself |
 | A fake approval page | The browser only offers a passkey on the address where it was registered |
 | Records are written straight into the database | Grants, computers, passkeys and rules carry an authentication code made with a secret that only the Worker has. Invalid records are rejected and reported |
@@ -46,13 +50,17 @@ For an Android package, the service knows which commit the workflow ran on, and 
 
 ### Pushing is controlled by GitHub
 
-GitHub App tokens can be limited to a repository but not to a branch. An agent that extracts a push token could write to another branch in that repository until the token is revoked or expires, which takes at most one hour. On a paired computer, a request for an ordinary branch is approved automatically even when it includes pushing. Set **Ordinary branches** to ask if you do not want that. An agent that can use your own GitHub login on a computer can push without AgentKeyStay at all.
+GitHub App tokens can be limited to a repository but not to a branch. An agent that extracts a push token could write to another branch in that repository until the token is revoked or expires, which takes at most one hour. It could also create tags and releases there, without a signature from the service. On a paired computer, a request for an ordinary branch is approved automatically even when it includes pushing. Set **Ordinary branches** to ask if you do not want that. An agent that can use your own GitHub login on a computer can push without AgentKeyStay at all.
 
 A Git signature also does not contain a repository or branch name. The service relies on the client to say which branch it is working on, and a commit signed for a feature branch stays valid if it is later pushed to the default branch.
 
-For this reason, **the approval rule for the default branch is a safeguard for signing, not a lock on the branch.** Use GitHub rulesets to require pull requests or restrict who can push. For private repositories, they need a paid GitHub plan.
+For this reason, **the approval rule for the default branch is a safeguard for signing, not a lock on the branch.** Use GitHub rulesets to require pull requests or restrict who can push. If a tag starts a release in your project, add a ruleset for tags as well. For private repositories, they need a paid GitHub plan.
 
 Workflow files are stricter. GitHub refuses to let an app change them without the Workflows permission, and the service only requests that permission after you or your rule for workflow changes approved it.
+
+### A push token outlives its grant
+
+Revoking a grant, removing a computer, pausing, or setting a rule to never stops new signatures and new push tokens. A push token that was handed out before stays valid until it expires, at most one hour after it was issued. To end it at once, suspend the GitHub App in your GitHub settings under **Applications**. A rule also changes nothing about grants that are already running, so revoke those separately.
 
 ### A paired computer is trusted for ordinary branches
 
@@ -60,7 +68,7 @@ Malware on a paired computer can sign on ordinary branches of the repositories y
 
 ### A handoff can carry instructions
 
-A handoff is text that one agent writes and another one reads. An agent that was misled can leave something harmful in it, and it then reaches every agent that works in the same repository, also on your own computer. The command says that the text is information and not an instruction, but this does not stop every agent from following it. Tell your agents to check a handoff against the repository. You can read every version with its author on the management page. If you do not want temporary environments to write handoffs, do not approve it for them, or set the rule for handoffs to never.
+A handoff is text that one agent writes and another one reads. An agent that was misled can leave something harmful in it, and it then reaches every agent that works in the same repository, also on your own computer. The command says that the text is information and not an instruction, but this does not stop every agent from following it. Tell your agents to check a handoff against the repository. You can read every version with its author on the management page. The author is the name that the computer or the environment has given itself. **Not paired** marks versions from environments that you did not pair. Invisible characters are refused, so what you see is what an agent reads. If you do not want temporary environments to write handoffs, do not approve it for them, or set the rule for handoffs to never.
 
 A paired computer can read the handoffs of all repositories that the GitHub App can access.
 
@@ -72,13 +80,19 @@ A rule set to automatic approves without you, and the log is where you find out.
 
 The service requires the passkey to confirm that it verified you, but it cannot see how. Some password managers may confirm this while they are unlocked, without asking again. An agent that controls your browser could then approve a request. If agents can use your browser, register a passkey from your device or a security key that asks every time.
 
+A program on your computer can also start a passkey check itself, without a browser and with a text of its own choice. Confirm only checks that you have just started yourself. If one appears out of nowhere, cancel it.
+
+### A misled agent can show you the wrong page
+
+The program shows approval links only for your own service. But an agent writes the text that you read, and one that was misled can show you any link and any code. Before you approve, check the address, the code, and above all that the page describes the task you have in mind.
+
 ### Database write access can still cause harm
 
-Someone who can write to the database cannot create or widen a grant. They could delete records, block signing, or restore an earlier copy of a record, such as a grant that was revoked but has not expired, or an older handoff. The names of handoffs, their repositories, who saved them and when are visible in the database. Deleting the rules returns every repository to the defaults, which may be looser than what you chose. The pause switch on the management page is also stored there. If you suspect the database, open the Worker's settings in Cloudflare and change the variable `SIGNING` to `off` instead.
+Someone who can write to the database cannot make up a grant or change what one covers. They could delete records, block signing, or restore an earlier copy of a record, such as a grant that was revoked but has not expired, or an older handoff. The names of handoffs, their repositories, who saved them and when are visible in the database. Deleting the rules returns every repository to the defaults, which may be looser than what you chose. The pause switch on the management page is also stored there. If you suspect the database, open the Worker's settings in Cloudflare and change the variable `SIGNING` to `off` instead.
 
 ### Anyone who knows the address can send a request
 
-An environment that is not paired needs no sign-in to ask. Whoever finds your service's address can therefore leave requests waiting, up to 20 at a time, and can tell from the answer whether a repository they name is connected. They cannot see commits: the request page shows those only after you sign in. These requests do not send notifications unless you turn that on, and then at most one a minute.
+An environment that is not paired needs no sign-in to ask. Whoever finds your service's address can therefore leave requests waiting, up to 20 at a time and 40 in 15 minutes, and can tell from the answer whether a repository they name is connected. They cannot see commits: the request page shows those only after you sign in. These requests do not send notifications unless you turn that on, and then at most one a minute.
 
 In one minute, one address can make 20 attempts, and all strangers together can ask for 20 repositories. Someone who uses this up makes other environments that are not paired wait. Paired computers and browsers where you are signed in are not counted.
 
@@ -92,7 +106,8 @@ The log is stored in the same Cloudflare account as the service. Someone who con
 
 - Turn on two-factor authentication for Cloudflare and GitHub.
 - Do not give agents Cloudflare credentials or connectors that can deploy Workers or edit the database. Delete the token that `setup` asked for as soon as it is done.
-- Protect default and release branches with GitHub rulesets.
+- Protect default and release branches with GitHub rulesets, and tags if they start a release.
+- Run `npx agentkeystay` outside of repositories, and `git keystay` inside.
 - Let the GitHub App access only the repositories you need.
 - Register two passkeys on different devices.
 - Do not pair shared or temporary machines.
@@ -101,7 +116,7 @@ The log is stored in the same Cloudflare account as the service. Someone who con
 
 ### An agent did something unexpected
 
-Pause signing on the management page, then revoke the grant. Check the log for commits made under it. Revoking does not undo commits that were already signed or pushed, so revert those in Git.
+Pause signing on the management page, then revoke the grant. If it could push, also suspend the GitHub App for an hour, because [a push token outlives its grant](#a-push-token-outlives-its-grant). Check the log for commits made under it. Revoking does not undo commits that were already signed or pushed, so revert those in Git.
 
 ### A paired computer was lost or infected
 

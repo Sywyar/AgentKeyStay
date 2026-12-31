@@ -29,7 +29,7 @@ Passkeys only work on the address where they were registered. If you change the 
 npx agentkeystay setup
 ```
 
-Run this yourself in a trusted terminal, not through an agent. The command will:
+Run this yourself in a trusted terminal, not through an agent and not inside a repository. The command will:
 
 1. Open Cloudflare with a form for an API token that has only the permissions it needs. Create the token and paste it. It stays in memory and is not shown or saved.
 2. Ask for the address and for the name and email of your commits, then show everything before it creates anything.
@@ -86,7 +86,7 @@ npx agentkeystay@latest upgrade --local
 
 ## Remove
 
-1. Run `npx agentkeystay unpair` on each computer. Git gets its earlier settings back.
+1. Run `git keystay unpair` on each computer. Git gets its earlier settings back.
 2. Delete the GitHub App.
 3. Delete the Worker and the D1 database in Cloudflare. **This destroys the signing key permanently.**
 

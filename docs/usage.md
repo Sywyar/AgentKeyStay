@@ -5,15 +5,26 @@ English · [简体中文](zh-CN/usage.md)
 ## Pair a computer
 
 ```bash
-npx agentkeystay pair --server https://keys.example.com
+npx agentkeystay pair --global --server https://keys.example.com
 ```
 
-The command prints a link and a pairing code. Open the link, check that the page shows the same code, and approve with your passkey. This sets up signing for the current repository. To use it in another repository, run the same command there. The computer is already paired, so nothing has to be approved. Add `--global` to use it for all repositories on this computer. Commits by other people [stay as they are](#daily-work). Your name and email in Git are not changed. If they differ from the ones chosen during setup, the command tells you how to set them.
+Run this in a folder that is not a repository, such as your home folder. The command prints a link and a pairing code. Open the link, check that it starts with the address of your service and that the page shows the same code, and approve with your passkey. This sets up signing for all repositories on this computer. Commits by other people [stay as they are](#daily-work). Your name and email in Git are not changed. If they differ from the ones chosen during setup, the command tells you how to set them.
+
+To use it for some repositories only, name their folders instead of `--global`. More can follow at any time. The computer is already paired by then, so nothing has to be approved:
+
+```bash
+npx agentkeystay pair app website --server https://keys.example.com
+```
+
+From now on, every other command is available as `git keystay`.
+
+> [!IMPORTANT]
+> Do not use `npx agentkeystay` inside a repository that you do not trust completely. `npx` prefers a program with the same name that the repository brings along. `git keystay` always starts the one that you installed.
 
 A paired computer can sign on ordinary branches without asking you. Pair only computers you control, and remove one as soon as you stop using it. On the computer itself, run:
 
 ```bash
-npx agentkeystay unpair
+git keystay unpair
 ```
 
 This ends its access and restores the Git settings that were there before, in every repository where you ran `pair`. If you no longer have the computer, remove it on the management page.
@@ -24,7 +35,7 @@ The files in your repositories stay as they are, including `AGENTS.md`, `CLAUDE.
 
 | Where | What |
 | --- | --- |
-| Git settings, of the repository or with `--global` of your user | `agentkeystay.server`, `gpg.format`, `gpg.ssh.program`, `user.signingKey` and `commit.gpgSign`. Also `gpg.ssh.allowedSignersFile`, unless you already have such a list |
+| Git settings, of the repository or with `--global` of your user | `agentkeystay.server`, `gpg.format`, `gpg.ssh.program`, `user.signingKey`, `commit.gpgSign` and `alias.keystay`. Also `gpg.ssh.allowedSignersFile`, unless you already have such a list |
 | `~/.config/agentkeystay`, on Windows `%APPDATA%\agentkeystay` | The program that Git starts, the access token of this computer, and the earlier values of the settings |
 | The `.git` folder | `agentkeystay-handoff`, with the versions of the handoffs that were read last |
 
@@ -56,23 +67,20 @@ If signing fails, Git does not create the commit. Your staged changes stay where
 
 ## Temporary cloud environments
 
-An environment that will be thrown away should not be paired. The agent runs this in the repository to ask for a grant for one task instead:
+An environment that will be thrown away should not be paired. The agent asks for a grant for one task instead. It runs this in the folder that contains the repository, here called `project`:
 
 ```bash
-npx agentkeystay request \
-  --server https://keys.example.com \
-  --repo your-name/project \
-  --branch fix/login
+npx agentkeystay request project --server https://keys.example.com
 ```
 
 The command stops with a link and a pairing code for you. After you approve, the agent runs the same command again and then uses Git as usual. At a terminal, the command waits for your answer instead.
 
-- `--repo` and `--branch` can be left out when the current branch and its GitHub remote are the right ones.
+- The repository and the branch are read from Git. If they are not the right ones there, add `--repo your-name/project` or `--branch fix/login`.
 - The grant lasts one hour. For longer tasks, add `--hours` with up to 24.
 - `--reason` and `--name` say on the approval page what the grant is for and who asks.
 - If Git has no name and email yet, the ones chosen during setup are used.
 
-If the environment has no access to push to the repository, add `--push`. After you approve, `git push` works as well. Git gets a new GitHub token for this one repository each time, and the token is never saved. For changes to workflow files, use `--workflow` instead, which includes `--push` and needs your approval every time. With `--handoff`, the same approval also covers the [handoff](#handoffs).
+If the environment has no access to push to the repository, add `--push`. After you approve, `git push` works as well. Git gets a new GitHub token for this one repository each time, and AgentKeyStay does not save it. If you add another credential helper that stores passwords, Git passes the token on to that one as well. For changes to workflow files, use `--workflow` instead, which includes `--push` and needs your approval every time. With `--handoff`, the same approval also covers the [handoff](#handoffs).
 
 If the task covers several repositories, name their folders. All of them are approved with one link:
 
@@ -87,10 +95,10 @@ npx agentkeystay request app website --server https://keys.example.com
 
 When there is no grant, Git falls back to whatever sign-in the environment has of its own.
 
-When the work is finished, the agent should end the grant:
+When the work is finished, the agent should end the grant, in the repository:
 
 ```bash
-npx agentkeystay end
+git keystay end
 ```
 
 This also ends the grant for the other repositories that were requested together with this one. Otherwise it ends when it expires. In both cases, the next commit stops and asks for a new grant. It is never made without a signature.
@@ -106,7 +114,7 @@ The approval page shows:
 - The paired computer, or a notice that the environment is not paired
 - The reason given by the agent, marked as unverified
 
-**Compare the pairing code with the one in your conversation before approving.** If they differ, or you did not start the task, reject the request.
+**Before you approve, check three things:** the link in your conversation starts with the address of your service, the pairing code is the same, and the page asks for what you want done. If one of them is wrong, or you did not start the task, reject the request. An agent that was misled could show you the link and the code of someone else, so the code alone is not enough.
 
 After your decision the page closes itself in 30 seconds. Any click on it, such as **Keep open**, stops the countdown. A browser closes only tabs that have not shown another page before. Any other tab stays open, and you can close it yourself.
 
@@ -137,6 +145,8 @@ Five actions show a red label when you make them automatic, because nobody check
 | Version tags | Can start releases | A tag may publish a release in your project |
 | Android packages | Updates people's apps | Phones accept a package with this signature as an update of your app. Its tag still has to be signed by the service |
 
+A rule counts for new requests. A grant that you approved or that was given automatically before goes on until it ends, so revoke it on the management page if it should stop at once.
+
 The rules for workflows, first commits, tags and handoffs count for paired computers. A temporary environment also needs its own rule to be automatic.
 
 - **All repositories** covers every repository, including those you add later. To be asked less often, set the default branch to automatic here.
@@ -149,7 +159,7 @@ You can change several rules and save them with one passkey check.
 Tags get their own grant, for one tag name on one commit that is already on GitHub. The service creates a signed, annotated tag and never moves an existing one. If a tag starts a release in your project, approving the tag also approves that release.
 
 ```bash
-npx agentkeystay tag v1.4.0
+git keystay tag v1.4.0
 ```
 
 As with commits, an agent gets a link for you and runs the same command again after you approve. The tag is then on GitHub and in the local repository. It is for the current commit unless you add another one with `--commit`. `--reason` adds a note for the approval page. `git tag -s` cannot be used, because Git would sign a tag that the service has not checked.
@@ -159,22 +169,22 @@ As with commits, an agent gets a link for you and runs the same command again af
 When an agent stops in the middle of something, the next one starts without knowing what was tried. A handoff is a text in which it leaves the goal, what is done and what comes next. Every agent that works in the repository can use it, whatever tool or computer it runs on.
 
 ```bash
-npx agentkeystay handoff                          # show the main one, and list the others
-npx agentkeystay handoff --save notes.md          # save a new version of it
-npx agentkeystay handoff login                    # show the one with the name "login"
-npx agentkeystay handoff login --save notes.md    # save it
+git keystay handoff                          # show the main one, and list the others
+git keystay handoff --save notes.md          # save a new version of it
+git keystay handoff login                    # show the one with the name "login"
+git keystay handoff login --save notes.md    # save it
 ```
 
 A repository has a main handoff. A task that runs beside others can have its own, so that agents do not have to share one text. You choose the names. The name of the branch is a good choice. Whoever reads one handoff also sees the names of the others.
 
 - Run the command in the folder of the repository. On a paired computer nobody is asked.
-- A temporary environment adds `--server` and gets a link for you. One approval lasts a day and covers all handoffs of the repository, so that the agent can read first and save last. If it also signs commits, `npx agentkeystay request --handoff` asks for both at once.
+- In a temporary environment, the agent adds `--handoff` when it [asks for its grant](#temporary-cloud-environments). This covers all handoffs of the repository. What it saves is marked as **Not paired**, whatever name it gives.
 - The text can have any form. Markdown is a good choice. Write `-` in place of the file to save from a pipe.
 - Nobody overwrites what they have not read. If someone else has saved a newer version in the meantime, the command says so. The agent then reads it, adds what is still valid and saves again.
 - Earlier versions are kept. `--versions` lists them, and `--version 3` shows one. To go back to it, save it again.
-- Do not put passwords, tokens or keys into a handoff. The service refuses the usual forms of them, but it cannot recognize every one.
+- Do not put passwords, tokens or keys into a handoff. The service refuses the usual forms of them, but it cannot recognize every one. It also refuses invisible characters, which an agent could read and you would not see.
 
-Under **Handoffs** on the management page, you can read and copy them, and delete a whole handoff or one of its earlier versions. Agents cannot delete any. **Settings** has the limits:
+Under **Handoffs** on the management page, you can read and copy them, and delete a whole handoff or one of its earlier versions. Agents cannot delete any, but old versions go when a limit is reached, also when an agent saves very often. **Settings** has the limits:
 
 | Setting | Default | Choices |
 | --- | --- | --- |
@@ -223,21 +233,23 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: unsigned
-      - run: npx --yes agentkeystay apk app-release-unsigned.apk app.apk --server https://keys.example.com
+          path: unsigned
+      - run: npx --yes agentkeystay@0.0.0 apk unsigned/app-release-unsigned.apk app.apk --server https://keys.example.com
 ```
 
-- Create the tag with `npx agentkeystay tag`. The service signs only packages from a run for a tag that it has signed itself.
-- The tag has to end with the version of the app: `v1.4.0` or `android-v1.4.0` for version 1.4.0.
+- Create the tag with `git keystay tag`. The service signs only packages from a run for a tag that it has signed itself for this repository.
+- The tag consists of the version of the app and what you put before it: `v1.4.0` or `android-v1.4.0` for version 1.4.0.
 - The job waits up to 15 minutes for you. The approval page shows the app, its version and the commit, and links to the run. There is no pairing code, because GitHub confirms which run is asking.
 - Set **Android packages** to automatic under **Rules** if approving the tag is enough for you.
-- Keep building and signing apart, as shown here. Then the build tools cannot ask for a signature.
+- Keep building and signing apart, as shown here. Then the build tools cannot ask for a signature. The folder in `path` matters as well: without it, a file from the build could take the place of `agentkeystay`.
+- The version after `agentkeystay@` stays until you change it, so that a later release does not run in your workflow unseen.
 - The app has to require Android 9 or later (`minSdk 28`), and the run needs a machine hosted by GitHub.
 
 The package itself stays in the run. The service receives digests of it, and the parts that say what it is.
 
 ## The first commit of a new repository
 
-A normal commit must follow one that is already known, and an empty repository has none. For this case Git asks for an initial-commit grant. The service checks that the repository is empty and signs one commit without a parent. Further commits can follow before the first push. Until then, every branch counts as the default branch. If the branch exists by the time the agent pushes, the push is refused.
+A normal commit must follow one that is already known, and an empty repository has none. For this case Git asks for an initial-commit grant. The service checks that the repository is empty and signs one commit without a parent. Further commits can follow before the first push. Until then, every branch counts as the default branch. Once the repository has a commit on GitHub, this grant is of no more use, and the usual rules for branches apply.
 
 The GitHub App must have access to the new repository. If it does not, add the repository under **Connect GitHub** on the management page.
 
@@ -309,14 +321,14 @@ Grants, old versions and records end by themselves. These things do not:
 
 ## Commands
 
-`npx agentkeystay --help` shows every option.
+`git keystay --help` shows every option. `setup`, `upgrade`, `android`, `pair` and the first `request` in a new environment start with `npx agentkeystay` instead, outside of any repository.
 
 | Command | Use | Run by |
 | --- | --- | --- |
 | `setup` | Create the service. `--recover` helps when every passkey is lost | You |
-| `upgrade` | Bring the service and this computer to the version of the command. `--local` for this computer only | You |
+| `upgrade` | Bring the service and this computer to the latest version, with `npx agentkeystay@latest upgrade`. `--local` for this computer only | You |
 | `android` | Put the key of an Android app into the service | You |
-| `pair` | Pair this computer and set up signing. `--global` for all repositories | You |
+| `pair` | Pair this computer and set up signing, with `--global` for all repositories or with the names of folders | You |
 | `unpair` | End the access of this computer and restore the Git settings | You |
 | `request` | Ask for signing in a temporary environment, with `--push`, `--workflow` and `--handoff` if needed | Agent |
 | `end` | End the grants of the repository | Agent |
@@ -337,5 +349,7 @@ Grants, old versions and records end by themselves. These things do not:
 | Signing is refused because the parent commit is unknown | Push the earlier local commits first, or start from a commit that is on GitHub |
 | GitHub shows Unverified | Check that the public key was added as a **Signing Key** and that the commit email is verified |
 | Saving a handoff is refused because there is a newer version | Read it with the same command, but without `--save`. Then add what is still valid to your text and save again |
-| A package is refused | The message in the log of the job says why. The tag must come from `agentkeystay tag` and end with the version of the app |
-| Pushing workflow files is refused | Run `npx agentkeystay request --workflow` and push again after the approval. The GitHub App needs the Workflows permission |
+| A package is refused | The message in the log of the job says why. The tag must come from `git keystay tag` and contain the whole version of the app |
+| `keystay` is not a Git command | The repository is not set up, or an earlier version did it. Run `npx agentkeystay@latest upgrade --local`, or pair the repository |
+| "Other settings count more here" | Another setting of this repository or working tree replaces the one for signing. The message shows how to find it |
+| Pushing workflow files is refused | Run `git keystay request --workflow` and push again after the approval. The GitHub App needs the Workflows permission |

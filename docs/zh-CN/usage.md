@@ -5,15 +5,26 @@
 ## 配对电脑
 
 ```bash
-npx agentkeystay pair --server https://keys.example.com
+npx agentkeystay pair --global --server https://keys.example.com
 ```
 
-命令会显示一个链接和配对码。打开链接，确认页面上的配对码一致，再用 passkey 同意。默认只为当前仓库启用签名。要在另一个仓库使用，就在那里再运行一次同样的命令，电脑已经配对，不需要重新同意。加上 `--global` 则对这台电脑上的所有仓库生效，其他人的提交[不受影响](#日常使用)。命令不会改动 Git 里的姓名和邮箱，如果与部署时填写的不同，会告诉你怎样设置。
+请在不属于任何仓库的文件夹里运行，例如用户主目录。命令会显示一个链接和配对码。打开链接，确认它以你的服务地址开头，页面上的配对码也一致，再用 passkey 同意。之后这台电脑上的所有仓库都会启用签名，其他人的提交[不受影响](#日常使用)。命令不会改动 Git 里的姓名和邮箱，如果与部署时填写的不同，会告诉你怎样设置。
+
+如果只想在部分仓库里使用，把 `--global` 换成它们所在的文件夹。以后可以随时再加，那时电脑已经配对，不需要重新同意：
+
+```bash
+npx agentkeystay pair app website --server https://keys.example.com
+```
+
+配对之后，其他命令都可以用 `git keystay` 运行。
+
+> [!IMPORTANT]
+> 在不完全信任的仓库里，不要运行 `npx agentkeystay`。如果仓库自带同名程序，`npx` 会优先运行它。`git keystay` 始终运行你安装的那一个。
 
 已配对的电脑在普通分支上签名时不会询问你，所以只配对你自己掌控的电脑，不再使用时请尽快移除。在那台电脑上运行：
 
 ```bash
-npx agentkeystay unpair
+git keystay unpair
 ```
 
 此命令会结束它的权限，并在所有运行过 `pair` 的仓库里恢复原来的 Git 设置。如果电脑已经不在手边，请在管理页移除。
@@ -24,7 +35,7 @@ npx agentkeystay unpair
 
 | 位置 | 内容 |
 | --- | --- |
-| Git 设置，只改当前仓库的，加上 `--global` 则改当前用户的 | `agentkeystay.server`、`gpg.format`、`gpg.ssh.program`、`user.signingKey` 和 `commit.gpgSign`。如果你还没有设置 `gpg.ssh.allowedSignersFile`，也会加上 |
+| Git 设置，只改当前仓库的，加上 `--global` 则改当前用户的 | `agentkeystay.server`、`gpg.format`、`gpg.ssh.program`、`user.signingKey`、`commit.gpgSign` 和 `alias.keystay`。如果你还没有设置 `gpg.ssh.allowedSignersFile`，也会加上 |
 | `~/.config/agentkeystay`，Windows 上是 `%APPDATA%\agentkeystay` | Git 启动的签名程序、这台电脑的访问令牌，以及各项设置原来的值 |
 | `.git` 文件夹 | `agentkeystay-handoff`，记录最后读过的交接版本 |
 
@@ -56,23 +67,20 @@ git push
 
 ## 临时云端环境
 
-用完即弃的环境不应配对，而是由 Agent 在仓库里运行下面的命令，为单个任务申请授权：
+用完即弃的环境不应配对，而是由 Agent 为单个任务申请授权。在仓库的上一级文件夹里运行，这里假设仓库文件夹名为 `project`：
 
 ```bash
-npx agentkeystay request \
-  --server https://keys.example.com \
-  --repo your-name/project \
-  --branch fix/login
+npx agentkeystay request project --server https://keys.example.com
 ```
 
 命令会停下来，显示给你的链接和配对码。你同意后，Agent 重新运行同样的命令，然后照常使用 Git。在终端里运行时，命令会直接等待你的答复。
 
-- 如果当前分支和它的 GitHub 远程仓库就是要用的，可以省略 `--repo` 和 `--branch`。
+- 仓库和分支从 Git 读取。如果与要用的不同，加上 `--repo your-name/project` 或 `--branch fix/login`。
 - 授权有效期为一小时。任务较长时加上 `--hours`，最多 24。
 - `--reason` 和 `--name` 会显示在审批页，说明授权的用途和申请方。
 - 如果 Git 还没有设置姓名和邮箱，会使用部署时填写的。
 
-如果环境本身没有权限推送到这个仓库，请加上 `--push`，你同意后就能使用 `git push`。Git 每次都会获得一个只能访问这个仓库的新 GitHub 令牌，令牌不会保存。要推送对工作流文件的改动，请改用 `--workflow`，它包含 `--push`，并且每次都需要你同意。加上 `--handoff`，同一次同意还包括读写[交接](#交接)。
+如果环境本身没有权限推送到这个仓库，请加上 `--push`，你同意后就能使用 `git push`。Git 每次都会获得一个只能访问这个仓库的新 GitHub 令牌，AgentKeyStay 不会保存它。如果你另外设置了会保存密码的 Git 凭据程序，Git 也会把令牌交给它。要推送对工作流文件的改动，请改用 `--workflow`，它包含 `--push`，并且每次都需要你同意。加上 `--handoff`，同一次同意还包括读写[交接](#交接)。
 
 如果任务涉及多个仓库，写上它们所在的文件夹，只需打开一个链接、同意一次：
 
@@ -87,10 +95,10 @@ npx agentkeystay request app website --server https://keys.example.com
 
 没有授权时，Git 会改用环境自己的登录方式。
 
-工作完成后，Agent 应结束授权：
+工作完成后，Agent 应在仓库里结束授权：
 
 ```bash
-npx agentkeystay end
+git keystay end
 ```
 
 和这个仓库一起申请的其他仓库，授权也会同时结束。如果不运行，授权到期后自动结束。无论哪种情况，下一次提交都会停下来重新申请，不会变成未签名的提交。
@@ -106,7 +114,7 @@ npx agentkeystay end
 - 来自哪台已配对的电脑，或提示该环境未配对
 - Agent 填写的理由，并标明未经核实
 
-**同意之前，先核对配对码与对话中的是否一致。** 如果不一致，或者任务不是你发起的，请拒绝。
+**同意之前，请核对三点：** 对话中的链接以你的服务地址开头，配对码一致，页面上申请的正是你要做的事。只要有一点不符，或者任务不是你发起的，请拒绝。被误导的 Agent 可能把别人的链接和配对码一起拿给你看，所以只核对配对码是不够的。
 
 做出决定后，页面会在 30 秒后自动关闭。点一下页面（比如点**不关闭**）就会停止倒计时。浏览器只允许关闭没有打开过其他页面的标签页，其余的会留着，由你自己关闭。
 
@@ -137,6 +145,8 @@ npx agentkeystay end
 | 版本标签 | 可能触发发布 | 标签可能让项目自动发布版本 |
 | Android 安装包 | 会更新用户的应用 | 手机会把带有这个签名的安装包当作应用的更新。它的标签仍然必须由服务签过名 |
 
+规则只对新的申请生效。之前同意过或自动获得的授权会继续有效，直到到期。如果要马上停止，请在管理页撤销。
+
 工作流、首个提交、标签和交接的规则针对已配对的电脑。临时环境要自动放行这些操作，还需要把它自己的规则也设为自动。
 
 - **全部仓库**对所有仓库生效，包括以后添加的。想减少询问，可以在这里把默认分支设为自动。
@@ -149,7 +159,7 @@ npx agentkeystay end
 标签使用单独的授权，限定一个标签名和一个已在 GitHub 上的提交。服务创建带签名的附注标签，不会移动已有标签。如果项目会由标签触发发布，同意打标签就等于同意发布。
 
 ```bash
-npx agentkeystay tag v1.4.0
+git keystay tag v1.4.0
 ```
 
 和提交一样，Agent 会得到给你的链接，你同意后再运行一次同样的命令。随后标签会出现在 GitHub 和本地仓库里。默认使用当前提交，可以用 `--commit` 指定其他提交，用 `--reason` 在审批页附上说明。不能使用 `git tag -s`，因为那样签署的标签没有经过服务检查。
@@ -159,22 +169,22 @@ npx agentkeystay tag v1.4.0
 Agent 中途停下时，下一个 Agent 并不知道之前做过什么。交接就是它留下的一份文本，写明目标、已完成的内容和下一步。在这个仓库里工作的 Agent 都能使用，不管用的是哪种工具、哪台电脑。
 
 ```bash
-npx agentkeystay handoff                          # 查看主交接，并列出其他交接
-npx agentkeystay handoff --save notes.md          # 把主交接保存为新版本
-npx agentkeystay handoff login                    # 查看名为 login 的交接
-npx agentkeystay handoff login --save notes.md    # 保存到 login
+git keystay handoff                          # 查看主交接，并列出其他交接
+git keystay handoff --save notes.md          # 把主交接保存为新版本
+git keystay handoff login                    # 查看名为 login 的交接
+git keystay handoff login --save notes.md    # 保存到 login
 ```
 
 每个仓库有一份主交接。同时进行的任务可以各用一份，不必挤在同一份文本里。名称自己定，用分支名就很合适。查看任何一份时，都会看到其他交接的名称。
 
 - 在仓库文件夹里运行。已配对的电脑不会询问你。
-- 临时环境要加上 `--server`，并会得到给你的链接。同意一次可用一天，包括这个仓库的全部交接，足够 Agent 开始时查看、结束时保存。如果还要签署提交，用 `npx agentkeystay request --handoff` 一次申请两项。
+- 在临时环境里，Agent [申请授权](#临时云端环境)时加上 `--handoff`，就能读写这个仓库的全部交接。它保存的版本会标明**未配对**，不管它自称什么名字。
 - 内容格式不限，推荐 Markdown。文件写成 `-` 表示从管道读取。
 - 没有读过的版本不会被覆盖。如果期间有人保存了新版本，命令会提示，Agent 应先查看，合并仍然有效的内容，再重新保存。
 - 旧版本会保留。`--versions` 列出全部版本，`--version 3` 查看其中一个。想恢复某个版本，把它重新保存一次即可。
-- 不要在交接里写密码、令牌或密钥。服务会拒绝常见格式的密钥，但无法识别所有形式。
+- 不要在交接里写密码、令牌或密钥。服务会拒绝常见格式的密钥，但无法识别所有形式。含有不可见字符的内容也会被拒绝，因为 Agent 能读到，你却看不见。
 
-在管理页的**交接**里可以查看和复制，也可以删除整份交接，或只删除其中一个旧版本。Agent 不能删除。上限在**设置**里调整：
+在管理页的**交接**里可以查看和复制，也可以删除整份交接，或只删除其中一个旧版本。Agent 不能删除，但达到上限后，较早的版本会被清理，Agent 频繁保存时也一样。上限在**设置**里调整：
 
 | 设置 | 默认 | 可选 |
 | --- | --- | --- |
@@ -223,21 +233,23 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: unsigned
-      - run: npx --yes agentkeystay apk app-release-unsigned.apk app.apk --server https://keys.example.com
+          path: unsigned
+      - run: npx --yes agentkeystay@0.0.0 apk unsigned/app-release-unsigned.apk app.apk --server https://keys.example.com
 ```
 
-- 用 `npx agentkeystay tag` 创建标签。只有服务自己签过的标签，由它触发的运行才能申请签名。
-- 标签要以应用的版本号结尾，例如版本 1.4.0 对应 `v1.4.0` 或 `android-v1.4.0`。
+- 用 `git keystay tag` 创建标签。只有服务为这个仓库签过的标签，由它触发的运行才能申请签名。
+- 标签由应用的完整版本号和你自定的前缀组成，例如版本 1.4.0 对应 `v1.4.0` 或 `android-v1.4.0`。
 - 任务最多等你 15 分钟。审批页显示应用、版本和提交，并链接到这次运行。GitHub 会证明是哪次运行在申请，所以没有配对码。
 - 如果同意标签就够了，可以在**规则**里把 **Android 安装包**设为自动。
-- 像上面这样把构建和签名分成两个任务，构建工具就无法申请签名。
+- 像上面这样把构建和签名分成两个任务，构建工具就无法申请签名。`path` 指定的文件夹也不能省略，否则构建产物里的文件有可能冒充 `agentkeystay`。
+- `agentkeystay@` 后面的版本号只有你修改时才会变，新版本不会悄悄进入你的工作流。
 - 应用必须要求 Android 9 或更高版本（`minSdk 28`），并在 GitHub 托管的机器上运行。
 
 安装包本身不离开这次运行，服务只收到它的摘要，以及说明它是什么应用的那几部分内容。
 
 ## 新仓库的首个提交
 
-普通提交必须接在已知的提交之后，而空仓库没有提交。这时 Git 会申请“初始提交”授权：服务先确认仓库是空的，然后只签一个没有父提交的提交。首次推送之前可以继续提交，在此期间任何分支都按默认分支处理。如果推送时该分支已经存在，推送会被拒绝。
+普通提交必须接在已知的提交之后，而空仓库没有提交。这时 Git 会申请“初始提交”授权：服务先确认仓库是空的，然后只签一个没有父提交的提交。首次推送之前可以继续提交，在此期间任何分支都按默认分支处理。仓库在 GitHub 上有了提交之后，这个授权就不能再用，改为按普通的分支规则处理。
 
 GitHub App 需要能访问这个新仓库。如果还没有权限，在管理页的**连接 GitHub** 里添加这个仓库。
 
@@ -309,14 +321,14 @@ npx skills remove agentkeystay -g        # 移除
 
 ## 全部命令
 
-`npx agentkeystay --help` 列出所有选项。
+`git keystay --help` 列出所有选项。`setup`、`upgrade`、`android`、`pair` 和新环境里的第一次 `request` 用 `npx agentkeystay` 运行，并且不要在仓库文件夹里运行。
 
 | 命令 | 用途 | 由谁运行 |
 | --- | --- | --- |
 | `setup` | 创建服务。passkey 全部丢失时加上 `--recover` | 你 |
-| `upgrade` | 把服务和这台电脑更新到命令自身的版本。`--local` 只更新这台电脑 | 你 |
+| `upgrade` | 用 `npx agentkeystay@latest upgrade` 把服务和这台电脑更新到最新版本。`--local` 只更新这台电脑 | 你 |
 | `android` | 把 Android 应用的密钥放进服务 | 你 |
-| `pair` | 配对这台电脑并启用签名，`--global` 对所有仓库生效 | 你 |
+| `pair` | 配对这台电脑并启用签名，用 `--global` 对所有仓库生效，或写上文件夹名 | 你 |
 | `unpair` | 结束这台电脑的权限，恢复 Git 设置 | 你 |
 | `request` | 在临时环境里申请签名，需要时加上 `--push`、`--workflow` 和 `--handoff` | Agent |
 | `end` | 结束这个仓库的授权 | Agent |
@@ -337,5 +349,7 @@ npx skills remove agentkeystay -g        # 移除
 | 父提交未知，拒绝签名 | 先推送之前的本地提交，或从 GitHub 上已有的提交开始 |
 | GitHub 显示 Unverified | 确认公钥添加为 **Signing Key**，并且提交邮箱已验证 |
 | 交接已有更新的版本，保存被拒绝 | 去掉 `--save`，用同样的命令查看，再把仍然有效的内容合并到你的文本里，再重新保存 |
-| 安装包被拒绝 | 任务日志里会说明原因。标签必须由 `agentkeystay tag` 创建，并以应用的版本号结尾 |
-| 推送工作流文件被拒绝 | 运行 `npx agentkeystay request --workflow`，同意后重新推送。GitHub App 需要有 Workflows 权限 |
+| 安装包被拒绝 | 任务日志里会说明原因。标签必须由 `git keystay tag` 创建，并包含应用的完整版本号 |
+| 提示 `keystay` 不是 Git 命令 | 这个仓库还没有设置，或者是用旧版本设置的。运行 `npx agentkeystay@latest upgrade --local`，或配对这个仓库 |
+| 提示有其他设置优先 | 这个仓库或工作树里的另一项设置盖过了签名设置，提示里有查找它的方法 |
+| 推送工作流文件被拒绝 | 运行 `git keystay request --workflow`，同意后重新推送。GitHub App 需要有 Workflows 权限 |

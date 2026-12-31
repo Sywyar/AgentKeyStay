@@ -64,9 +64,9 @@ sequenceDiagram
 需要一个 Cloudflare 账号、一个 GitHub 账号和一台支持 passkey 的设备。
 
 ```bash
-npx agentkeystay setup                                     # 只做一次：部署你自己的服务
-npx agentkeystay pair --server https://keys.example.com    # 每台电脑一次
-npx skills add Sywyar/AgentKeyStay -g                      # 可选：教 Agent 使用交接和标签
+npx agentkeystay setup                                              # 只做一次：部署你自己的服务
+npx agentkeystay pair --global --server https://keys.example.com    # 每台电脑一次
+npx skills add Sywyar/AgentKeyStay -g                               # 可选：教 Agent 使用交接和标签
 ```
 
 之后照常和 Agent 一起工作就行。这些命令都不会改动你的 `AGENTS.md`、`CLAUDE.md` 和仓库里的其他文件。完整步骤见[部署指南](docs/zh-CN/getting-started.md)。

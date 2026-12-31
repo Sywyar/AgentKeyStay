@@ -29,7 +29,7 @@ passkey 只在注册时的地址上有效。以后更换地址，所有 passkey 
 npx agentkeystay setup
 ```
 
-请在可信的终端里亲自运行，不要交给 Agent。命令会依次：
+请在可信的终端里亲自运行，不要交给 Agent，也不要在仓库文件夹里运行。命令会依次：
 
 1. 打开 Cloudflare 的 API 令牌表单，所需权限已经填好。创建令牌后粘贴回来，它只留在内存里，不会显示或保存。
 2. 询问服务地址，以及提交使用的姓名和邮箱，创建前列出全部内容请你确认。
@@ -86,7 +86,7 @@ npx agentkeystay@latest upgrade --local
 
 ## 卸载
 
-1. 在每台电脑上运行 `npx agentkeystay unpair`，恢复原来的 Git 设置。
+1. 在每台电脑上运行 `git keystay unpair`，恢复原来的 Git 设置。
 2. 删除 GitHub App。
 3. 在 Cloudflare 中删除 Worker 和 D1 数据库。**签名密钥会被永久销毁。**
 

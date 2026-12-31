@@ -15,8 +15,16 @@ test("the skill has the form that agents accept", () => {
   assert.doesNotMatch(fields.description!, /: |^["'&*[{|>]/, "would need quotes in YAML");
 });
 
+test("workflows in the documents name the current version", async () => {
+  const { version } = JSON.parse(await readFile("package.json", "utf8"));
+  for (const file of ["docs/usage.md", "docs/zh-CN/usage.md"]) {
+    const named = [...(await readFile(file, "utf8")).matchAll(/agentkeystay@(\d[\w.-]*)/g)].map(([, one]) => one);
+    assert.deepEqual(named, [version], file);
+  }
+});
+
 test("every command and option in the skill exists", () => {
-  const uses = [...skill.matchAll(/^(?:npx --yes )?agentkeystay ([a-z]+)([^#\n]*)/gm)];
+  const uses = [...skill.matchAll(/^(?:npx --yes agentkeystay|git keystay) ([a-z]+)([^#\n]*)/gm)];
   assert.ok(uses.length >= 6);
   for (const [line, command, rest] of uses) {
     const block = new RegExp(`^agentkeystay ${command}\\b[^]*?(?=^agentkeystay |$(?![^]))`, "m").exec(help)?.[0];
