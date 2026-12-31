@@ -5,6 +5,7 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { bundle } from "../../scripts/build.mjs";
 import { migrate, outside, secrets } from "../../scripts/dev.mjs";
 import type { FakeGitHub } from "../../scripts/fake-github.ts";
+import type { Env } from "../../src/core/types.ts";
 import { authenticator, b64, sha256, type Authenticator, type Tweak } from "./authenticator.ts";
 
 export const ORIGIN = "https://keys.example.com";
@@ -12,7 +13,7 @@ export const SETUP_CODE = randomBytes(24).toString("base64url");
 const recordKey = randomBytes(32);
 
 export type Row = { kind: string; id: string; version: number; lookup: string | null; expires_at: number | null; body: string; mac: string };
-type Options = { method?: string; body?: unknown; token?: string; cookie?: string; origin?: string | null; type?: string; env?: Record<string, string> };
+type Options = { method?: string; body?: unknown; token?: string; cookie?: string; address?: string; origin?: string | null; type?: string; env?: Record<string, string> };
 type Answer = { status: number; body: any; headers: Headers };
 
 export const seconds = () => Math.floor(Date.now() / 1000);
@@ -33,8 +34,11 @@ const sorted = (value: any): any =>
   Array.isArray(value) ? value.map(sorted)
     : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, sorted(value[k])])) : value;
 
+/** Most tests send more in a minute than strangers may. With this, every attempt counts as the first. */
+export const unlimited = (db: D1Database) => db.prepare("CREATE TRIGGER unlimited AFTER INSERT ON attempts BEGIN DELETE FROM attempts; END").run();
+
 /** The API with invented request kinds, or the whole service when a stand-in for GitHub is given. */
-export async function startSite(github?: FakeGitHub) {
+export async function startSite(github?: FakeGitHub, limited = false) {
   const { outputFiles } = await bundle({ entryPoints: [github ? "scripts/dev-worker.ts" : "test/helpers/worker.ts"], write: false });
   const own = await secrets();
   const mf = new Miniflare(convertV4MiniflareOptions({
@@ -45,7 +49,10 @@ export async function startSite(github?: FakeGitHub) {
     outboundService: github ? outside(github) : async () => new Response(null, { status: 403 }),
   }));
   const db = await mf.getD1Database("DB");
+  /** For calling a part of the service directly. */
+  const env = { ...own, ORIGIN, RECORD_KEY: b64(recordKey), DB: db } as unknown as Env;
   await migrate(db);
+  if (!limited) await unlimited(db);
 
   async function call(path: string, options: Options = {}): Promise<Answer> {
     const headers: Record<string, string> = {};
@@ -55,6 +62,7 @@ export async function startSite(github?: FakeGitHub) {
     if (origin && method === "POST") headers.Origin = origin;
     if (options.token !== undefined) headers.Authorization = "Bearer " + options.token;
     if (options.cookie) headers.Cookie = options.cookie;
+    if (options.address) headers["CF-Connecting-IP"] = options.address;
     if (options.env) headers["x-test-env"] = JSON.stringify(options.env);
     const body = options.body === undefined ? undefined : typeof options.body === "string" ? options.body : JSON.stringify(options.body);
     const response = await mf.dispatchFetch(ORIGIN + path, { method, headers, body });
@@ -120,7 +128,7 @@ export async function startSite(github?: FakeGitHub) {
   }
   const invalid = async () => (await db.prepare("SELECT detail FROM events WHERE kind = 'record.invalid'").all<{ detail: string }>()).results.map((e) => JSON.parse(e.detail));
 
-  return { mf, db, publicKey: own.SIGNING_PUBLIC_KEY!, call, confirm, register, setup, pair, ask, row, put, edit, invalid, inspect, refused, accepted, cookieOf };
+  return { mf, db, env, publicKey: own.SIGNING_PUBLIC_KEY!, call, confirm, register, setup, pair, ask, row, put, edit, invalid, inspect, refused, accepted, cookieOf };
 }
 
 export type Site = Awaited<ReturnType<typeof startSite>>;

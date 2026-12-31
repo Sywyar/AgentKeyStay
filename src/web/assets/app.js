@@ -21,6 +21,7 @@ const messages = {
   unknown_passkey: text.unknownPasskey,
   sign_count: text.signCount,
   user_not_verified: text.notVerified,
+  too_many_attempts: text.tooMany,
   push_failed: text.pushFailed,
   push_gone: text.pushGone,
   intent_expired: text.expired,

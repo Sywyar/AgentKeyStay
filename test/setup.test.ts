@@ -276,7 +276,7 @@ test("the language follows the system and can be chosen", async (t) => {
 
 const runUpgrade = (options: Parameters<typeof upgrade>[0] = {}) => run([], options, TOKEN, "delete", upgrade);
 /** A later release with another page title and one more table. */
-const later = () => ({ worker: release.worker.replaceAll("Your signing service", "Your upgraded service"), migrations: [...release.migrations, { name: "0002.sql", sql: "CREATE TABLE extra (id INTEGER PRIMARY KEY) STRICT;" }] });
+const later = () => ({ worker: release.worker.replaceAll("Your signing service", "Your upgraded service"), migrations: [...release.migrations, { name: "9999.sql", sql: "CREATE TABLE extra (id INTEGER PRIMARY KEY) STRICT;" }] });
 const migrated = async () => (await (await cloud.database()).prepare("SELECT name FROM migrations ORDER BY name").all<{ name: string }>()).results.map((row) => row.name);
 
 test("an upgrade replaces the code and keeps every key, setting and record", async (t) => {
@@ -291,7 +291,7 @@ test("an upgrade replaces the code and keeps every key, setting and record", asy
   const done = await runUpgrade();
   assert.equal(done.problem, null);
   assert.deepEqual(cloud.state.bindings, kept);
-  assert.deepEqual(await migrated(), ["0001.sql", "0002.sql"]);
+  assert.deepEqual(await migrated(), ["0001.sql", "0002.sql", "9999.sql"]);
   assert.equal(cloud.state.schedules.length, 1);
   assert.match(await (await cloud.handle(free + "/", {})).text(), /Your upgraded service/);
   assert.equal((await cloud.handle(free + "/manage", { headers: { Cookie: cookie } })).status, 200, "the records are still valid");
@@ -301,7 +301,7 @@ test("an upgrade replaces the code and keeps every key, setting and record", asy
   assert.ok(cloud.state.calls.findLastIndex((call) => call.endsWith("/query")) < upload, "the tables come before the code");
   // Doing it again changes nothing.
   assert.equal((await runUpgrade()).problem, null);
-  assert.deepEqual([cloud.state.bindings, await migrated()], [kept, ["0001.sql", "0002.sql"]]);
+  assert.deepEqual([cloud.state.bindings, await migrated()], [kept, ["0001.sql", "0002.sql", "9999.sql"]]);
 });
 
 test("an upgrade that could lose a key is refused as a whole", async () => {
@@ -328,7 +328,7 @@ test("an interrupted upgrade can be repeated", async (t) => {
   assert.match(await (await cloud.handle(free + "/", {})).text(), /AgentKeyStay/, "the old code runs with the new tables");
   cloud.state.before = null;
   assert.equal((await runUpgrade()).problem, null);
-  assert.deepEqual(await migrated(), ["0001.sql", "0002.sql"]);
+  assert.deepEqual(await migrated(), ["0001.sql", "0002.sql", "9999.sql"]);
 });
 
 test("an upgrade needs a service of the same age or older", async (t) => {

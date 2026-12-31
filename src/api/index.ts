@@ -11,6 +11,7 @@ import { setPaused } from "../core/settings.ts";
 import type { AccessRequest, Change, Env, Grant, Notifier, Pairing, RequestKind } from "../core/types.ts";
 import { vapidPublicKey } from "../push/index.ts";
 import { bearer, json, readJson, sessionCookie } from "./http.ts";
+import { countRequest, countVisitor } from "./limits.ts";
 import { notify, reportInvalid, sendTest, subscribe, unsubscribe } from "./push.ts";
 import { loadPairing, loadRequest, loadSession } from "./views.ts";
 
@@ -58,6 +59,10 @@ async function requireOwn<T extends AccessRequest | Pairing>(req: Request, found
 
 const routes: Route[] = [
   ["POST", "/v1/requests", "client", async ({ req, env, ctx, module, notifier, body }) => {
+    if (bearer(req) === null) {
+      await countVisitor(env, req);
+      await countRequest(env, body);
+    }
     const { request, repeated } = await createRequest(env, module.kinds, body, bearer(req));
     if (!repeated && request.deviceId && request.status === "pending")
       notify(env, ctx, notifier, { kind: "request", requestId: request.id, expiresAt: request.expiresAt });
@@ -69,7 +74,10 @@ const routes: Route[] = [
     const live = grant && !(await whyEnded(env, grant));
     return json({ id, status, expiresAt, ...(live && { grant: { expiresAt: grant.expiresAt } }) });
   }],
-  ["POST", "/v1/pairings", "client", async ({ env, body }) => waiting(env, "p", await createPairing(env, body))],
+  ["POST", "/v1/pairings", "client", async ({ req, env, body }) => {
+    await countVisitor(env, req);
+    return waiting(env, "p", await createPairing(env, body));
+  }],
   ["GET", "/v1/pairings/:id", "client", async ({ req, env, id }) => {
     const { status, expiresAt } = await requireOwn(req, await loadPairing(env, id));
     return json({ id, status, expiresAt });
@@ -141,6 +149,7 @@ async function handle(table: ReturnType<typeof compile>, call: Omit<Call, "id" |
     if (browser && method === "POST" && req.headers.get("Origin") !== siteOrigin(env)) throw new Refused(403, "wrong_origin");
     const session = browser ? await loadSession(env, req) : null;
     if (access === "session" && !session) throw new Refused(401, "no_session");
+    if (access === "public" && !session) await countVisitor(env, req);
     const body = method === "POST" && path !== "/v1/grants/end" ? await readJson(req, maxBody) : {};
     return await run({ ...call, id: pattern.exec(path)![1] ?? "", body, session });
   } catch (error) {

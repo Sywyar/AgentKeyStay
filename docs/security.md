@@ -64,6 +64,10 @@ Someone who can write to the database cannot create or widen a grant. They could
 
 An environment that is not paired needs no sign-in to ask. Whoever finds your service's address can therefore leave requests waiting, up to 20 at a time, and can tell from the answer whether a repository they name is connected. They cannot see commits: the request page shows those only after you sign in. These requests do not send notifications.
 
+In one minute, one address can make 20 attempts, and all strangers together can ask for 20 repositories. Someone who uses this up makes other environments that are not paired wait. Paired computers and browsers where you are signed in are not counted.
+
+These limits do not protect the daily quota of the Workers Free plan. Whoever sends 100,000 requests in a day stops the service until midnight UTC. No key or grant is at risk, but nothing can be signed until then.
+
 ### No independent record
 
 The log is stored in the same Cloudflare account as the service. Someone who controls that account can change it.

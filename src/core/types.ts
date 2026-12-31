@@ -211,6 +211,8 @@ export const LIMITS = {
   grantMax: 86400,
   targets: 10, // repositories in one request. Each takes three calls to GitHub, and the free plan allows 50 in all
   pendingUnpaired: 20, // open requests from environments that are not paired
+  attempts: 20, // by one address in a minute, without a token or session
+  unpairedTargets: 20, // repositories in a minute, in all requests from environments that are not paired
   logRetention: 30 * 86400,
 };
 

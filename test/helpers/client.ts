@@ -8,6 +8,7 @@ import { after } from "node:test";
 import { bundleCli } from "../../scripts/build.mjs";
 import { signer, start } from "../../scripts/dev.mjs";
 import { authenticator, type Authenticator } from "./authenticator.ts";
+import { unlimited } from "./site.ts";
 
 export type Result = { code: number; out: string; err: string };
 export let service: Awaited<ReturnType<typeof start>>;
@@ -89,6 +90,7 @@ work = join(home, "work tree"); // Paths with spaces are common on Windows.
 cli = join(home, "npx", "cli.mjs");
 await Promise.all([mkdir(work), bundleCli({ outfile: cli })]);
 service = await start();
+await unlimited(service.db);
 passkey = authenticator({ origin: service.origin });
 const { registrationId, publicKey } = await post("/api/setup/start", { code: service.setup.split("#")[1]! });
 await post("/api/passkeys", { registrationId, name: "Test key", ...passkey.create(publicKey.challenge) });

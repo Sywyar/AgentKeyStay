@@ -19,4 +19,5 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rele
 - `agentkeystay request` and `agentkeystay end` for temporary environments that should not be paired. With `--push`, `git push` works there as well, and one approval can cover several repositories
 - `agentkeystay tag`, which publishes a signed tag on GitHub and adds it to the local repository
 - Browser notifications for requests from paired computers
+- Limits on how often someone who is not signed in can try
 - Documentation in English and Chinese
