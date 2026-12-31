@@ -32,9 +32,9 @@ export async function latestEvents(env: Env, count: number): Promise<LogEvent[]>
   return results.map((row) => ({ ...row, detail: facts(row.detail) }));
 }
 
-/** Whether the log still has an entry of this kind. */
-export const isLogged = async (env: Env, kind: EventKind): Promise<boolean> =>
-  (await env.DB.prepare("SELECT 1 FROM events WHERE kind = ? LIMIT 1").bind(kind).first()) !== null;
+/** When something of these kinds was last logged. Null when the log has nothing, which it also forgets after a while. */
+export const lastLogged = async (env: Env, ...kinds: EventKind[]): Promise<number | null> =>
+  env.DB.prepare(`SELECT max(at) AS at FROM events WHERE kind IN (${kinds.map(() => "?").join(", ")})`).bind(...kinds).first<number>("at");
 
 /** The log is not authenticated, so its content is checked before it reaches a page. */
 function facts(text: string): LogEvent["detail"] {

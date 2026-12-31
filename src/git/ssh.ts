@@ -1,5 +1,5 @@
 // SSH signatures as Git uses them: PROTOCOL.sshsig of OpenSSH, Ed25519 only.
-import { concat, equal, utf8, type Bytes } from "../core/encoding.ts";
+import { concat, equal, sha256, utf8, type Bytes } from "../core/encoding.ts";
 
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
@@ -19,6 +19,9 @@ const keyBlob = (publicKey: Uint8Array) => concat(field("ssh-ed25519"), field(pu
 
 /** The public key as it is added to GitHub. */
 export const keyLine = (publicKey: Uint8Array) => "ssh-ed25519 " + base64(keyBlob(publicKey));
+
+/** How GitHub and ssh-keygen name a key. */
+export const fingerprint = async (publicKey: Uint8Array) => "SHA256:" + base64(await sha256(keyBlob(publicKey))).replace(/=+$/, "");
 
 /** The 32 key bytes of such a line, or null. */
 export function parseKeyLine(line: string): Bytes | null {

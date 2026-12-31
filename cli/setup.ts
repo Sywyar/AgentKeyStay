@@ -164,7 +164,7 @@ async function upload({ api, script }: Target, release: Release, bindings: objec
 
 /** Puts the code of this release in place. Every key and setting stays, unless there is a new one in `more`. */
 export async function renew(target: Target, { database, bindings, version: current }: Service, terminal: Terminal, release: Release, more: ({ name: string } & Record<string, unknown>)[] = []): Promise<void> {
-  const added = [...more, { type: "plain_text", name: "VERSION", text: release.version }];
+  const added = [...more, { type: "plain_text", name: "VERSION", text: release.version }, { type: "plain_text", name: "NAME", text: target.name }];
   if (current.localeCompare(release.version, "en", { numeric: true }) > 0) throw new Problem(text.setup.newer);
   // The tables come first: the old code works with the new ones, but not the other way round.
   await migrate(target, database, release.migrations);
@@ -183,7 +183,7 @@ async function deploy(target: Target, release: Release, database: string, origin
   ]);
   const publicKey = base64url(new Uint8Array(await subtle.exportKey("raw", signing.publicKey)));
   const setup = newSetupCode();
-  const plain = { ORIGIN: origin, SIGNER_NAME: name, SIGNER_EMAIL: email, SIGNING_PUBLIC_KEY: publicKey, SIGNING: "on", VERSION: release.version };
+  const plain = { ORIGIN: origin, SIGNER_NAME: name, SIGNER_EMAIL: email, SIGNING_PUBLIC_KEY: publicKey, SIGNING: "on", VERSION: release.version, NAME: target.name };
   const secret = {
     RECORD_KEY: base64url(randomBytes(32)),
     VAULT_KEY: base64url(randomBytes(32)),

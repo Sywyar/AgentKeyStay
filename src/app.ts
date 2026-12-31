@@ -1,9 +1,10 @@
 import { assets, version } from "virtual:assets";
-import { android, androidApp } from "./android/index.ts";
+import { android, androidApp, fingerprint as certificateFingerprint } from "./android/index.ts";
 import { createApi } from "./api/index.ts";
 import { reportInvalid } from "./api/push.ts";
 import { isPaired, loadDashboard, loadOutcome, loadPairing, loadRequest, loadSession, needsSetup } from "./api/views.ts";
 import { cleanup } from "./core/cleanup.ts";
+import { lastLogged } from "./core/events.ts";
 import { siteOrigin } from "./core/passkeys.ts";
 import { loadRules } from "./core/rules.ts";
 import { loadSettings, switchedOff } from "./core/settings.ts";
@@ -12,11 +13,14 @@ import { handoff } from "./handoff/index.ts";
 import { listHandoffs, showHandoff, tidy } from "./handoff/store.ts";
 import { isConnected, listRepositories, loadGitHub } from "./git/connection.ts";
 import { git } from "./git/index.ts";
+import { signer } from "./git/signer.ts";
+import { fingerprint } from "./git/ssh.ts";
 import { createNotifier, vapidPublicKey } from "./push/index.ts";
 import { devicePage, manifest, messagePage, pairingPage, requestPage, setupPage, signInPage } from "./web/focus.ts";
 import { finishGitHubPage, githubPage } from "./web/github.ts";
 import { handoffPage, handoffsPage } from "./web/handoff.ts";
 import type { Html } from "./web/html.ts";
+import { keysPage, type KeysView } from "./web/keys.ts";
 import { nextStep, progress, startPage } from "./web/start.ts";
 import { computersPage, logPage, overviewPage, repositoriesPage, rulesPage, settingsPage } from "./web/manage.ts";
 import { language, texts } from "./web/text.ts";
@@ -51,6 +55,17 @@ function asset(name: string, cache: string): Response | null {
 
 /** The only page with a form that leaves the site: GitHub takes the description of a new app this way. */
 const toGitHub = { "Content-Security-Policy": security["Content-Security-Policy"].replace("form-action 'none'", "form-action https://github.com") };
+
+async function loadKeys(env: Env): Promise<KeysView> {
+  const [own, app] = [signer(env), androidApp(env)];
+  const [github, usedAt, packageAt] = await Promise.all([loadGitHub(env), lastLogged(env, "commit.signed", "tag.signed"), lastLogged(env, "package.signed")]);
+  return {
+    github,
+    git: own && { fingerprint: await fingerprint(own.publicKey), usedAt },
+    android: app ? [{ id: app.id, repository: app.repository, fingerprint: await certificateFingerprint(app.certificate), usedAt: packageAt }] : [],
+    service: env.NAME,
+  };
+}
 
 const managePages = {
   "": overviewPage,
@@ -94,12 +109,13 @@ async function show(req: Request, env: Env, url: URL, lang: Language): Promise<R
   }
   const section = /^\/manage(?:\/([a-z]+))?$/.exec(path);
   const name = section && (section[1] ?? "");
-  if (name === null || !(name === "github" || name === "repositories" || name === "handoff" || Object.hasOwn(managePages, name))) return notFound();
+  if (name === null || !(name === "github" || name === "keys" || name === "repositories" || name === "handoff" || Object.hasOwn(managePages, name))) return notFound();
   if (!session) return redirect("/?next=" + path);
   if (name === "github") {
     const [found, dashboard] = await Promise.all([loadGitHub(env), loadDashboard(env)]);
     return page(githubPage(at, found, nextStep(found, dashboard, texts[lang]), progress(found, dashboard)), 200, toGitHub);
   }
+  if (name === "keys") return page(keysPage(at, await loadKeys(env)));
   if (name === "handoff") {
     const [id, version] = ["r", "v"].map((key) => /^\d{1,15}$/.exec(url.searchParams.get(key) ?? "")?.[0]);
     if (!id) return page(handoffsPage(at, await listHandoffs(env)));

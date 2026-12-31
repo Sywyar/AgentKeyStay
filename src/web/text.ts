@@ -121,7 +121,7 @@ const zh = {
   },
 
   manage: {
-    nav: { overview: "概览", handoff: "交接", computers: "电脑", rules: "规则", log: "记录", settings: "设置" },
+    nav: { overview: "概览", handoff: "交接", computers: "电脑", rules: "规则", keys: "密钥", log: "记录", settings: "设置" },
     signOut: "退出",
     rackTitle: "现在有授权的 Agent",
     rackEmpty: "没有借出的钥匙牌",
@@ -221,6 +221,17 @@ const zh = {
     running: "正常",
   },
 
+  keys: {
+    fingerprint: "指纹",
+    added: "已添加为 Signing Key",
+    backup: "备份",
+    noBackup: "无法导出，丢失后换一把新的",
+    certificate: "证书 SHA-256",
+    keystore: "你的密钥库文件和口令",
+    add: "添加应用的密钥",
+    replace: "更换密钥",
+  },
+
   handoff: {
     version: "第 {n} 版",
     current: "最新",
@@ -317,6 +328,7 @@ const zh = {
     copied: "已复制",
     copyKey: "复制公钥",
     copyCommand: "复制命令",
+    copyFingerprint: "复制指纹",
     githubExpired: "这次连接不完整或已过期，什么都没有保存。请回到“连接 GitHub”页面重新创建。",
     githubConnected: "GitHub 已经连接过了。要更换应用，请先断开。",
     githubUnexpected: "这个应用的权限和预期不同，没有保存。请在 GitHub 上删除它，再重新创建。",
@@ -471,7 +483,7 @@ const en: Text = {
   },
 
   manage: {
-    nav: { overview: "Overview", handoff: "Handoffs", computers: "Computers", rules: "Rules", log: "Log", settings: "Settings" },
+    nav: { overview: "Overview", handoff: "Handoffs", computers: "Computers", rules: "Rules", keys: "Keys", log: "Log", settings: "Settings" },
     signOut: "Sign out",
     rackTitle: "Agents with a grant now",
     rackEmpty: "No tags are out",
@@ -571,6 +583,17 @@ const en: Text = {
     running: "Active",
   },
 
+  keys: {
+    fingerprint: "Fingerprint",
+    added: "Added as a Signing Key",
+    backup: "Backup",
+    noBackup: "Cannot be exported, and is replaced with a new one if lost",
+    certificate: "Certificate SHA-256",
+    keystore: "Your keystore file and its password",
+    add: "Add the key of an app",
+    replace: "Replace the key",
+  },
+
   handoff: {
     version: "Version {n}",
     current: "Latest",
@@ -665,6 +688,7 @@ const en: Text = {
     copied: "Copied",
     copyKey: "Copy public key",
     copyCommand: "Copy command",
+    copyFingerprint: "Copy fingerprint",
     githubExpired: "This connection is incomplete or has expired. Nothing was saved. Go back to the Connect GitHub page and create the app again.",
     githubConnected: "GitHub is already connected. To use another app, disconnect first.",
     githubUnexpected: "The permissions of this app are not the expected ones, so it was not saved. Delete it on GitHub, then create it again.",

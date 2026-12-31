@@ -1,5 +1,5 @@
 import { now } from "../core/encoding.ts";
-import { isLogged, latestEvents } from "../core/events.ts";
+import { lastLogged, latestEvents } from "../core/events.ts";
 import { activeGrants, whyEnded } from "../core/grants.ts";
 import { statusOf } from "../core/pairings.ts";
 import { list, read, type Kind } from "../core/records.ts";
@@ -40,7 +40,7 @@ const values = async <T extends { createdAt?: number }>(env: Env, kind: Kind): P
 /** Until the first signature. The log forgets after a while, so a service that is older than its log does not count as new. */
 async function hasNeverSigned(env: Env, known: { createdAt: number }[]): Promise<boolean> {
   const start = now() - LIMITS.logRetention;
-  return known.every(({ createdAt }) => createdAt > start) && !(await isLogged(env, "commit.signed"));
+  return known.every(({ createdAt }) => createdAt > start) && (await lastLogged(env, "commit.signed")) === null;
 }
 
 export async function loadDashboard(env: Env) {

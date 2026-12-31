@@ -143,7 +143,7 @@ The client keeps the number of the last version it has read of each handoff insi
 
 ## Versions
 
-The Worker has a variable `VERSION` with the version of the program that deployed it. An older program refuses to replace a newer service. The tables are changed before the code is replaced, so every change has to work with the previous version of the code as well. Files in `migrations/` are never edited once they are released.
+The Worker has a variable `VERSION` with the version of the program that deployed it. An older program refuses to replace a newer service. The variable `NAME` is the name of the service in Cloudflare and is only used in commands that the pages show. The tables are changed before the code is replaced, so every change has to work with the previous version of the code as well. Files in `migrations/` are never edited once they are released.
 
 ## Layout
 

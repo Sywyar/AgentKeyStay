@@ -6,6 +6,7 @@ import type { Version } from "../src/handoff/store.ts";
 import { finishGitHubPage, githubPage } from "../src/web/github.ts";
 import { handoffPage, handoffsPage } from "../src/web/handoff.ts";
 import { computersPage, logPage, overviewPage, repositoriesPage, rulesPage, settingsPage, type Dashboard, type ManageContext } from "../src/web/manage.ts";
+import { keysPage, type KeysView } from "../src/web/keys.ts";
 import { nextStep, startPage } from "../src/web/start.ts";
 import { texts } from "../src/web/text.ts";
 export { assets } from "virtual:assets";
@@ -77,6 +78,9 @@ export function samples(lang: Language): Record<string, () => string> {
   const github = (over: Partial<GitHubView>) => githubPage(page("/manage/github"), { ...connected, ...over });
   const unconnected: GitHubView = { ...connected, app: null, create: { state: "1", manifests: ["{}", "{}"] } };
   const begin = (over: Partial<Dashboard>, view = connected) => startPage({ ...ctx("/manage"), github: view.app !== null }, { ...none, ...over }, view);
+  const keys = (over: Partial<KeysView>) => keysPage(page("/manage/keys"), {
+    github: connected, git: { fingerprint: "SHA256:q0T1m9Xo4uVbR7sJ2kLwZc8NfYhD5gEaPi3rQxWtB6M", usedAt: now - 260 },
+    android: [{ ...android, fingerprint: Array.from({ length: 32 }, (_, i) => (i * 37 + 11).toString(16).slice(-2).padStart(2, "0").toUpperCase()).join(":"), usedAt: now - 2e5 }], service: "agentkeystay", ...over });
   const pages = {
     "request": () => requestPage(page("/r/x"), base, false, true),
     "request-commit": () => requestPage(page("/r/x"), change({ reason: zh ? "新增天气预警" : "Add weather alerts" }, { permissions: ["sign"] }), false, true), // In the pictures of the README.
@@ -123,7 +127,6 @@ export function samples(lang: Language): Record<string, () => string> {
     "rules-open": () => rulesPage(ctx("/manage/rules"), { ...full, rules: { id: "main", modes: { default_branch: "auto", temporary: "auto", workflow: "auto", initial: "auto", tag: "auto" }, repositories: { 2: { name: "lin/notes", modes: { workflow: "auto", tag: "never" } } } } }),
     "rules-android": () => rulesPage({ ...ctx("/manage/rules"), android }, { ...full, rules: { ...full.rules, modes: { package: "auto" } } }),
     "overview-android": () => overviewPage({ ...ctx("/manage"), android }, { ...full, pending: [build] }),
-    "settings-android": () => settingsPage({ ...ctx("/manage/settings"), android }, full),
     "rules-empty": () => rulesPage(ctx("/manage/rules"), none),
     "repositories": () => repositoriesPage(ctx("/manage/repositories"), full, repositories, ["2", "11"]),
     "repositories-unknown": () => repositoriesPage(ctx("/manage/repositories"), full, null, []),
@@ -133,6 +136,10 @@ export function samples(lang: Language): Record<string, () => string> {
     "handoff": () => handoffPage(page("/manage/handoff"), { shown: versions[0]!, text: note, versions }),
     "handoff-old": () => handoffPage(page("/manage/handoff"), { shown: { ...versions[2]!, name: "feature/map-layers" }, text: note, versions: versions.map((one) => ({ ...one, name: "feature/map-layers" })) }),
     "handoff-unreadable": () => handoffPage(page("/manage/handoff"), { shown: versions[0]!, text: null, versions }),
+    "keys": () => keys({}),
+    "keys-no-app": () => keys({ android: [], service: "team-keys" }),
+    "keys-new": () => keys({ github: unconnected, git: { fingerprint: "SHA256:q0T1m9Xo4uVbR7sJ2kLwZc8NfYhD5gEaPi3rQxWtB6M", usedAt: null }, android: [] }),
+    "keys-none": () => keys({ github: { ...unconnected, publicKey: null, signer: null }, git: null, android: [] }),
     "log": () => logPage(ctx("/manage/log"), full),
     "settings": () => settingsPage(ctx("/manage/settings"), full),
     "settings-one-passkey": () => settingsPage({ ...ctx("/manage/settings"), github: false }, none),

@@ -215,6 +215,8 @@ npx agentkeystay android release.p12
 
 The command asks for the password of the file, the application ID and the repository that builds the app. The key goes to the service and cannot be read back, so **keep the file and its password as your backup**. Without them, you could never update the app if the service were lost. The key has to be an RSA key.
 
+**Keys** on the management page shows the fingerprint of both kinds of keys, what they are for and when they were last used. It only shows them: adding or replacing a key needs access to Cloudflare, so it takes the command above. The service holds the key of one app at a time, and adding another one replaces it.
+
 Then add a job to the workflow that runs for your version tags:
 
 ```yaml

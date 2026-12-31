@@ -2,7 +2,7 @@
 import { ask, type Module } from "../api/index.ts";
 import { bearer, json, readForm } from "../api/http.ts";
 import { countVisitor } from "../api/limits.ts";
-import { decode, encode, utf8, type Bytes } from "../core/encoding.ts";
+import { decode, encode, sha256, utf8, type Bytes } from "../core/encoding.ts";
 import { authenticateGrant, recordSignature, Refused, retry } from "../core/index.ts";
 import type { Env, RequestKind } from "../core/types.ts";
 import { branchWith, readFacts, rest, withRepository, type Repository } from "../git/repository.ts";
@@ -24,6 +24,10 @@ export function androidApp({ ANDROID_APP: id, ANDROID_REPOSITORY: repository, AN
   const certificate = decode(ANDROID_CERTIFICATE);
   return id && repository && certificate?.length && key ? { id, repository, certificate, key } : null;
 }
+
+/** The fingerprint of a certificate, written as keytool and the Play Console do. */
+export const fingerprint = async (certificate: Bytes) =>
+  Array.from(await sha256(certificate), (byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join(":");
 
 function requireApp(env: Env): App {
   const app = androidApp(env);

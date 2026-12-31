@@ -229,7 +229,6 @@ ${row("phone", html`<b>${m.otherDevice}</b>`, html`<button class="button ${only 
 ${inviteDialog(t)}${renameDialog(t)}</section>
 <section><h2 class="section">GitHub</h2><div class="panel">${row("repository", html`<b>${page.github ? m.connected : m.notConnected}</b>`,
     html`<a class="button ${page.github ? "plain" : "primary"}" href="/manage/github">${page.github ? m.openGitHub : m.connectGitHub}</a>`, !page.github)}</div></section>
-${page.android && html`<section><h2 class="section">Android</h2><div class="panel">${row("phone", html`<b>${page.android.id}</b><p>${page.android.repository}</p>`, false)}</div></section>`}
 <section id="push" data-push="${page.pushKey ? "ready" : "disabled"}"><h2 class="section">${m.push}</h2><div class="panel">
 ${row("bell", html`<b>${m.thisDevice}</b><p data-push-state>${page.pushKey ? m.pushState.checking : m.pushState.disabled}</p>`,
     html`<div class="actions"><button class="button ${noneYet ? "primary" : "plain"}" data-push-on hidden>${m.pushOn}</button>${testButton(html`data-push-test hidden`)}<button class="button plain" data-push-off hidden>${m.pushStop}</button></div>`, noneYet)}

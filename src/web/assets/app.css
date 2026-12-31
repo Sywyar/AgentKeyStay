@@ -365,7 +365,7 @@ dialog .button { flex: 1; }
 #invite [data-step=waiting]:not(.actions) { margin-bottom: 18px; }
 
 @media (max-width: 560px) {
-  .row > .actions:has(.button:not([hidden]) + .button:not([hidden])), .rows > li > .actions, .row.add .button, .rows > .todo > .button { flex: 1 1 100%; }
+  .row > .actions:has(.button:not([hidden]) + .button:not([hidden])), .rows > li > .actions, .row.add .button, .row:has(code) > .button, .rows > .todo > .button { flex: 1 1 100%; }
   .row > div:not(.actions), .row > span, .row > code, .rows > li > div:not(.actions) { flex-basis: 90px; }
   .row > .actions .button, .rows .actions .button { flex: 1 1 auto; }
   .tabs { gap: 0; }

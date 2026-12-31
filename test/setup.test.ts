@@ -117,7 +117,7 @@ test("the keys belong together and every secret is a secret", async () => {
   const message = Buffer.from("message");
   assert.ok(verify(null, message, publicKey, Buffer.from(await subtle.sign("Ed25519", privateKey, message))));
   const byType = (type: string) => cloud.state.bindings!.filter((one) => one.type === type).map((one) => one.name).sort();
-  assert.deepEqual(byType("plain_text"), ["ORIGIN", "SIGNER_EMAIL", "SIGNER_NAME", "SIGNING", "SIGNING_PUBLIC_KEY", "VERSION"]);
+  assert.deepEqual(byType("plain_text"), ["NAME", "ORIGIN", "SIGNER_EMAIL", "SIGNER_NAME", "SIGNING", "SIGNING_PUBLIC_KEY", "VERSION"]);
   assert.deepEqual(byType("secret_text"), ["PUSH_KEY", "RECORD_KEY", "SETUP_DIGEST", "SETUP_EXPIRES", "VAULT_KEY"]);
   for (const name of ["RECORD_KEY", "VAULT_KEY"]) assert.equal(Buffer.from(binding(name).text!, "base64url").length, 32);
   assert.ok(Math.abs(Number(binding("SETUP_EXPIRES").text) - Date.now() / 1000 - 3600) < 30);
@@ -438,7 +438,7 @@ test("the key of an app moves from its keystore into the service", async (t) => 
   const { type, algorithm, usages, key_base64: pkcs8 } = binding("ANDROID_SIGNING_KEY");
   assert.deepEqual([type, algorithm, usages], ["secret_key", { name: "RSASSA-PKCS1-v1_5", hash: "SHA-512" }, ["sign"]]);
   assert.equal(pkcs8, key.export({ type: "pkcs8", format: "der" }).toString("base64"));
-  assert.match(await (await cloud.handle(free + "/manage/settings", { headers: { Cookie: cookie } })).text(), /com\.example\.weather/);
+  assert.match(await (await cloud.handle(free + "/manage/keys", { headers: { Cookie: cookie } })).text(), new RegExp(`com\\.example\\.weather[^]*${certificate.fingerprint256}`));
 
   // A second key replaces the first only after a clear question.
   const other = keystore(folder, "other.p12", ["-newkey", "rsa:3072"], "-legacy");

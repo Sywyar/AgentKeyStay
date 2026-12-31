@@ -180,3 +180,14 @@ test("a new service shows one next step, and requests come before it", () => {
   assert.match(s["github-next"]!(), /Next: Pair a computer/);
   assert.doesNotMatch(s["github-ready"]!(), /class="banner/);
 });
+
+test("the keys page shows what each key is for and how it is replaced, but never offers to do it", () => {
+  const s = samples("en");
+  for (const name of ["keys", "keys-no-app", "keys-new", "keys-none"]) assert.doesNotMatch(s[name]!(), /<main[^]*(data-post|data-intent|<input)[^]*<\/main>/, name);
+  assert.match(s.keys!(), /lin@example\.com[^]*SHA256:[^]*Added as a Signing Key[^]*com\.example\.weather[^]*lin\/weather-app[^]*Your keystore file[^]*Replace the key[^]*>npx agentkeystay android release\.p12</);
+  // The name is only needed where it is not the usual one.
+  assert.match(s["keys-no-app"]!(), /Add the key of an app[^]*>npx agentkeystay android release\.p12 --name team-keys</);
+  assert.match(s["keys-new"]!(), /class="row todo">[^]*?<b>GitHub<\/b><p>Not connected/);
+  assert.doesNotMatch(s["keys-new"]!(), /Last used/);
+  assert.match(s["keys-none"]!(), /class="alert">The signing key is not set up/);
+});

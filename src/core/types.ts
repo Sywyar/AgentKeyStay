@@ -17,6 +17,8 @@ export type Env = {
   SIGNING_KEY?: CryptoKey;
   /** The matching public key, 32 bytes in base64url. */
   SIGNING_PUBLIC_KEY?: string;
+  /** Name of this service in Cloudflare, for commands that are shown. Services from before 0.1.3 do not have it. */
+  NAME?: string;
   /** Author and committer of every commit that gets signed. */
   SIGNER_NAME?: string;
   SIGNER_EMAIL?: string;

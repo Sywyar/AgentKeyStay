@@ -51,7 +51,7 @@ export function focusPage(page: Page, title: string, body: Html): Html {
 }
 
 export type Section = keyof Text["manage"]["nav"];
-const sections: Section[] = ["overview", "handoff", "computers", "rules", "log", "settings"];
+const sections: Section[] = ["overview", "handoff", "computers", "rules", "keys", "log", "settings"];
 
 export function managePage(page: Page, current: Section, body: Html, title?: string): Html {
   const t = texts[page.lang];

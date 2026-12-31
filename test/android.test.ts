@@ -342,5 +342,5 @@ test("attempts from one address are limited, and a package is one attempt whatev
 test("pages mention Android only when there is an app", async () => {
   const rules = (await site.call("/manage/rules", { cookie })).body as string;
   assert.ok(rules.includes('data-action="package"'));
-  assert.ok(((await site.call("/manage/settings", { cookie })).body as string).includes("com.example.weather"));
+  assert.ok(((await site.call("/manage/keys", { cookie })).body as string).includes("com.example.weather"));
 });

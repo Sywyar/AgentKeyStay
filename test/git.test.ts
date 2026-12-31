@@ -1,5 +1,6 @@
 // Connecting GitHub, signing, push tokens and tags, against a stand-in that checks what GitHub checks.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { after, before, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../scripts/fake-github.ts";
 import { signer } from "../scripts/dev.mjs";
@@ -581,4 +582,17 @@ test("the overview leads through the steps of a new service until the first sign
   } finally {
     github.signingKeys.length = keys;
   }
+});
+
+test("the keys page shows the fingerprint that ssh-keygen computes, and to the owner only", async () => {
+  const { stdout } = spawnSync("ssh-keygen", ["-lf", "-"], { input: keyLine(publicKey) + "\n", encoding: "utf8" });
+  const fingerprint = /SHA256:[\w+/]+/.exec(stdout)![0];
+  const body = async () => (await site.call("/manage/keys", { cookie })).body as string;
+  assert.ok((await body()).includes(`<code>${fingerprint}</code>`));
+  assert.doesNotMatch(await body(), /Last used/);
+  await signed((await grant()).token, commit([head]));
+  assert.match(await body(), /Last used/);
+  const stranger = (await site.call("/manage/keys")).body as string;
+  assert.match(stranger, /sign_in/);
+  assert.doesNotMatch(stranger, /SHA256:|ssh-ed25519/);
 });
