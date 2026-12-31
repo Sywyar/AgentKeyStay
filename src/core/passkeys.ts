@@ -50,20 +50,22 @@ export async function startRegistration(env: Env, by: Pick<StoredRegistration, "
   const challenge = encode(random(32));
   const value: StoredRegistration = { type: "registration", challenge, ...by };
   await commit(env, [insert(env, "intent", registrationId, value, { expiresAt: now() + LIMITS.intentLifetime })]);
+  return { registrationId, publicKey: await registrationOptions(env, challenge) };
+}
+
+/** What a browser needs to make a passkey. */
+export async function registrationOptions(env: Env, challenge: string) {
   // Stable for the deployment, so that a passkey made again replaces the old one on the same device.
   const user = (await keyed(env, "agentkeystay/user/v1")).subarray(0, 16);
   return {
-    registrationId,
-    publicKey: {
-      rp: { id: new URL(siteOrigin(env)).hostname, name: "AgentKeyStay" },
-      user: { id: encode(user), name: "Owner", displayName: "Owner" },
-      challenge,
-      pubKeyCredParams: [-7, -8, -257].map((alg) => ({ type: "public-key", alg })),
-      authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
-      attestation: "none",
-      excludeCredentials: (await list<Passkey>(env, "passkey")).map(({ id }) => ({ type: "public-key", id })),
-      timeout: LIMITS.intentLifetime * 1000,
-    },
+    rp: { id: new URL(siteOrigin(env)).hostname, name: "AgentKeyStay" },
+    user: { id: encode(user), name: "Owner", displayName: "Owner" },
+    challenge,
+    pubKeyCredParams: [-7, -8, -257].map((alg) => ({ type: "public-key", alg })),
+    authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
+    attestation: "none",
+    excludeCredentials: (await list<Passkey>(env, "passkey")).map(({ id }) => ({ type: "public-key", id })),
+    timeout: LIMITS.intentLifetime * 1000,
   };
 }
 

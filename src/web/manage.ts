@@ -190,6 +190,14 @@ function handoffSettings(settings: Settings, t: Text): Html {
       html`<option value="${n}"${n === limits[name] ? " selected" : ""}>${names[name](n)}</option>`)}</select></label>`)}</div>${status}</section>`;
 }
 
+/** Adds a device that has no passkey yet. The script fills in the link, and later the code. */
+const inviteDialog = (t: Text) => html`<dialog id="invite">
+<div data-step="open"><h2>${t.manage.openThere}</h2><svg class="qr" role="img" aria-label="${t.manage.qr}"><path/></svg><span class="sr" id="invite-link"></span>
+<div class="actions"><button class="button plain" data-dismiss>${t.client.cancel}</button><button class="button primary" data-copy="invite-link">${t.client.copy}</button></div></div>
+<div data-step="waiting" hidden><h2>${t.manage.acceptTitle}</h2><p>${t.manage.acceptCompare}</p><p class="code" data-code></p><p class="chip" data-name></p>
+<div class="actions"><button class="button plain" data-dismiss>${t.request.reject}</button><button class="button primary" data-accept>${t.manage.accept}</button></div></div>
+${status}<p class="waits" data-left data-template="${t.request.waits}"></p></dialog>`;
+
 export function settingsPage(page: ManageContext, d: Dashboard): Html {
   const t = texts[page.lang];
   const m = t.manage;
@@ -201,8 +209,10 @@ export function settingsPage(page: ManageContext, d: Dashboard): Html {
 <section><h2 class="section">${m.passkeys}</h2><div class="panel">
 <ul class="rows">${d.passkeys.map((k) => html`<li>${icon("key")}<div><b>${k.name}</b><span class="chip">${k.synced ? m.synced : m.bound}</span><p>${m.lastUsed} ${time(k.lastUsedAt)}</p></div>
 ${!only && html`<button class="button plain" data-intent="${intent({ kind: "passkey.remove", passkeyId: k.id })}" data-ask="${fill(m.removePasskeyAsk, { name: k.name })}">${m.remove}</button>`}</li>`)}</ul>
-<div class="row add${only ? " todo" : ""}" data-needs-passkey>${icon("plus")}<input id="passkey-name" maxlength="60" autocomplete="off" data-device-name aria-label="${m.newName}" placeholder="${m.newName}">
-<button class="button ${only ? "primary" : "plain"}" data-intent="${intent({ kind: "passkey.add" })}" data-name-from="passkey-name">${only ? m.addBackup : m.addPasskey}</button></div></div>${status}</section>
+<div class="row add" data-needs-passkey>${icon("plus")}<input id="passkey-name" maxlength="60" autocomplete="off" data-device-name aria-label="${m.newName}" placeholder="${m.newName}">
+<button class="button plain" data-intent="${intent({ kind: "passkey.add" })}" data-name-from="passkey-name">${m.addPasskey}</button></div>
+${row("phone", html`<b>${m.otherDevice}</b>`, html`<button class="button ${only ? "primary" : "plain"}" data-invite>${m.showLink}</button>`, only)}</div>${status}
+${inviteDialog(t)}</section>
 <section><h2 class="section">GitHub</h2><div class="panel">${row("repository", html`<b>${page.github ? m.connected : m.notConnected}</b>`,
     html`<a class="button ${page.github ? "plain" : "primary"}" href="/manage/github">${page.github ? m.openGitHub : m.connectGitHub}</a>`, !page.github)}</div></section>
 ${page.android && html`<section><h2 class="section">Android</h2><div class="panel">${row("phone", html`<b>${page.android.id}</b><p>${page.android.repository}</p>`, false)}</div></section>`}

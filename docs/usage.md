@@ -271,6 +271,19 @@ When you are at the computer, the link in the conversation is enough. For the ti
 
 Browsers deliver notifications through their own service: Google for Chrome, Microsoft for Edge on Windows, Mozilla for Firefox and Apple for Safari. The content is encrypted, so these services cannot read it. If your network blocks one of them, use another browser.
 
+## Use several devices
+
+You can be signed in on as many phones and computers as you like. Each one uses its own passkey, because many passkeys, such as those from Windows Hello, never leave the device they were made on. To add a device:
+
+1. On a device that is signed in, open **Settings** and choose **Show QR code** next to **Another device**.
+2. Scan the code with the new phone. For a computer, choose **Copy link** and open the link there.
+3. Choose **Create passkey** on the new device. It then shows a code.
+4. The first device shows the same code. Compare them and confirm with your passkey. The new device is signed in at once.
+
+The link works for one device and ends after 10 minutes, or when you close the window. Until you confirm, the new passkey cannot do anything.
+
+**Add passkey**, in the same place, is for a security key or a password manager on the device in front of you.
+
 ## Management page
 
 Sign in with your passkey to:

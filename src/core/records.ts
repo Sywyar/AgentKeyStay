@@ -3,7 +3,7 @@ import { Refused } from "./errors.ts";
 import { logInvalid } from "./events.ts";
 import type { Env } from "./types.ts";
 
-export type Kind = "request" | "grant" | "pairing" | "device" | "passkey" | "rules" | "settings" | "push" | "intent" | "session" | "connection" | "signature";
+export type Kind = "request" | "grant" | "pairing" | "device" | "passkey" | "rules" | "settings" | "push" | "intent" | "session" | "invite" | "connection" | "signature";
 
 type Row = { kind: Kind; id: string; version: number; lookup: string | null; expires_at: number | null; body: string; mac: string };
 

@@ -46,7 +46,9 @@ There is no copy of the private key. If the Worker is deleted, the key is gone a
 
 ## 3. Register your passkeys
 
-Open the setup link and register your first device, then add a second. The link works once and expires after an hour, so a stranger who finds the address cannot claim your service.
+Open the setup link and register your first device. The link works once and expires after an hour, so a stranger who finds the address cannot claim your service.
+
+Then [add a second device](usage.md#use-several-devices), such as your phone. If you lose one, the other still lets you in.
 
 If the page says that the browser is not supported, open it in current Chrome, Edge or Safari. Browsers built into chat apps often do not support passkeys. There is no password fallback, because an agent could type a password.
 

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { available, launch } from "./browser/chromium.mjs";
 import { start } from "../scripts/dev.mjs";
+import { unlimited } from "./helpers/site.ts";
 
 const options = { skip: !available && "Chromium is not installed" };
 let service: Awaited<ReturnType<typeof start>>;
@@ -32,6 +33,7 @@ const ask = async (over: object, paired = true) => {
 before(async () => {
   if (!available) return;
   [service, browser] = await Promise.all([start(), launch()]);
+  await unlimited(service.db);
   const repository = service.github.addRepository("weather-app");
   service.github.addRepository("a-new-project");
   const first = service.github.addCommit(repository, "Sample commit", [], "main");
@@ -296,6 +298,73 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.click("[data-intent]");
   await page.until("location.pathname === '/manage/log' && document.querySelectorAll('.log li').length > 8");
   assert.deepEqual(page.errors.filter((e: string) => !/status of 4\d\d/.test(e)), []);
+});
+
+test("another device is added with a link and a code", options, async () => {
+  const phone = await browser.page("about:blank", true);
+  await phone.cdp("Emulation.setLocaleOverride", { locale: "en-US" });
+  await phone.cdp("Network.setExtraHTTPHeaders", { headers: { "Accept-Language": "en" } });
+  // From the sign-in page, the way for a device without a passkey is explained.
+  await phone.open(service.origin + "/");
+  await phone.click("a[href='/device']");
+  await phone.until("location.pathname === '/device' && !!document.querySelector('.steps')?.checkVisibility()");
+  assert.equal(await phone.run("document.querySelector('[data-join]').checkVisibility()"), false);
+
+  const shown = (step: string) => `!!document.querySelector("#invite[open] [data-step=${step}]")?.checkVisibility()`;
+  const begin = async () => {
+    await page.click("[data-invite]");
+    await page.until(shown("open"));
+    return page.run("document.querySelector('#invite-link').textContent");
+  };
+  await page.open(service.origin + "/manage/settings");
+  const before = await page.run("document.querySelectorAll('[data-intent*=\"passkey.remove\"]').length");
+  // Closing the window ends the link.
+  const closed = await begin();
+  await page.click("#invite [data-dismiss]");
+  await page.until("!document.querySelector('#invite').open");
+  await phone.open(closed);
+  await phone.click("[data-join]");
+  await phone.until("document.querySelector('.status.bad')?.innerText.includes('has expired')");
+
+  // No passkey on this device yet: it makes one, and waits for the owner.
+  const link = await begin();
+  assert.ok(await page.run("document.querySelector('.qr path').getAttribute('d').length > 1000"));
+  assert.match(await page.run("document.querySelector('#invite [data-left]').innerText"), /^(10:00|9:5\d) left$/);
+  await phone.authenticator();
+  await phone.run(`location.href = ${JSON.stringify(link)}`); // Only the part behind the # changes.
+  await phone.until("!document.querySelector('.status.bad') && document.querySelector('#passkey-name')?.value.length > 3");
+  await phone.run("document.querySelector('#passkey-name').value = 'Pocket phone'");
+  await phone.click("[data-join]");
+  const code = await phone.until("document.querySelector('[data-step=waiting]').checkVisibility() && document.querySelector('[data-code]').textContent");
+  await page.until(shown("waiting"));
+  assert.equal(await page.run("document.querySelector('#invite [data-code]').innerText"), code);
+  assert.equal(await page.run("document.querySelector('#invite [data-name]').innerText"), "Pocket phone");
+  await page.click("[data-accept]");
+  await page.until("document.readyState === 'complete' && !document.querySelector('#invite').open && document.querySelector('main').innerText.includes('Pocket phone')");
+  assert.equal(await page.run("document.querySelectorAll('[data-intent*=\"passkey.remove\"]').length"), Math.max(before, 1) + 1);
+  await phone.until("location.pathname === '/manage' && !!document.querySelector('.tabs')");
+
+  // Both devices are signed in at the same time, and this one signs in with its own passkey from now on.
+  await page.open(service.origin + "/manage");
+  assert.equal(await page.run("location.pathname"), "/manage");
+  await phone.click("[data-post='/api/session/end']");
+  await phone.until("location.pathname === '/' && !!document.querySelector('[data-intent]')");
+  await phone.click("[data-intent]");
+  await phone.until("location.pathname === '/manage'");
+
+  // The same device again, and one that is not confirmed.
+  await page.open(service.origin + "/manage/settings");
+  await phone.open(await begin());
+  await phone.click("[data-join]");
+  await phone.until("document.querySelector('.status.bad')?.innerText.includes('You can sign in') && document.querySelector('[data-sign-in-instead]').checkVisibility()");
+  const other = await browser.page("about:blank", true);
+  await other.authenticator();
+  await other.open(await page.run("document.querySelector('#invite-link').textContent"));
+  await other.click("[data-join]");
+  await page.until(shown("waiting"));
+  await page.click("#invite [data-step=waiting] [data-dismiss]");
+  await other.until("document.querySelector('[data-step=closed]').checkVisibility()");
+  for (const one of [phone, other, page]) assert.deepEqual(one.errors.filter((e: string) => !/status of 4\d\d/.test(e)), []);
 });
 
 test("a page closes itself after a decision, unless someone wants to keep it", options, async () => {

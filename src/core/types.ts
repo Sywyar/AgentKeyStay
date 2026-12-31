@@ -236,6 +236,7 @@ export type Intent =
   | { kind: "device.pair"; pairingId: string; name: string }
   | ({ kind: "rule.set" } & RuleChange)
   | { kind: "passkey.add"; name: string }
+  | { kind: "passkey.accept"; inviteId: string }
   | { kind: "passkey.remove"; passkeyId: string }
   | { kind: "signing.resume" }
   | { kind: "module"; change: string; input: Record<string, string> };
@@ -258,6 +259,7 @@ export const LIMITS = {
   requestLifetime: 900, // a request waits 15 minutes
   intentLifetime: 300,
   sessionLifetime: 1800,
+  inviteLifetime: 600, // the link for another device
   grantDefault: 3600,
   grantMax: 86400,
   targets: 10, // repositories in one request. Each takes three calls to GitHub, and the free plan allows 50 in all

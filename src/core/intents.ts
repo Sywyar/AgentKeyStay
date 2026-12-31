@@ -2,6 +2,7 @@ import { verifyAssertion, type Assertion } from "../webauthn/index.ts";
 import { canonical, concat, decode, digest, encode, now, plainText, random, randomId, sha256, utf8 } from "./encoding.ts";
 import { Refused } from "./errors.ts";
 import { event } from "./events.ts";
+import { acceptInvite, answerOf, findInvite } from "./invites.ts";
 import { approvePairing, requirePending } from "./pairings.ts";
 import { siteOrigin, startRegistration } from "./passkeys.ts";
 import { commit, insert, list, read, remove, retry, store, unchanged, update } from "./records.ts";
@@ -46,6 +47,8 @@ function parseIntent(input: Record<string, unknown>, changes: Change[]): Intent 
       return { kind: input.kind, ...readRuleChange(input) };
     case "passkey.add":
       return { kind: input.kind, name: plainText(input.name, 60) || "Passkey" };
+    case "passkey.accept":
+      return { kind: input.kind, inviteId: text("inviteId") };
     case "passkey.remove":
       return { kind: input.kind, passkeyId: text("passkeyId") };
     default: {
@@ -116,6 +119,16 @@ async function prepare(
         content: null,
         apply: async () => ({ reply: { registration: await startRegistration(env, { setup: null, sessionId, name: intent.name }) } }),
       };
+    case "passkey.accept": {
+      const invite = await findInvite(env, intent.inviteId, sessionId);
+      return {
+        content: answerOf(invite),
+        async apply() {
+          await acceptInvite(env, invite);
+          return { alert: "passkey.added" };
+        },
+      };
+    }
     case "passkey.remove": {
       const passkey = await read<Passkey>(env, "passkey", intent.passkeyId);
       if (!passkey) throw missing();

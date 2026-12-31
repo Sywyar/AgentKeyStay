@@ -36,6 +36,7 @@ Agents, temporary environments, repository contents and the network are not trus
 | A fake approval page | The browser only offers a passkey on the address where it was registered |
 | Records are written straight into the database | Grants, computers, passkeys and rules carry an authentication code made with a secret that only the Worker has. Invalid records are rejected and reported |
 | Someone reads the database | Handoffs are encrypted with a secret that only the Worker has. Each text is tied to its repository, name, version, author and time, so it cannot be changed or moved |
+| Someone else gets hold of the link for adding a device | A passkey made with it does nothing until you confirm it on the device that shows the link, with your own passkey and the same code on both. The link takes one answer and ends after 10 minutes |
 | A stranger claims a new deployment | Registering the first passkey needs the one-time setup link |
 
 ## Known limits

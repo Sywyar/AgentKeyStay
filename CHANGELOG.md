@@ -7,6 +7,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rele
 ### Added
 
 - Approval with passkeys, for single requests and for paired computers
+- Another phone or computer is added with a QR code: it makes its own passkey, and a device that is signed in confirms it
 - Pages that close themselves after a decision and offer to take it back
 - Rules for all repositories or for any selection of them, grants that expire, and a switch that pauses all signing
 - Management pages and command line in English and Chinese, pages for phones and computers with a light and a dark theme

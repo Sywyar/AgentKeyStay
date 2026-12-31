@@ -75,10 +75,10 @@ export function randomCode(): string {
   return text.slice(0, 3) + "-" + text.slice(3);
 }
 
-/** Untrusted text for display: one line, no control or direction characters, limited length. */
 /** Characters that take part in a text without being seen. */
 export const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
 
+/** Untrusted text for display: one line, no control or direction characters, limited length. */
 export function plainText(value: unknown, max: number): string {
   if (value === undefined || value === null) return "";
   if (typeof value !== "string") throw new Refused(400, "invalid_input");

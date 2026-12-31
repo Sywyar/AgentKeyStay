@@ -2,6 +2,7 @@ import { equal, tokenDigest } from "../core/encoding.ts";
 import { Refused } from "../core/errors.ts";
 import { endGrant, revokeGrant, whyEnded } from "../core/grants.ts";
 import { confirmIntent, createIntent } from "../core/intents.ts";
+import { cancelInvite, createInvite, enterWithInvite, findInvite, finishAnswer, ownInvite, startAnswer } from "../core/invites.ts";
 import { authenticateDevice, createPairing, rejectPairing, removeDevice } from "../core/pairings.ts";
 import { finishRegistration, siteOrigin, startSetup } from "../core/passkeys.ts";
 import { read } from "../core/records.ts";
@@ -10,6 +11,7 @@ import { endSession } from "../core/sessions.ts";
 import { setNotifyUnpaired, setPaused } from "../core/settings.ts";
 import type { AccessRequest, Change, Env, Grant, Notifier, Pairing, RequestKind } from "../core/types.ts";
 import { vapidPublicKey } from "../push/index.ts";
+import { qrPath } from "../web/qr.ts";
 import { bearer, json, readJson, sessionCookie } from "./http.ts";
 import { countRequest, countVisitor } from "./limits.ts";
 import { notify, reportInvalid, sendTest, subscribe, unsubscribe } from "./push.ts";
@@ -111,6 +113,21 @@ const routes: Route[] = [
     notify(env, ctx, notifier, { kind: "alert", event: "passkey.added" });
     return json({ ok: true }, 200, started && sessionCookie(env, started));
   }],
+  // Another device: the signed-in one shows a link, the new one answers and waits, and the first one confirms.
+  ["POST", "/api/invites", "session", async ({ env, session }) => {
+    const { id, link, expiresAt } = await createInvite(env, session!.id);
+    return json({ id, link, expiresAt, qr: qrPath(link) }, 201);
+  }],
+  ["GET", "/api/invites/:id", "session", async ({ env, id, session }) => {
+    const { status, code, passkey } = (await findInvite(env, id, session!.id)).value;
+    return json({ status, code, name: passkey?.name });
+  }],
+  ["POST", "/api/invites/:id/cancel", "session", ({ env, id, session }) => done(cancelInvite(env, id, session!.id))],
+  ["POST", "/api/invites/start", "public", async ({ env, body }) => json(await startAnswer(env, body.code))],
+  ["POST", "/api/invites/finish", "public", async ({ env, body }) => json(await finishAnswer(env, body))],
+  // With a token of its own, so that asking every few seconds does not count as an attempt.
+  ["GET", "/v1/invites/:id", "client", async ({ req, env, id }) => json({ status: (await ownInvite(env, id, bearer(req))).value.status })],
+  ["POST", "/api/invites/:id/enter", "public", async ({ env, id, body }) => json({ ok: true }, 200, sessionCookie(env, await enterWithInvite(env, id, body.token)))],
   ["POST", "/api/requests/:id/reject", "public", ({ env, id }) => done(rejectRequest(env, id))],
   ["POST", "/api/pairings/:id/reject", "public", ({ env, id }) => done(rejectPairing(env, id))],
 

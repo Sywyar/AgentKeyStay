@@ -13,7 +13,7 @@ import { listHandoffs, showHandoff, tidy } from "./handoff/store.ts";
 import { isConnected, listRepositories, loadGitHub } from "./git/connection.ts";
 import { git } from "./git/index.ts";
 import { createNotifier, vapidPublicKey } from "./push/index.ts";
-import { manifest, messagePage, pairingPage, requestPage, setupPage, signInPage } from "./web/focus.ts";
+import { devicePage, manifest, messagePage, pairingPage, requestPage, setupPage, signInPage } from "./web/focus.ts";
 import { finishGitHubPage, githubPage } from "./web/github.ts";
 import { handoffPage, handoffsPage } from "./web/handoff.ts";
 import type { Html } from "./web/html.ts";
@@ -79,6 +79,7 @@ async function show(req: Request, env: Env, url: URL, lang: Language): Promise<R
     return page(pairingPage(at, found, rules, paired), found ? 200 : 404);
   }
   if (path === "/setup") return page(setupPage(at, await needsSetup(env)));
+  if (path === "/device") return page(devicePage(at));
   if (path === "/github") return page(finishGitHubPage(at));
   // Behind the # the code stays out of later requests, and the page can change its language.
   if (path === "/github/callback") return redirect("/github#" + new URLSearchParams([...url.searchParams].filter(([key]) => key === "code" || key === "state")));

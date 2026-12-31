@@ -29,6 +29,7 @@ const messages = {
   no_session: text.signedOut,
   invalid_setup_code: text.setupCode,
   setup_closed: text.setupCode,
+  invite_closed: text.inviteClosed,
   signing_paused: text.paused,
   signing_off: text.paused,
   invalid_state: text.githubExpired,
@@ -65,7 +66,7 @@ async function passkey(operation) {
   } catch (error) {
     if (error instanceof Problem) throw error;
     if (error.name === "SecurityError") throw new Problem(text.wrongAddress);
-    if (error.name === "InvalidStateError") throw new Problem(text.duplicate);
+    if (error.name === "InvalidStateError") throw Object.assign(new Problem(text.duplicate), { duplicate: true });
     // Browsers report a cancelled, timed-out or refused check the same way.
     throw new Problem(text.cancelled);
   }
@@ -85,7 +86,7 @@ async function confirm(intent) {
   });
 }
 
-async function register({ registrationId, publicKey }, name) {
+async function register({ registrationId, publicKey }, name, url = "/api/passkeys") {
   const credential = await passkey(() =>
     navigator.credentials.create({
       publicKey: {
@@ -97,7 +98,7 @@ async function register({ registrationId, publicKey }, name) {
     }),
   );
   const { response } = credential;
-  return post("/api/passkeys", {
+  return post(url, {
     registrationId,
     name,
     id: credential.id,
@@ -113,7 +114,7 @@ let busy = false;
 async function run(button, waiting, action) {
   if (busy) return;
   // Buttons in the page header have no status line of their own.
-  const place = button.closest("fieldset, section, .tag-body, main") ?? document;
+  const place = button.closest("fieldset, dialog, section, .tag-body, main") ?? document;
   const status = $(".status", place) ?? $(".status");
   const say = (message, bad = false) => {
     if (!status) return;
@@ -172,6 +173,99 @@ const nameFor = (button) => {
   return input ? input.value.trim() || deviceName() : undefined;
 };
 
+const show = (place, step) => {
+  for (const one of $$("[data-step]", place)) one.hidden = one.dataset.step !== step;
+};
+
+/** Counts down to a time, unless the node gets another one or none. */
+function countdown(node, end) {
+  const { expires } = node.dataset;
+  const tick = () => {
+    if (node.dataset.expires !== expires) return;
+    const left = Number(expires) - Math.floor(Date.now() / 1000);
+    if (left < 0) return end();
+    node.textContent = fill(node.dataset.template, { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` });
+    setTimeout(tick, 1000);
+  };
+  tick();
+}
+
+/** Asks every two seconds until the state is a new one. When the connection fails, it goes on asking. */
+async function follow(url, wanted, { token, still = () => true } = {}) {
+  while (still()) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    try {
+      const response = await fetch(url, { credentials: "same-origin", headers: token ? { Authorization: "Bearer " + token } : {} });
+      const answer = await response.json();
+      if (response.status === 404 || response.status === 401) return null;
+      if (response.ok && answer.status === wanted) return answer;
+    } catch {}
+  }
+  return null;
+}
+
+/** On the signed-in device: a link for the new one, then the code that both show. */
+async function invite() {
+  const dialog = $("#invite");
+  const { id, link, qr, expiresAt } = await post("/api/invites");
+  const left = $("[data-left]", dialog);
+  // The window may have been closed and opened again in the meantime.
+  const still = () => dialog.open && dialog.dataset.link === id;
+  const end = () => still() && dialog.close();
+  const picture = $(".qr", dialog);
+  picture.toggleAttribute("hidden", !qr);
+  if (qr) {
+    picture.setAttribute("viewBox", `-4 -4 ${qr.size + 8} ${qr.size + 8}`);
+    $("path", picture).setAttribute("d", qr.path);
+  }
+  $("#invite-link").textContent = link;
+  $("[data-copy]", dialog).textContent = text.copy;
+  $(".status", dialog).textContent = "";
+  show(dialog, "open");
+  left.dataset.expires = expiresAt;
+  dialog.dataset.link = id;
+  dialog.showModal();
+  countdown(left, end);
+  for (const button of $$("[data-dismiss]", dialog)) button.onclick = end;
+  // However it is closed, the link ends with it.
+  dialog.onclose = () => {
+    if (still()) return; // The event of an earlier window can arrive after this one has opened.
+    delete left.dataset.expires;
+    post(`/api/invites/${id}/cancel`).catch(() => {});
+  };
+  follow(`/api/invites/${id}`, "waiting", { still }).then((answer) => {
+    if (!answer) return end();
+    if (!still()) return;
+    $("[data-code]", dialog).textContent = answer.code;
+    $("[data-name]", dialog).textContent = answer.name;
+    $("[data-accept]", dialog).dataset.intent = JSON.stringify({ kind: "passkey.accept", inviteId: id });
+    show(dialog, "waiting");
+  });
+  return "";
+}
+
+/** On the new device: its own passkey, which counts once the other device has confirmed it. */
+async function join(name) {
+  const { id, code, token, expiresAt } = await post("/api/invites/start", { code: location.hash.slice(1) })
+    .then((options) => register(options, name, "/api/invites/finish"))
+    .catch((error) => {
+      if (!error.duplicate) throw error;
+      $("[data-sign-in-instead]").hidden = false;
+      throw new Problem(text.hasPasskey);
+    });
+  $("[data-code]").textContent = code;
+  show(document, "waiting");
+  const left = $("[data-left]");
+  left.dataset.expires = expiresAt;
+  countdown(left, () => show(document, "closed"));
+  follow(`/v1/invites/${id}`, "added", { token }).then(async (answer) => {
+    if (!answer) return show(document, "closed");
+    await post(`/api/invites/${id}/enter`, { token }).catch(() => {}); // Then the new passkey signs in as usual.
+    location.replace("/manage");
+  });
+  return "";
+}
+
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (!button) return;
@@ -194,6 +288,10 @@ document.addEventListener("click", async (event) => {
     run(button, text.working, async () =>
       void (await register(await post("/api/setup/start", { code: location.hash.slice(1) }), nameFor(button))),
     );
+  } else if ("invite" in button.dataset) {
+    run(button, text.sending, invite);
+  } else if ("join" in button.dataset) {
+    run(button, text.working, () => join(nameFor(button)));
   } else if ("connect" in button.dataset) {
     const { code = "", state = "" } = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
     run(button, text.working, async () => {
@@ -315,16 +413,7 @@ for (const input of $$("[data-device-name]")) input.value ||= deviceName();
 // Keep the one-time setup code when switching language. It never reaches the server in a URL.
 for (const link of $$("[data-keep-hash]")) if (location.hash) link.hash = location.hash;
 
-for (const node of $$("[data-expires]")) {
-  const tick = () => {
-    const left = Number(node.dataset.expires) - Math.floor(Date.now() / 1000);
-    if (left < 0) return location.reload();
-    const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-    node.textContent = fill(node.dataset.template, { time: clock });
-    setTimeout(tick, 1000);
-  };
-  tick();
-}
+for (const node of $$("[data-expires]")) countdown(node, () => location.reload());
 
 // After a decision nothing is left to do here, so the page closes itself unless someone clicks on it.
 const end = $("[data-close]");
@@ -386,10 +475,12 @@ if (!usable)
     place.replaceWith(swap);
   }
 
-if ($("[data-setup]") && !location.hash) {
+if ($("[data-setup], [data-join]") && !location.hash) {
   $("[data-needs-passkey]").hidden = true;
   $("[data-no-code]").hidden = false;
 }
+// A second scan may only change the part behind the #, which does not load the page again.
+if ($("[data-join]")) addEventListener("hashchange", () => location.reload());
 
 const push = $("[data-push=ready]");
 if (push) {

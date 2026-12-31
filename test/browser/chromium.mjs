@@ -40,8 +40,10 @@ export async function launch() {
       socket.send(JSON.stringify({ id: last, method, params, sessionId }));
     });
 
-  async function page(url = "about:blank") {
-    const { targetId } = await send("Target.createTarget", { url });
+  /** `separate` is another device: nothing is shared with the other pages. */
+  async function page(url = "about:blank", separate = false) {
+    const { browserContextId } = separate ? await send("Target.createBrowserContext") : {};
+    const { targetId } = await send("Target.createTarget", { url, browserContextId });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const cdp = (method, params) => send(method, params, sessionId);
     const errors = [];

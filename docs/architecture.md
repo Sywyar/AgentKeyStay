@@ -63,7 +63,7 @@ Types:
 
 ## Integrity of stored records
 
-Everything that affects a decision is stored as a sealed record: requests, grants, rules, paired computers, passkeys, sessions, settings, the GitHub connection and the list of signed commits. Each record carries an HMAC made with a Worker secret that is not in the database. It covers the record type, ID, version, lookup value, expiry and content, so a record cannot be edited or reused as another kind. A record that fails the check is treated as missing and logged.
+Everything that affects a decision is stored as a sealed record: requests, grants, rules, paired computers, passkeys, links for new devices, sessions, settings, the GitHub connection and the list of signed commits. Each record carries an HMAC made with a Worker secret that is not in the database. It covers the record type, ID, version, lookup value, expiry and content, so a record cannot be edited or reused as another kind. A record that fails the check is treated as missing and logged.
 
 Updates succeed only if the stored version is still the one that was read. This does not detect a complete older copy being restored, which is listed under [known limits](security.md#database-write-access-can-still-cause-harm).
 
@@ -78,6 +78,17 @@ Approving a request, pairing a computer, changing a rule, adding or removing a p
 3. The Worker reads the content again. If anything has changed since step 1, it refuses. Otherwise it verifies the passkey and applies the change once.
 
 Changes that only reduce access, such as revoking, removing a computer or pausing, need a signed-in session but no new passkey check. Rejecting a request needs neither.
+
+## Adding a device
+
+A new device has no passkey that could confirm anything, so two devices take part:
+
+1. The signed-in page asks for a link. Its code is behind the `#`, so it does not reach any log, and the database holds only a digest. A new link ends the one before.
+2. The new device sends the code and gets a challenge to make a passkey with. The Worker verifies the answer and keeps the public key aside, together with a pairing code. It gives the new device a token.
+3. The signed-in page shows the pairing code. The owner confirms as described above, and the challenge covers the public key and the code. Only the session that asked for the link can do this.
+4. The passkey becomes valid. With its token, the new device gets a session, once.
+
+An answer to such a link has a type of its own, so it cannot be turned in where a signed-in owner registers a passkey.
 
 ## Notifications
 

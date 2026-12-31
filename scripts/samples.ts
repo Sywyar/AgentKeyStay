@@ -1,6 +1,6 @@
 // Sample content for the page preview. All names are invented.
 import type { AccessRequest, Device, Grant, Language, LogEvent, Pairing, Passkey } from "../src/core/types.ts";
-import { pairingPage, requestPage, setupPage, signInPage, messagePage } from "../src/web/focus.ts";
+import { devicePage, pairingPage, requestPage, setupPage, signInPage, messagePage } from "../src/web/focus.ts";
 import type { GitHubView } from "../src/git/connection.ts";
 import type { Version } from "../src/handoff/store.ts";
 import { finishGitHubPage, githubPage } from "../src/web/github.ts";
@@ -102,6 +102,7 @@ export function samples(lang: Language): Record<string, () => string> {
     "sign-in": () => signInPage(page("/"), false, "/manage"),
     "sign-in-waiting": () => signInPage(page("/"), true, "/manage"),
     "setup": () => setupPage(page("/setup"), true),
+    "device": () => devicePage(page("/device")),
     "not-found": () => messagePage(page("/"), "closed", t.errorPage.title, { href: "/", text: t.errorPage.home }),
     "overview": () => overviewPage(ctx("/manage"), full),
     "overview-empty": () => overviewPage({ ...ctx("/manage"), github: false }, none),

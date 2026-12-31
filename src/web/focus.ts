@@ -158,7 +158,8 @@ export function signInPage(page: Page, waiting: boolean, next: string): Html {
   const q = t.signIn;
   if (waiting) return messagePage(page, "closed", q.waiting);
   return focusPage(page, q.title, tag("waiting", html`<h1>${q.title}</h1>`,
-    html`<div class="actions" data-needs-passkey><button class="button primary" data-intent="${intent({ kind: "sign_in" })}" data-go="${next}">${q.button}</button></div>${status}`));
+    html`<div class="actions" data-needs-passkey><button class="button primary" data-intent="${intent({ kind: "sign_in" })}" data-go="${next}">${q.button}</button></div>${status}
+<p class="waits"><a href="/device">${t.device.none}</a></p>`));
 }
 
 const ways: Icon[] = ["person", "finger", "phone", "key"];
@@ -173,6 +174,22 @@ export function setupPage(page: Page, open: boolean): Html {
 <div class="actions"><button class="button primary" data-setup data-name-from="passkey-name" data-go="/manage/settings">${q.button}</button></div></div>
 ${status}
 <p class="alert" hidden data-no-code>${q.noCode}</p>`));
+}
+
+/** What a new device opens with the link from a signed-in one. The script shows one step at a time. */
+export function devicePage(page: Page): Html {
+  const t = texts[page.lang];
+  const q = t.device;
+  const home = html`<a class="button plain" href="/">${q.signIn}</a>`;
+  return focusPage(page, q.title, html`<div data-step="open">${tag("waiting", html`<h1>${q.title}</h1>`,
+    html`<div data-needs-passkey><label class="field">${t.setup.name}<input id="passkey-name" name="name" maxlength="60" autocomplete="off" data-device-name></label>
+<div class="actions"><button class="button primary" data-join data-name-from="passkey-name">${t.setup.button}</button></div></div>
+<ol class="steps list" hidden data-no-code>${q.steps.map((one) => html`<li>${one}</li>`)}</ol>
+${status}
+<div class="actions" data-sign-in-instead hidden>${home}</div>`)}</div>
+<div data-step="waiting" hidden>${tag("waiting", html`<h1>${q.confirm}</h1><p class="label">${q.compare}</p><p class="code" data-code></p>`,
+    html`<p class="waits" data-left data-template="${t.request.waits}"></p>${status}`)}</div>
+<div data-step="closed" hidden>${tag("closed", html`<h1>${q.closed}</h1>`, html`<div class="actions">${home}</div>`)}</div>`);
 }
 
 /** One line that also says what to do next. */
