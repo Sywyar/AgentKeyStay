@@ -86,13 +86,13 @@ async function confirm(intent) {
   });
 }
 
-async function register({ registrationId, publicKey }, name, url = "/api/passkeys") {
+async function register({ registrationId, publicKey }, url = "/api/passkeys") {
   const credential = await passkey(() =>
     navigator.credentials.create({
       publicKey: {
         ...publicKey,
         challenge: bytes(publicKey.challenge),
-        user: { id: bytes(publicKey.user.id), name: name || publicKey.user.name, displayName: name || publicKey.user.displayName },
+        user: { ...publicKey.user, id: bytes(publicKey.user.id) },
         excludeCredentials: publicKey.excludeCredentials.map((c) => ({ ...c, id: bytes(c.id) })),
       },
     }),
@@ -100,7 +100,6 @@ async function register({ registrationId, publicKey }, name, url = "/api/passkey
   const { response } = credential;
   return post(url, {
     registrationId,
-    name,
     id: credential.id,
     clientDataJSON: base64url(response.clientDataJSON),
     authenticatorData: base64url(response.getAuthenticatorData()),
@@ -161,16 +160,19 @@ const system = () => {
   if (/iPad/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
   return /Android/.exec(ua)?.[0] ?? (/Windows/.test(ua) ? "Windows" : /Mac/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "");
 };
-const deviceName = () => {
+/** Android tells the model of a phone, such as Pixel 9. No browser tells the name or model of a computer. */
+const model = async () => (await navigator.userAgentData?.getHighEntropyValues(["model"]).catch(() => null))?.model;
+const deviceName = async () => {
   const ua = navigator.userAgent;
   const browser = /Edg/.test(ua) ? "Edge" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /OPR/.test(ua) ? "Opera"
     : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "";
-  const where = system();
+  const kind = system();
+  const where = kind === "Android" ? (await model()) || kind : kind;
   return browser && where ? fill(text.device, { browser, system: where }) : where || browser || text.unknownDevice;
 };
-const nameFor = (button) => {
-  const input = button.dataset.nameFrom && document.getElementById(button.dataset.nameFrom);
-  return input ? input.value.trim() || deviceName() : undefined;
+const nameFor = async (button) => {
+  const input = document.getElementById(button.dataset.nameFrom);
+  return input ? input.value.trim() || ("deviceName" in input.dataset ? await deviceName() : "") : undefined;
 };
 
 const show = (place, step) => {
@@ -219,12 +221,21 @@ async function invite() {
     $("path", picture).setAttribute("d", qr.path);
   }
   $("#invite-link").textContent = link;
+  // Sent while it is typed, so that the new device can use it from the start. The confirmation takes it along again.
+  const name = $("#invite-name");
+  let typing;
+  name.value = "";
+  name.oninput = () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => still() && post(`/api/invites/${id}/name`, { name: name.value }).catch(() => {}), 300);
+  };
   $("[data-copy]", dialog).textContent = text.copy;
   $(".status", dialog).textContent = "";
   show(dialog, "open");
   left.dataset.expires = expiresAt;
   dialog.dataset.link = id;
   dialog.showModal();
+  if (matchMedia("(pointer: fine)").matches) name.focus(); // On a phone, the keyboard would cover the code.
   countdown(left, end);
   for (const button of $$("[data-dismiss]", dialog)) button.onclick = end;
   // However it is closed, the link ends with it.
@@ -237,7 +248,11 @@ async function invite() {
     if (!answer) return end();
     if (!still()) return;
     $("[data-code]", dialog).textContent = answer.code;
-    $("[data-name]", dialog).textContent = answer.name;
+    // A name of one's own says nothing about the device, so what it is stands next to the code.
+    const device = $("[data-device]", dialog);
+    device.textContent = answer.device;
+    device.hidden = !answer.device || !name.value.trim();
+    if (!name.value.trim()) name.value = answer.name;
     $("[data-accept]", dialog).dataset.intent = JSON.stringify({ kind: "passkey.accept", inviteId: id });
     show(dialog, "waiting");
   });
@@ -245,9 +260,9 @@ async function invite() {
 }
 
 /** On the new device: its own passkey, which counts once the other device has confirmed it. */
-async function join(name) {
-  const { id, code, token, expiresAt } = await post("/api/invites/start", { code: location.hash.slice(1) })
-    .then((options) => register(options, name, "/api/invites/finish"))
+async function join() {
+  const { id, code, token, expiresAt } = await post("/api/invites/start", { code: location.hash.slice(1), name: await deviceName() })
+    .then((options) => register(options, "/api/invites/finish"))
     .catch((error) => {
       if (!error.duplicate) throw error;
       $("[data-sign-in-instead]").hidden = false;
@@ -266,16 +281,29 @@ async function join(name) {
   return "";
 }
 
+function rename(button) {
+  const dialog = $("#rename");
+  const input = $("input", dialog);
+  input.value = $("b", button).textContent;
+  $(".status", dialog).textContent = "";
+  dialog.showModal();
+  input.select();
+  $("[data-dismiss]", dialog).onclick = () => dialog.close();
+  $("form", dialog).onsubmit = (event) => {
+    event.preventDefault();
+    run(event.submitter, text.sending, async () => void (await post("/api/passkeys/rename", { id: button.dataset.rename, name: input.value })));
+  };
+}
+
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (!button) return;
   const { intent, post: url, body, done } = button.dataset;
   if (intent) {
     if (!(await ask(button))) return;
-    const name = nameFor(button);
     run(button, text.working, async () => {
-      const result = await confirm({ ...JSON.parse(intent), ...(name && { name }) });
-      if (result.registration) await register(result.registration, name);
+      const result = await confirm({ ...JSON.parse(intent), name: await nameFor(button) });
+      if (result.registration) await register(result.registration);
     });
   } else if (url) {
     if (!(await ask(button))) return;
@@ -286,12 +314,14 @@ document.addEventListener("click", async (event) => {
     });
   } else if ("setup" in button.dataset) {
     run(button, text.working, async () =>
-      void (await register(await post("/api/setup/start", { code: location.hash.slice(1) }), nameFor(button))),
+      void (await register(await post("/api/setup/start", { code: location.hash.slice(1), name: await nameFor(button) }))),
     );
   } else if ("invite" in button.dataset) {
     run(button, text.sending, invite);
   } else if ("join" in button.dataset) {
-    run(button, text.working, () => join(nameFor(button)));
+    run(button, text.working, join);
+  } else if ("rename" in button.dataset) {
+    rename(button);
   } else if ("connect" in button.dataset) {
     const { code = "", state = "" } = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
     run(button, text.working, async () => {
@@ -408,7 +438,7 @@ for (const time of $$("time")) {
 }
 $(".tabs [aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
 
-for (const input of $$("[data-device-name]")) input.value ||= deviceName();
+for (const input of $$("[data-device-name]")) deviceName().then((name) => (input.value ||= name));
 
 // Keep the one-time setup code when switching language. It never reaches the server in a URL.
 for (const link of $$("[data-keep-hash]")) if (location.hash) link.hash = location.hash;
@@ -485,6 +515,7 @@ if ($("[data-join]")) addEventListener("hashchange", () => location.reload());
 const push = $("[data-push=ready]");
 if (push) {
   const { state, enable, disable, ownId } = await import(text.push);
+  const name = await deviceName();
   const on = $("[data-push-on]", push);
   const off = $("[data-push-off]", push);
   const test = $("[data-push-test]", push);
@@ -504,7 +535,7 @@ if (push) {
   // The browser only shows its permission prompt while the click is being handled.
   on.addEventListener("click", () =>
     run(on, text.sending, async () => {
-      const result = await enable({ name: deviceName(), language: text.lang });
+      const result = await enable({ name, language: text.lang });
       if (!result.ok) {
         await show();
         throw new Problem(reasons[result.reason] ?? text.failed);

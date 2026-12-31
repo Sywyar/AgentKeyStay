@@ -46,9 +46,9 @@ function parseIntent(input: Record<string, unknown>, changes: Change[]): Intent 
     case "rule.set":
       return { kind: input.kind, ...readRuleChange(input) };
     case "passkey.add":
-      return { kind: input.kind, name: plainText(input.name, 60) || "Passkey" };
+      return { kind: input.kind, name: plainText(input.name, 60) };
     case "passkey.accept":
-      return { kind: input.kind, inviteId: text("inviteId") };
+      return { kind: input.kind, inviteId: text("inviteId"), name: plainText(input.name, 60) };
     case "passkey.remove":
       return { kind: input.kind, passkeyId: text("passkeyId") };
     default: {
@@ -124,7 +124,7 @@ async function prepare(
       return {
         content: answerOf(invite),
         async apply() {
-          await acceptInvite(env, invite);
+          await acceptInvite(env, invite, intent.name);
           return { alert: "passkey.added" };
         },
       };

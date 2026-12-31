@@ -182,8 +182,7 @@ export function devicePage(page: Page): Html {
   const q = t.device;
   const home = html`<a class="button plain" href="/">${q.signIn}</a>`;
   return focusPage(page, q.title, html`<div data-step="open">${tag("waiting", html`<h1>${q.title}</h1>`,
-    html`<div data-needs-passkey><label class="field">${t.setup.name}<input id="passkey-name" name="name" maxlength="60" autocomplete="off" data-device-name></label>
-<div class="actions"><button class="button primary" data-join data-name-from="passkey-name">${t.setup.button}</button></div></div>
+    html`<div class="actions" data-needs-passkey><button class="button primary" data-join>${t.setup.button}</button></div>
 <ol class="steps list" hidden data-no-code>${q.steps.map((one) => html`<li>${one}</li>`)}</ol>
 ${status}
 <div class="actions" data-sign-in-instead hidden>${home}</div>`)}</div>

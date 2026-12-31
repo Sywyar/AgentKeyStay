@@ -77,14 +77,14 @@ Approving a request, pairing a computer, changing a rule, adding or removing a p
 2. The browser asks for the passkey and signs the challenge.
 3. The Worker reads the content again. If anything has changed since step 1, it refuses. Otherwise it verifies the passkey and applies the change once.
 
-Changes that only reduce access, such as revoking, removing a computer or pausing, need a signed-in session but no new passkey check. Rejecting a request needs neither.
+Changes that only reduce access, such as revoking, removing a computer or pausing, need a signed-in session but no new passkey check. The same goes for renaming a passkey. Rejecting a request needs neither.
 
 ## Adding a device
 
 A new device has no passkey that could confirm anything, so two devices take part:
 
 1. The signed-in page asks for a link. Its code is behind the `#`, so it does not reach any log, and the database holds only a digest. A new link ends the one before.
-2. The new device sends the code and gets a challenge to make a passkey with. The Worker verifies the answer and keeps the public key aside, together with a pairing code. It gives the new device a token.
+2. The new device sends the code and gets a challenge to make a passkey with. The name that the owner has typed next to the link comes along, for the password manager. The Worker verifies the answer and keeps the public key aside, together with a pairing code. It gives the new device a token.
 3. The signed-in page shows the pairing code. The owner confirms as described above, and the challenge covers the public key and the code. Only the session that asked for the link can do this.
 4. The passkey becomes valid. With its token, the new device gets a session, once.
 

@@ -275,10 +275,12 @@ Browsers deliver notifications through their own service: Google for Chrome, Mic
 
 You can be signed in on as many phones and computers as you like. Each one uses its own passkey, because many passkeys, such as those from Windows Hello, never leave the device they were made on. To add a device:
 
-1. On a device that is signed in, open **Settings** and choose **Show QR code** next to **Another device**.
+1. On a device that is signed in, open **Settings** and choose **Show QR code** next to **Another device**. Type a **name** for the new device below the code, such as ThinkBook, or leave it empty.
 2. Scan the code with the new phone. For a computer, choose **Copy link** and open the link there.
 3. Choose **Create passkey** on the new device. It then shows a code.
-4. The first device shows the same code. Compare them and confirm with your passkey. The new device is signed in at once.
+4. The first device shows the same code. Compare them and confirm with your passkey. You can still change the name here. The new device is signed in at once.
+
+Without a name of your own, the device is listed by its browser and system, such as "Chrome on Windows". Android phones usually tell their model as well. Browsers do not reveal the name or model of a computer. A second device of the same kind gets a number. To rename one later, choose the pencil next to its name in **Settings**. Your password manager keeps the name from the start.
 
 The link works for one device and ends after 10 minutes, or when you close the window. Until you confirm, the new passkey cannot do anything.
 

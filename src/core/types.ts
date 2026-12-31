@@ -214,6 +214,7 @@ export type EventKind =
   | "device.removed"
   | "passkey.added"
   | "passkey.removed"
+  | "passkey.renamed"
   | "rule.changed"
   | "signing.paused"
   | "signing.resumed"
@@ -236,7 +237,7 @@ export type Intent =
   | { kind: "device.pair"; pairingId: string; name: string }
   | ({ kind: "rule.set" } & RuleChange)
   | { kind: "passkey.add"; name: string }
-  | { kind: "passkey.accept"; inviteId: string }
+  | { kind: "passkey.accept"; inviteId: string; name: string }
   | { kind: "passkey.remove"; passkeyId: string }
   | { kind: "signing.resume" }
   | { kind: "module"; change: string; input: Record<string, string> };

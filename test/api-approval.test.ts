@@ -198,7 +198,24 @@ test("passkeys: adding needs the same session, the last one stays, removal ends 
   site.refused(await site.register(added, phone, { cookie: site.cookieOf(await site.confirm({ kind: "sign_in" }, key)) }), 401, "no_session");
   site.accepted(await site.register(added, phone, { cookie }));
   site.refused(await site.register(added, authenticator(), { cookie }), 404, "intent_not_found");
-  assert.deepEqual((await site.inspect("dashboard")).passkeys.map((p: { name: string }) => p.name).sort(), ["Phone", "Test key"]);
+  const names = async () => (await site.inspect("dashboard")).passkeys.map((p: { name: string }) => p.name).sort();
+  assert.deepEqual(await names(), ["Phone", "Test key"]);
+
+  // A name only changes what the lists show, so the session is enough. It stays unique.
+  const rename = (id: unknown, name: unknown, options: object = { cookie }) => site.call("/api/passkeys/rename", { body: { id, name }, ...options });
+  site.accepted(await rename(phone.id, " Pocket\nphone "));
+  assert.deepEqual(await names(), ["Pocket phone", "Test key"]);
+  site.accepted(await rename(phone.id, "test KEY"));
+  assert.deepEqual(await names(), ["Test key", "test KEY 2"]);
+  site.accepted(await rename(phone.id, "x".repeat(80)));
+  site.accepted(await rename(key.id, "x".repeat(80)));
+  assert.deepEqual(await names(), ["x".repeat(58) + " 2", "x".repeat(60)]);
+  site.accepted(await rename(key.id, "Test key"));
+  for (const name of ["", "  ", undefined, 5]) site.refused(await rename(key.id, name), 400, "invalid_input");
+  for (const id of [undefined, "x", 5]) site.refused(await rename(id, "x"), 404, "not_found");
+  site.refused(await rename(key.id, "x", {}), 401, "no_session");
+  const renamed = (await site.inspect("dashboard")).events.filter((e: { kind: string }) => e.kind === "passkey.renamed");
+  assert.ok(renamed.some((e: { detail: { name: string } }) => e.detail.name === "Phone → Pocket phone"));
 
   // A registration is not an intent, and an intent is not a registration.
   const [registration, intent] = [site.accepted(await site.confirm({ kind: "passkey.add", name: "x" }, key, { cookie })).registration, await start({ kind: "sign_in" })];

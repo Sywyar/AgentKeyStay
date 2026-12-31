@@ -89,13 +89,13 @@ export async function startSite(github?: FakeGitHub, limited = false, extra: Rec
   }
 
   async function register(started: { registrationId: string; publicKey: { challenge: string } }, key: Authenticator, options: Options = {}) {
-    return call("/api/passkeys", { ...options, body: { registrationId: started.registrationId, name: "Test key", ...key.create(started.publicKey.challenge) } });
+    return call("/api/passkeys", { ...options, body: { registrationId: started.registrationId, ...key.create(started.publicKey.challenge) } });
   }
 
   /** Empties the database and registers the first passkey. */
   async function setup(key = authenticator()) {
     await db.batch([db.prepare("DELETE FROM records"), db.prepare("DELETE FROM events")]);
-    const done = await register(accepted(await call("/api/setup/start", { body: { code: SETUP_CODE } })), key);
+    const done = await register(accepted(await call("/api/setup/start", { body: { code: SETUP_CODE, name: "Test key" } })), key);
     accepted(done);
     await inspect("seen");
     return { key, cookie: cookieOf(done) };

@@ -2,9 +2,9 @@ import { equal, tokenDigest } from "../core/encoding.ts";
 import { Refused } from "../core/errors.ts";
 import { endGrant, revokeGrant, whyEnded } from "../core/grants.ts";
 import { confirmIntent, createIntent } from "../core/intents.ts";
-import { cancelInvite, createInvite, enterWithInvite, findInvite, finishAnswer, ownInvite, startAnswer } from "../core/invites.ts";
+import { cancelInvite, createInvite, enterWithInvite, findInvite, finishAnswer, nameInvite, ownInvite, startAnswer } from "../core/invites.ts";
 import { authenticateDevice, createPairing, rejectPairing, removeDevice } from "../core/pairings.ts";
-import { finishRegistration, siteOrigin, startSetup } from "../core/passkeys.ts";
+import { finishRegistration, renamePasskey, siteOrigin, startSetup } from "../core/passkeys.ts";
 import { read } from "../core/records.ts";
 import { createRequest, rejectRequest } from "../core/requests.ts";
 import { endSession } from "../core/sessions.ts";
@@ -107,23 +107,25 @@ const routes: Route[] = [
     if (alert) notify(env, ctx, notifier, { kind: "alert", event: alert });
     return json({ ok: true, ...reply }, 200, started && sessionCookie(env, started));
   }],
-  ["POST", "/api/setup/start", "public", async ({ env, body }) => json(await startSetup(env, body.code))],
+  ["POST", "/api/setup/start", "public", async ({ env, body }) => json(await startSetup(env, body.code, body.name))],
   ["POST", "/api/passkeys", "public", async ({ env, ctx, notifier, body, session }) => {
     const { session: started } = await finishRegistration(env, body, session?.id ?? null);
     notify(env, ctx, notifier, { kind: "alert", event: "passkey.added" });
     return json({ ok: true }, 200, started && sessionCookie(env, started));
   }],
+  ["POST", "/api/passkeys/rename", "session", ({ env, body }) => done(renamePasskey(env, body.id, body.name))],
   // Another device: the signed-in one shows a link, the new one answers and waits, and the first one confirms.
   ["POST", "/api/invites", "session", async ({ env, session }) => {
     const { id, link, expiresAt } = await createInvite(env, session!.id);
     return json({ id, link, expiresAt, qr: qrPath(link) }, 201);
   }],
   ["GET", "/api/invites/:id", "session", async ({ env, id, session }) => {
-    const { status, code, passkey } = (await findInvite(env, id, session!.id)).value;
-    return json({ status, code, name: passkey?.name });
+    const { status, code, passkey, device } = (await findInvite(env, id, session!.id)).value;
+    return json({ status, code, name: passkey?.name, device });
   }],
+  ["POST", "/api/invites/:id/name", "session", ({ env, id, body, session }) => done(nameInvite(env, id, session!.id, body.name))],
   ["POST", "/api/invites/:id/cancel", "session", ({ env, id, session }) => done(cancelInvite(env, id, session!.id))],
-  ["POST", "/api/invites/start", "public", async ({ env, body }) => json(await startAnswer(env, body.code))],
+  ["POST", "/api/invites/start", "public", async ({ env, body }) => json(await startAnswer(env, body))],
   ["POST", "/api/invites/finish", "public", async ({ env, body }) => json(await finishAnswer(env, body))],
   // With a token of its own, so that asking every few seconds does not count as an attempt.
   ["GET", "/v1/invites/:id", "client", async ({ req, env, id }) => json({ status: (await ownInvite(env, id, bearer(req))).value.status })],

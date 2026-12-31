@@ -2,7 +2,7 @@ import { verifyRegistration } from "../webauthn/index.ts";
 import { digest, encode, equal, isDigest, now, plainText, random, randomId } from "./encoding.ts";
 import { Refused } from "./errors.ts";
 import { event } from "./events.ts";
-import { commit, failIf, insert, list, open, read, remove, store, type Broken, type Sealed } from "./records.ts";
+import { commit, failIf, insert, list, open, read, remove, retry, store, update, type Broken, type Sealed } from "./records.ts";
 import { newSession, SIGNED_OUT, type NewSession } from "./sessions.ts";
 import { LIMITS, type Env, type Passkey, type Settings } from "./types.ts";
 
@@ -10,7 +10,7 @@ import { LIMITS, type Env, type Passkey, type Settings } from "./types.ts";
 type StoredRegistration = {
   type: "registration";
   challenge: string;
-  /** Digest of the setup code that allowed this, or the session and name that the owner confirmed. */
+  /** Digest of the setup code that allowed this, or the session in which the owner confirmed it. */
   setup: string | null;
   sessionId: string | null;
   name: string;
@@ -39,32 +39,44 @@ async function requireSetup(env: Env): Promise<{ code: string; marker: FoundMark
   return { code: env.SETUP_DIGEST!, marker };
 }
 
-export async function startSetup(env: Env, code: unknown) {
+export async function startSetup(env: Env, code: unknown, name: unknown) {
   const setup = await requireSetup(env);
   if (typeof code !== "string" || !equal(await digest(code), setup.code)) throw new Refused(403, "invalid_setup_code");
-  return startRegistration(env, { setup: setup.code, sessionId: null, name: "" });
+  return startRegistration(env, { setup: setup.code, sessionId: null, name: plainText(name, 60) });
 }
 
 export async function startRegistration(env: Env, by: Pick<StoredRegistration, "setup" | "sessionId" | "name">) {
   const registrationId = randomId();
-  const challenge = encode(random(32));
-  const value: StoredRegistration = { type: "registration", challenge, ...by };
+  const publicKey = await registrationOptions(env, by.name);
+  const value: StoredRegistration = { type: "registration", ...by, challenge: publicKey.challenge, name: publicKey.user.name };
   await commit(env, [insert(env, "intent", registrationId, value, { expiresAt: now() + LIMITS.intentLifetime })]);
-  return { registrationId, publicKey: await registrationOptions(env, challenge) };
+  return { registrationId, publicKey };
 }
 
-/** What a browser needs to make a passkey. */
-export async function registrationOptions(env: Env, challenge: string) {
+/** Two devices of the same kind would look the same in the list, so a name that is taken gets a number. */
+export function freeName(wish: string, others: Sealed<Passkey>[]): string {
+  const taken = new Set(others.map(({ value }) => value.name.toLowerCase()));
+  for (let n = 1; ; n++) {
+    const end = n === 1 ? "" : ` ${n}`;
+    const name = plainText(wish || "Passkey", 60 - end.length) + end;
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+}
+
+/** What a browser needs to make a passkey. The password manager shows it under the same name as the settings do. */
+export async function registrationOptions(env: Env, wish: string) {
+  const passkeys = await list<Passkey>(env, "passkey");
+  const name = freeName(wish, passkeys);
   return {
     rp: { id: new URL(siteOrigin(env)).hostname, name: "AgentKeyStay" },
-    // A new one each time. A password manager keeps one passkey for each user ID and syncs it, so a passkey made on
-    // another device would replace the one that has to confirm it. The page puts in the name of the device.
-    user: { id: randomId(), name: "Owner", displayName: "Owner" },
-    challenge,
+    // A new ID each time. A password manager keeps one passkey for each user ID and syncs it, so a passkey made on
+    // another device would replace the one that has to confirm it.
+    user: { id: randomId(), name, displayName: name },
+    challenge: encode(random(32)),
     pubKeyCredParams: [-7, -8, -257].map((alg) => ({ type: "public-key", alg })),
     authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
     attestation: "none",
-    excludeCredentials: (await list<Passkey>(env, "passkey")).map(({ id }) => ({ type: "public-key", id })),
+    excludeCredentials: passkeys.map(({ id }) => ({ type: "public-key", id })),
     timeout: LIMITS.intentLifetime * 1000,
   };
 }
@@ -83,7 +95,7 @@ export async function finishRegistration(
   }
 
   const key = await verifyRegistration(input, { origin: siteOrigin(env), challenge: stored.value.challenge });
-  const name = stored.value.name || plainText(input.name, 60) || "Passkey";
+  const { name } = stored.value;
   const passkey: Passkey = { ...key, name, createdAt: now(), lastUsedAt: now() };
   const changes = [remove(env, stored), insert(env, "passkey", key.id, passkey), event(env, "passkey.added", { name })];
   let session: NewSession | undefined;
@@ -100,4 +112,18 @@ export async function finishRegistration(
   }
   if (!(await commit(env, changes))) throw new Refused(409, "conflict");
   return session ? { session } : {};
+}
+
+/** Only changes what the lists show. The password manager keeps the name from the start. */
+export async function renamePasskey(env: Env, id: unknown, wish: unknown): Promise<void> {
+  if (!plainText(wish, 60)) throw new Refused(400, "invalid_input");
+  await retry(async () => {
+    const all = await list<Passkey>(env, "passkey");
+    const passkey = all.find((one) => one.id === id);
+    if (!passkey) throw new Refused(404, "not_found");
+    const before = passkey.value.name;
+    const name = freeName(plainText(wish, 60), all.filter((one) => one !== passkey));
+    if (name === before) return true;
+    return (await commit(env, [update(env, passkey, { ...passkey.value, name }), event(env, "passkey.renamed", { name: `${before} → ${name}` })])) || null;
+  });
 }

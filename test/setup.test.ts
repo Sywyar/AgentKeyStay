@@ -79,7 +79,7 @@ async function register(link: string, passkey: Authenticator) {
   const [origin, code] = link.split("/setup#") as [string, string];
   const started = await post(origin, "/api/setup/start", { code });
   if (started.status !== 200) return started;
-  return post(origin, "/api/passkeys", { registrationId: started.body.registrationId, name: "Test", ...passkey.create(started.body.publicKey.challenge) });
+  return post(origin, "/api/passkeys", { registrationId: started.body.registrationId, ...passkey.create(started.body.publicKey.challenge) });
 }
 const binding = (name: string) => cloud.state.bindings!.find((one) => one.name === name)!;
 const publicLine = () => keyLine(Buffer.from(binding("SIGNING_PUBLIC_KEY").text!, "base64url"));

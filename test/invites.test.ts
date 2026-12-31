@@ -19,13 +19,15 @@ const invite = async () => {
   const { id, link, qr, expiresAt } = site.accepted(await site.call("/api/invites", { body: {}, cookie }), 201);
   return { id: id as string, code: new URL(link).hash.slice(1), link, qr, expiresAt };
 };
-const start = (code: unknown) => site.call("/api/invites/start", { body: { code } });
-const finish = ({ registrationId, publicKey }: any, key: Authenticator, name = "Phone") =>
-  site.call("/api/invites/finish", { body: { registrationId, name, ...key.create(publicKey.challenge) } });
+const start = (code: unknown, name = "Phone") => site.call("/api/invites/start", { body: { code, name } });
+const finish = ({ registrationId, publicKey }: any, key: Authenticator) =>
+  site.call("/api/invites/finish", { body: { registrationId, ...key.create(publicKey.challenge) } });
 const answer = async (code: string, key = authenticator()) => ({ key, ...site.accepted(await finish(site.accepted(await start(code)), key)) });
 const seen = (id: string, as = cookie) => site.call("/api/invites/" + id, { cookie: as });
 const own = (id: string, token: string) => site.call("/v1/invites/" + id, { token });
-const accept = (id: string, key = owner, as = cookie) => site.confirm({ kind: "passkey.accept", inviteId: id }, key, { cookie: as });
+const accept = (id: string, key = owner, as = cookie, name?: string) => site.confirm({ kind: "passkey.accept", inviteId: id, name }, key, { cookie: as });
+const call = (id: string, name: unknown, as = cookie) => site.call(`/api/invites/${id}/name`, { body: { name }, cookie: as });
+const names = async () => (await site.inspect("dashboard")).passkeys.map((one: { name: string }) => one.name).sort();
 const enter = (id: string, token: unknown) => site.call(`/api/invites/${id}/enter`, { body: { token } });
 const count = async (kind: string) => (await site.db.prepare("SELECT count(*) AS n FROM records WHERE kind = ?").bind(kind).first<{ n: number }>())!.n;
 
@@ -38,7 +40,7 @@ test("a new device gets a passkey of its own after the owner has confirmed it", 
 
   const phone = await answer(code);
   assert.equal(phone.id, id);
-  assert.deepEqual(site.accepted(await seen(id)), { status: "waiting", code: phone.code, name: "Phone" }, "both devices show the same code");
+  assert.deepEqual(site.accepted(await seen(id)), { status: "waiting", code: phone.code, name: "Phone", device: "Phone" }, "both devices show the same code");
   assert.deepEqual(site.accepted(await own(id, phone.token)), { status: "waiting" });
 
   // Until then the new passkey can do nothing at all.
@@ -58,8 +60,8 @@ test("a new device gets a passkey of its own after the owner has confirmed it", 
   site.accepted(entered);
   site.accepted(await site.call("/api/signing/pause", { body: {}, cookie: site.cookieOf(entered) }));
   site.accepted(await site.confirm({ kind: "sign_in" }, phone.key));
-  const { passkeys, events } = await site.inspect("dashboard");
-  assert.deepEqual(passkeys.map((one: { name: string }) => one.name).sort(), ["Phone", "Test key"]);
+  const { events } = await site.inspect("dashboard");
+  assert.deepEqual(await names(), ["Phone", "Test key"]);
   assert.ok(events.some((one: { kind: string; detail: { name?: string } }) => one.kind === "passkey.added" && one.detail.name === "Phone"));
   // The token has signed in once, and that was all.
   site.refused(await enter(id, phone.token), 404, "not_found");
@@ -69,11 +71,11 @@ test("a new device gets a passkey of its own after the owner has confirmed it", 
 test("a link works for one device and only for a while", async () => {
   const { id, code } = await invite();
   // Two devices have opened it. The first answer counts, and the owner sees that one.
-  const [first, second] = [site.accepted(await start(code)), site.accepted(await start(code))];
-  const done = site.accepted(await finish(first, authenticator(), "First"));
-  site.refused(await finish(second, authenticator(), "Second"), 403, "invite_closed");
+  const [first, second] = [site.accepted(await start(code, "First")), site.accepted(await start(code, "Second"))];
+  const done = site.accepted(await finish(first, authenticator()));
+  site.refused(await finish(second, authenticator()), 403, "invite_closed");
   site.refused(await start(code), 403, "invite_closed");
-  assert.deepEqual(site.accepted(await seen(id)), { status: "waiting", code: done.code, name: "First" });
+  assert.deepEqual(site.accepted(await seen(id)), { status: "waiting", code: done.code, name: "First", device: "First" });
   site.refused(await finish(first, authenticator()), 404, "intent_not_found");
 
   for (const wrong of ["", "x", code + "x", null, 5, id]) site.refused(await start(wrong), 403, "invite_closed");
@@ -152,4 +154,36 @@ test("nothing is added once the passkey behind the session is gone", async () =>
   site.refused(await accept(id, spare), 401, "no_session");
   site.refused(await enter(id, phone.token), 409, "not_pending");
   site.refused(await site.confirm({ kind: "sign_in" }, phone.key), 403, "unknown_passkey");
+});
+
+test("the owner names the device next to the link, or when confirming it", async () => {
+  // Typed before the new device starts: its password manager shows the name as well.
+  const first = await invite();
+  site.accepted(await call(first.id, "Think"));
+  site.accepted(await call(first.id, " ThinkBook\u202e "));
+  const started = site.accepted(await start(first.code, "Chrome on Windows"));
+  assert.deepEqual([started.publicKey.user.name, started.publicKey.user.displayName], ["ThinkBook", "ThinkBook"]);
+  // Typing goes on while the new device makes its passkey. That must not close the link.
+  const [renamed, finished] = await Promise.all([call(first.id, "ThinkBook 14"), finish(started, authenticator())]);
+  site.accepted(finished);
+  site.accepted(renamed);
+  assert.deepEqual(site.accepted(await seen(first.id)), { status: "waiting", code: finished.body.code, name: "ThinkBook", device: "Chrome on Windows" });
+  site.accepted(await call(first.id, "Too late"));
+  site.accepted(await accept(first.id, owner, cookie, "ThinkBook 14"));
+  assert.deepEqual(await names(), ["Test key", "ThinkBook 14"]);
+
+  // Without a name of one's own, devices of the same kind are numbered.
+  for (const name of ["Chrome on Windows", "Chrome on Windows 2", "Chrome on Windows 3"]) {
+    const next = await invite();
+    const options = site.accepted(await start(next.code, "Chrome on Windows"));
+    assert.equal(options.publicKey.user.name, name);
+    site.accepted(await finish(options, authenticator()));
+    site.accepted(await accept(next.id, owner, cookie, "  "));
+  }
+  assert.deepEqual(await names(), ["Chrome on Windows", "Chrome on Windows 2", "Chrome on Windows 3", "Test key", "ThinkBook 14"]);
+
+  const last = await invite();
+  site.refused(await call(last.id, "x", site.cookieOf(await site.confirm({ kind: "sign_in" }, owner))), 404, "not_found");
+  site.refused(await call(last.id, 5), 400, "invalid_input");
+  site.refused(await site.call(`/api/invites/${last.id}/name`, { body: { name: "x" } }), 401, "no_session");
 });

@@ -304,6 +304,10 @@ test("another device is added with a link and a code", options, async () => {
   const phone = await browser.page("about:blank", true);
   await phone.cdp("Emulation.setLocaleOverride", { locale: "en-US" });
   await phone.cdp("Network.setExtraHTTPHeaders", { headers: { "Accept-Language": "en" } });
+  await phone.cdp("Emulation.setUserAgentOverride", {
+    userAgent: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+    userAgentMetadata: { platform: "Android", platformVersion: "16", architecture: "", model: "Pixel 9", mobile: true },
+  });
   // From the sign-in page, the way for a device without a passkey is explained.
   await phone.open(service.origin + "/");
   await phone.click("a[href='/device']");
@@ -328,17 +332,22 @@ test("another device is added with a link and a code", options, async () => {
 
   // No passkey on this device yet: it makes one, and waits for the owner.
   const link = await begin();
+  const type = (selector: string, value: string) =>
+    page.run(`{ const field = document.querySelector(${JSON.stringify(selector)}); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event("input", { bubbles: true })); 0 }`);
+  await type("#invite-name", "Pocket phone");
+  await page.until("performance.getEntriesByType('resource').some((one) => one.name.endsWith('/name'))");
   assert.ok(await page.run("document.querySelector('.qr path').getAttribute('d').length > 1000"));
   assert.match(await page.run("document.querySelector('#invite [data-left]').innerText"), /^(10:00|9:5\d) left$/);
-  await phone.authenticator();
+  const { stored: kept } = await phone.authenticator();
   await phone.run(`location.href = ${JSON.stringify(link)}`); // Only the part behind the # changes.
-  await phone.until("!document.querySelector('.status.bad') && document.querySelector('#passkey-name')?.value.length > 3");
-  await phone.run("document.querySelector('#passkey-name').value = 'Pocket phone'");
+  await phone.until("document.readyState === 'complete' && !document.querySelector('.status.bad')");
   await phone.click("[data-join]");
   const code = await phone.until("document.querySelector('[data-step=waiting]').checkVisibility() && document.querySelector('[data-code]').textContent");
   await page.until(shown("waiting"));
   assert.equal(await page.run("document.querySelector('#invite [data-code]').innerText"), code);
-  assert.equal(await page.run("document.querySelector('#invite [data-name]').innerText"), "Pocket phone");
+  assert.equal(await page.run("document.querySelector('#invite [data-device]').innerText"), "Chrome on Pixel 9", "what it is stays in sight");
+  assert.equal(await page.run("document.querySelector('#invite-name').value"), "Pocket phone");
+  assert.equal((await kept())[0].userName, "Pocket phone", "the password manager shows the same name");
   await page.click("[data-accept]");
   await page.until("document.readyState === 'complete' && !document.querySelector('#invite').open && document.querySelector('main').innerText.includes('Pocket phone')");
   assert.equal(await page.run("document.querySelectorAll('[data-intent*=\"passkey.remove\"]').length"), Math.max(before, 1) + 1);
@@ -367,13 +376,28 @@ test("another device is added with a link and a code", options, async () => {
   // A password manager that syncs keeps one passkey for each user ID. Making another must not replace one that is in use.
   await page.until("!document.querySelector('#invite').open");
   await other.open(await begin());
-  await other.run("document.querySelector('#passkey-name').value = 'Tablet'");
   await other.click("[data-join]");
   await page.until(shown("waiting"));
+  const own = await page.run("document.querySelector('#invite-name').value");
+  assert.match(own, /^Chrome on Linux \d$/, "a second one of the same kind gets a number");
+  assert.equal(await page.run("document.querySelector('#invite [data-device]').checkVisibility()"), false);
   assert.equal((await stored()).length, 2);
   assert.equal(new Set((await stored()).map((one: { userHandle: string }) => one.userHandle)).size, 2);
   await page.click("[data-accept]");
   await other.until("location.pathname === '/manage'");
+  // The name can be changed later on.
+  const listed = (name: string) => `document.readyState === 'complete' && [...document.querySelectorAll('[data-rename] b')].some((one) => one.innerText === ${JSON.stringify(name)})`;
+  await page.until(listed(own));
+  const id = await page.run(`[...document.querySelectorAll('[data-rename]')].find((one) => one.querySelector('b').innerText === ${JSON.stringify(own)}).dataset.rename`);
+  await page.click(`[data-rename="${id}"]`);
+  assert.equal(await page.run("document.activeElement.value"), own);
+  await page.cdp("Input.insertText", { text: "Workshop" });
+  await page.click("#rename [data-dismiss]");
+  await page.until(`!document.querySelector('#rename').open && ${listed(own)}`);
+  await page.click(`[data-rename="${id}"]`);
+  await page.cdp("Input.insertText", { text: "Workshop" });
+  await page.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13 });
+  await page.until(listed("Workshop"));
   for (const one of [phone, other, page]) assert.deepEqual(one.errors.filter((e: string) => !/status of 4\d\d/.test(e)), []);
 });
 

@@ -4,7 +4,7 @@ import { verifyRegistration } from "../webauthn/index.ts";
 import { encode, equal, now, plainText, random, randomCode, randomId, digest, tokenDigest } from "./encoding.ts";
 import { Refused } from "./errors.ts";
 import { event } from "./events.ts";
-import { registrationOptions, siteOrigin } from "./passkeys.ts";
+import { freeName, registrationOptions, siteOrigin } from "./passkeys.ts";
 import { commit, failIf, find, insert, list, read, remove, retry, update, type Sealed } from "./records.ts";
 import { newSession, SIGNED_OUT, type NewSession } from "./sessions.ts";
 import { LIMITS, type Env, type Passkey } from "./types.ts";
@@ -13,14 +13,18 @@ export type Invite = {
   /** Who shows the link. Only this session can confirm. */
   sessionId: string;
   status: "open" | "waiting" | "added";
+  /** What the owner has typed next to the link. */
+  name?: string;
   /** What the new device has sent. A link takes one answer, so none of this changes once it is there. */
   passkey?: Passkey;
+  /** What the new device says it is, such as Chrome on Windows. */
+  device?: string;
   code?: string;
   /** Signs the new device in after the owner has confirmed. */
   tokenDigest?: string;
 };
 
-type StoredAnswer = { type: "invitation"; challenge: string; inviteId: string };
+type StoredAnswer = { type: "invitation"; challenge: string; inviteId: string; name: string; device: string };
 
 const live = <T>(record: Sealed<T> | null) => (record && record.expiresAt! > now() ? record : null);
 const closed = () => new Refused(403, "invite_closed");
@@ -52,14 +56,25 @@ export async function cancelInvite(env: Env, id: string, sessionId: string): Pro
   if (invite.value.status !== "added" && !(await commit(env, [remove(env, invite)]))) throw new Refused(409, "conflict");
 }
 
-export async function startAnswer(env: Env, code: unknown) {
+/** Before the new device has answered. Later on, the name comes with the confirmation. */
+export async function nameInvite(env: Env, id: string, sessionId: string, wish: unknown): Promise<void> {
+  const name = plainText(wish, 60);
+  await retry(async () => {
+    const invite = await findInvite(env, id, sessionId);
+    if (invite.value.status !== "open") return true;
+    return (await commit(env, [update(env, invite, { ...invite.value, name } satisfies Invite)])) || null;
+  });
+}
+
+export async function startAnswer(env: Env, { code, name }: Record<string, unknown>) {
   const invite = typeof code === "string" ? live(await find<Invite>(env, "invite", await digest(code))) : null;
   if (invite?.value.status !== "open") throw closed();
   const registrationId = randomId();
-  const challenge = encode(random(32));
-  const value: StoredAnswer = { type: "invitation", challenge, inviteId: invite.id };
+  const device = plainText(name, 60);
+  const publicKey = await registrationOptions(env, invite.value.name || device);
+  const value: StoredAnswer = { type: "invitation", challenge: publicKey.challenge, inviteId: invite.id, name: publicKey.user.name, device };
   await commit(env, [insert(env, "intent", registrationId, value, { expiresAt: now() + LIMITS.intentLifetime })]);
-  return { registrationId, publicKey: await registrationOptions(env, challenge) };
+  return { registrationId, publicKey };
 }
 
 /** Keeps the new passkey aside. The code goes to both devices, and the token stays on the new one. */
@@ -67,15 +82,24 @@ export async function finishAnswer(env: Env, input: Record<string, unknown>): Pr
   const stored = await read<StoredAnswer>(env, "intent", typeof input.registrationId === "string" ? input.registrationId : "");
   if (stored?.value.type !== "invitation") throw new Refused(404, "intent_not_found");
   if (stored.expiresAt! <= now()) throw new Refused(410, "intent_expired");
-  const invite = live(await read<Invite>(env, "invite", stored.value.inviteId));
-  if (invite?.value.status !== "open") throw closed();
-  const key = await verifyRegistration(input, { origin: siteOrigin(env), challenge: stored.value.challenge });
-  const passkey: Passkey = { ...key, name: plainText(input.name, 60) || "Passkey", createdAt: now(), lastUsedAt: now() };
+  const { challenge, inviteId, name, device } = stored.value;
+  const load = async () => {
+    const invite = live(await read<Invite>(env, "invite", inviteId));
+    if (invite?.value.status !== "open") throw closed();
+    return invite;
+  };
+  await load();
+  const key = await verifyRegistration(input, { origin: siteOrigin(env), challenge });
+  const passkey: Passkey = { ...key, name, createdAt: now(), lastUsedAt: now() };
   const code = randomCode();
   const token = "aks_" + encode(random(32));
-  const answered: Invite = { ...invite.value, status: "waiting", passkey, code, tokenDigest: (await tokenDigest(token))! };
-  if (!(await commit(env, [remove(env, stored), update(env, invite, answered)]))) throw closed();
-  return { id: invite.id, code, token, expiresAt: invite.expiresAt! };
+  const answer = { status: "waiting", passkey, device, code, tokenDigest: (await tokenDigest(token))! } satisfies Partial<Invite>;
+  // The owner may be typing a name at this very moment.
+  return retry(async () => {
+    const invite = await load();
+    const done = await commit(env, [remove(env, stored), update(env, invite, { ...invite.value, ...answer } satisfies Invite)]);
+    return done ? { id: invite.id, code, token, expiresAt: invite.expiresAt! } : null;
+  });
 }
 
 /** What the owner confirms: exactly this passkey, with the code that both devices show. */
@@ -84,12 +108,13 @@ export function answerOf({ value }: Sealed<Invite>): { passkey: Passkey; code: s
   return { passkey: value.passkey!, code: value.code! };
 }
 
-export async function acceptInvite(env: Env, invite: Sealed<Invite>): Promise<void> {
+export async function acceptInvite(env: Env, invite: Sealed<Invite>, wish: string): Promise<void> {
   const { passkey } = answerOf(invite);
+  const name = freeName(wish || passkey.name, await list<Passkey>(env, "passkey"));
   const done = await commit(env, [
     update(env, invite, { ...invite.value, status: "added" } satisfies Invite),
-    insert(env, "passkey", passkey.id, { ...passkey, createdAt: now(), lastUsedAt: now() } satisfies Passkey),
-    event(env, "passkey.added", { name: passkey.name }),
+    insert(env, "passkey", passkey.id, { ...passkey, name, createdAt: now(), lastUsedAt: now() } satisfies Passkey),
+    event(env, "passkey.added", { name }),
     // The passkey behind this session may be removed at this very moment.
     failIf(env, SIGNED_OUT, invite.value.sessionId),
   ]);
