@@ -1,6 +1,6 @@
 {
   "name": "agentkeystay",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Agents commit, the key stays. Verified Git commits from coding agents, self-hosted on Cloudflare and approved with a passkey.",
   "license": "Apache-2.0",
   "keywords": ["git", "commit-signing", "signed-commits", "ssh-signature", "passkey", "webauthn", "ai-agents", "cloudflare-workers", "github-app", "android-signing"],

@@ -244,7 +244,7 @@ jobs:
         with:
           name: unsigned
           path: unsigned
-      - run: npx --yes agentkeystay@0.1.1 apk unsigned/app-release-unsigned.apk app.apk --server https://keys.example.com
+      - run: npx --yes agentkeystay@0.1.2 apk unsigned/app-release-unsigned.apk app.apk --server https://keys.example.com
 ```
 
 - 用 `git keystay tag` 创建标签。只有服务为这个仓库签过的标签，由它触发的运行才能申请签名。

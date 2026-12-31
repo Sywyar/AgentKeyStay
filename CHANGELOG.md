@@ -2,6 +2,20 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases use [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2027-01-01
+
+### Added
+
+- npm shows the commit and the workflow that each version was built from. GitHub Actions now builds and publishes the package after the owner has approved the version tag
+
+### Changed
+
+- A shorter README with a picture of an approval
+
+### Fixed
+
+- The skill and the usage guide named `git keystay --help`, which Git answers itself. `git keystay` alone shows every command
+
 ## [0.1.1] - 2026-12-31
 
 ### Added
