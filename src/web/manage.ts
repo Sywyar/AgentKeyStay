@@ -6,7 +6,6 @@ import { html, type Html } from "./html.ts";
 import { requestTone } from "./focus.ts";
 import { icon, type Icon } from "./icons.ts";
 import { managePage, modeChip, status, time, type Page } from "./layout.ts";
-import { TEXTS as notices } from "../push/message.ts";
 import { duration, fill, texts, type Text } from "./text.ts";
 
 export type Dashboard = {
@@ -38,7 +37,7 @@ function signingState(d: Dashboard, page: ManageContext, t: Text): Html | null {
 function rack(d: Dashboard, page: ManageContext, t: Text): Html {
   const m = t.manage;
   const usable = d.settings.paused || page.off ? [] : d.grants;
-  return html`<section class="rack" aria-labelledby="rack"><h1 id="rack">${m.rackTitle}</h1>
+  return html`<section class="rack" aria-labelledby="rack"><h1 class="section" id="rack">${m.rackTitle}</h1>
 <ul class="hooks">${usable.map((g) => {
     const left = g.expiresAt - page.now;
     return html`<li class="tag small ${requestTone(g)}"><header>
@@ -88,7 +87,7 @@ export function overviewPage(page: ManageContext, d: Dashboard): Html {
   const m = t.manage;
   return managePage(page, "overview", html`${signingState(d, page, t)}
 ${!page.github && html`<section class="banner waiting"><h2>${m.noGitHub}</h2><a class="button light" href="/manage/github">${m.connectGitHub}</a></section>`}
-${d.pending.length > 0 && html`<section><h2 class="section">${m.pending}</h2><ul class="rows">${d.pending.map((r) => html`<li>${icon(r.deviceId ? "computer" : "cloud")}<div><b>${summary(r).repository}</b><p>${r.subject.tag ?? summary(r).branch} · ${r.client}</p></div><span class="mono">${r.code}</span><a class="button primary" href="/r/${r.id}">${m.open}</a></li>`)}</ul></section>`}
+${d.pending.length > 0 && html`<section><h2 class="section">${m.pending}</h2><ul class="rows">${d.pending.map((r) => html`<li class="todo">${icon(r.deviceId ? "computer" : "cloud")}<div><b>${summary(r).repository}</b><p>${r.subject.tag ?? summary(r).branch} · ${r.client}</p></div><span class="mono">${r.code}</span><a class="button primary" href="/r/${r.id}">${m.open}</a></li>`)}</ul></section>`}
 ${rack(d, page, t)}
 ${status}
 ${tiles(d, page, t)}
@@ -101,10 +100,10 @@ export function computersPage(page: ManageContext, d: Dashboard): Html {
   const t = texts[page.lang];
   const m = t.manage;
   return managePage(page, "computers", html`<h1>${m.nav.computers}</h1>
-${d.devices.length > 0 && html`<ul class="rows">${d.devices.map((c) => html`<li>${icon("computer")}<div><b>${c.name}</b>${page.now - c.lastUsedAt > LONG_UNUSED && html` <span class="chip chip-flag">${m.unused}</span>`}<p>${c.system} · ${m.lastUsed} ${time(c.lastUsedAt)}</p></div>
+${d.devices.length > 0 && html`<ul class="rows">${d.devices.map((c) => html`<li>${icon("computer")}<div><b>${c.name}</b>${page.now - c.lastUsedAt > LONG_UNUSED && html`<span class="chip chip-flag">${m.unused}</span>`}<p>${c.system} · ${m.lastUsed} ${time(c.lastUsedAt)}</p></div>
 ${askButton(m.remove, `/api/devices/${c.id}/remove`, fill(m.removeDeviceAsk, { name: c.name }))}</li>`)}</ul>`}
 ${status}
-<section><h2 class="section">${m.pairAnother}</h2><div class="command"><code id="pair">npx agentkeystay pair --server ${page.origin}</code><button class="button plain" data-copy="pair">${t.client.copyCommand}</button></div></section>`);
+<section><h2 class="section">${m.pairAnother}</h2><div class="panel"><div class="row"><code id="pair">npx agentkeystay pair --server ${page.origin}</code><button class="button plain" data-copy="pair">${t.client.copyCommand}</button></div></div></section>`);
 }
 
 const actionOrder: Action[] = ["branch", "default_branch", "temporary", "workflow", "initial", "tag"];
@@ -113,9 +112,9 @@ const modeOrder = ["auto", "ask", "never"] as const;
 /** All modes are shown. The ones that an action does not allow cannot be chosen. The script fills in what applies to a selection. */
 function ruleForm(title: Html, modes: Modes | null, page: "all" | "some", t: Text, all: Modes): Html {
   const m = t.manage;
-  return html`<section class="repo" data-rules="${JSON.stringify(all)}" data-for="${page}">${title}${actionOrder.map((action) =>
-    html`<fieldset class="rule" data-action="${action}"${modes ? "" : html` disabled`}><legend>${m.actions[action]}${page === "some" && html` <span class="chip" data-mixed hidden>${m.mixed}</span>`}</legend>
-<div class="choices">${modeOrder.map((mode) => html`<label><input type="radio" name="${action}" value="${mode}"${modes?.[action] === mode ? html` checked` : ""}${RULES[action].choices.includes(mode) ? "" : html` disabled`}><span>${m.modes[mode]}</span></label>`)}</div></fieldset>`)}
+  return html`<section class="repo" data-rules="${JSON.stringify(all)}" data-for="${page}">${title}<div class="panel">${actionOrder.map((action) =>
+    html`<fieldset class="rule" data-action="${action}"${modes ? "" : html` disabled`}><legend>${m.actions[action]}${page === "some" && html`<span class="chip" data-mixed hidden>${m.mixed}</span>`}</legend>
+<div class="choices">${modeOrder.map((mode) => html`<label><input type="radio" name="${action}" value="${mode}"${modes?.[action] === mode ? html` checked` : ""}${RULES[action].choices.includes(mode) ? "" : html` disabled`}><span>${m.modes[mode]}</span></label>`)}</div></fieldset>`)}</div>
 <div class="actions"><button class="button primary" data-save data-go="/manage/rules" hidden>${m.save}</button>${page === "some" && html`<button class="button plain" data-follow data-go="/manage/rules" hidden>${m.followAll}</button>`}</div>${status}</section>`;
 }
 
@@ -158,11 +157,11 @@ export function repositoriesPage(page: ManageContext, d: Dashboard, list: { id: 
     return managePage(page, "rules", html`${scopes("some", t)}${problem || html`<section class="slot"><p>${t.github.none}</p><a class="button plain" href="/manage/github">${page.github ? t.github.choose : m.connectGitHub}</a></section>`}`, t.github.choose);
   return managePage(page, "rules", html`${scopes("some", t)}${problem}<div class="pick"><section class="picker">
 <input type="search" data-search placeholder="${m.search}" aria-label="${m.search}" autocomplete="off">
-<label class="check all"><input type="checkbox" data-all>${m.selectAll}</label>
+<div class="panel"><label class="check all"><input type="checkbox" data-all><span>${m.selectAll}</span></label>
 <ul>${sorted.map(([id, name]) => {
     const own = ownModes(d.rules, id);
     return html`<li><label class="check"><input type="checkbox" value="${id}" data-repository="${JSON.stringify({ name, modes: own })}"${chosen.includes(id) ? html` checked` : ""}><span>${name}</span>${Object.keys(own).length > 0 && html`<span class="chip">${m.ownRules}</span>`}</label></li>`;
-  })}</ul></section>
+  })}</ul></div></section>
 ${ruleForm(html`<h2 class="section" data-chosen data-template="${m.chosen}" aria-live="polite">${fill(m.chosen, { n: 0 })}</h2>`, null, "some", t, modesForAll(d.rules))}</div>`, t.github.choose);
 }
 
@@ -171,26 +170,32 @@ export function logPage(page: ManageContext, d: Dashboard): Html {
   return managePage(page, "log", html`<h1>${t.manage.logTitle}</h1>${log(d.events, t)}`, t.manage.nav.log);
 }
 
+/** A row that needs the owner has the same mark as a tile on the overview. */
+const row = (shape: Icon, body: Html, action: Html | false, todo = false) => html`<div class="row${todo ? " todo" : ""}">${icon(shape)}<div>${body}</div>${action}</div>`;
+
 export function settingsPage(page: ManageContext, d: Dashboard): Html {
   const t = texts[page.lang];
   const m = t.manage;
   const only = d.passkeys.length < 2;
+  const { paused } = d.settings;
+  const noneYet = page.pushKey && d.push.length === 0;
+  const testButton = (url: Html | string) => html`<button class="button plain" ${url} data-done="${t.client.pushSent}">${m.pushTest}</button>`;
   return managePage(page, "settings", html`<h1>${m.nav.settings}</h1>
-<section class="setting"><h2 class="section">${m.passkeys}</h2><div>
-<ul class="rows">${d.passkeys.map((k) => html`<li>${icon(k.synced ? "phone" : "computer")}<div><b>${k.name}</b> <span class="chip">${k.synced ? m.synced : m.bound}</span><p>${m.lastUsed} ${time(k.lastUsedAt)}</p></div>
+<section><h2 class="section">${m.passkeys}</h2><div class="panel">
+<ul class="rows">${d.passkeys.map((k) => html`<li>${icon("key")}<div><b>${k.name}</b><span class="chip">${k.synced ? m.synced : m.bound}</span><p>${m.lastUsed} ${time(k.lastUsedAt)}</p></div>
 ${!only && html`<button class="button plain" data-intent="${intent({ kind: "passkey.remove", passkeyId: k.id })}" data-ask="${fill(m.removePasskeyAsk, { name: k.name })}">${m.remove}</button>`}</li>`)}</ul>
-<div class="add ${only ? "slot" : ""}" data-needs-passkey><label class="field">${m.newName}<input id="passkey-name" maxlength="60" autocomplete="off" data-device-name></label>
-<button class="button primary" data-intent="${intent({ kind: "passkey.add" })}" data-name-from="passkey-name">${only ? m.addBackup : m.addPasskey}</button></div>${status}</div></section>
-<section class="setting"><h2 class="section">GitHub</h2><div class="state"><p>${page.github ? m.connected : m.notConnected}</p>
-<a class="button ${page.github ? "plain" : "primary"}" href="/manage/github">${page.github ? m.openGitHub : m.connectGitHub}</a></div></section>
-<section class="setting" id="push" data-push="${page.pushKey ? "ready" : "disabled"}" data-push-ids="${d.push.map((s) => s.id).join(" ")}"><h2 class="section">${m.push}</h2><div>
-<figure class="notice" aria-hidden="true">${icon("key")}<b>${notices[page.lang].request.title}</b></figure>
-<div class="state"><p data-push-state>${page.pushKey ? m.pushState.checking : m.pushState.disabled}</p>
-<button class="button primary" data-push-on hidden>${m.pushHere}</button><button class="button plain" data-push-off hidden>${m.pushOffHere}</button></div>
-<ol class="steps" data-push-steps hidden>${m.homeSteps.map((s) => html`<li>${s}</li>`)}</ol>${status}
-${d.push.length > 0 && html`<ul class="rows">${d.push.map((s) => html`<li>${icon("phone")}<div><b>${s.name}</b><p>${m.added} ${time(s.createdAt)}</p></div>
-<div class="actions"><button class="button plain" data-post="/api/push/${s.id}/test" data-done="${t.client.pushSent}">${m.pushTest}</button><button class="button plain" data-post="/api/push/${s.id}/remove">${m.remove}</button></div></li>`)}</ul>
-<div class="lines"><label><span>${m.pushUnpaired}</span><input type="checkbox" role="switch" autocomplete="off" data-switch="/api/push/unpaired"${d.settings.notifyUnpaired ? " checked" : ""}></label></div>`}</div></section>
-<section class="setting"><h2 class="section">${m.pause2}</h2><div>
-${d.settings.paused || page.off ? signingState(d, page, t) : askButton(m.pause, "/api/signing/pause", m.pauseAsk, "danger")}${status}</div></section>`);
+<div class="row add${only ? " todo" : ""}" data-needs-passkey>${icon("plus")}<input id="passkey-name" maxlength="60" autocomplete="off" data-device-name aria-label="${m.newName}" placeholder="${m.newName}">
+<button class="button ${only ? "primary" : "plain"}" data-intent="${intent({ kind: "passkey.add" })}" data-name-from="passkey-name">${only ? m.addBackup : m.addPasskey}</button></div></div>${status}</section>
+<section><h2 class="section">GitHub</h2><div class="panel">${row("repository", html`<b>${page.github ? m.connected : m.notConnected}</b>`,
+    html`<a class="button ${page.github ? "plain" : "primary"}" href="/manage/github">${page.github ? m.openGitHub : m.connectGitHub}</a>`, !page.github)}</div></section>
+<section id="push" data-push="${page.pushKey ? "ready" : "disabled"}"><h2 class="section">${m.push}</h2><div class="panel">
+${row("bell", html`<b>${m.thisDevice}</b><p data-push-state>${page.pushKey ? m.pushState.checking : m.pushState.disabled}</p>`,
+    html`<div class="actions"><button class="button ${noneYet ? "primary" : "plain"}" data-push-on hidden>${m.pushOn}</button>${testButton(html`data-push-test hidden`)}<button class="button plain" data-push-off hidden>${m.pushStop}</button></div>`, noneYet)}
+<ol class="steps row" data-push-steps hidden>${m.homeSteps.map((s) => html`<li>${s}</li>`)}</ol>
+${d.push.length > 0 && html`<ul class="rows">${d.push.map((s) => html`<li data-push-id="${s.id}">${icon("phone")}<div><b>${s.name}</b><p>${m.added} ${time(s.createdAt)}</p></div>
+<div class="actions">${testButton(html`data-post="/api/push/${s.id}/test"`)}<button class="button plain" data-post="/api/push/${s.id}/remove">${m.remove}</button></div></li>`)}</ul>
+<label class="row">${icon("cloud")}<span>${m.pushUnpaired}</span><input type="checkbox" role="switch" autocomplete="off" data-switch="/api/push/unpaired"${d.settings.notifyUnpaired ? " checked" : ""}></label>`}</div>${status}</section>
+<section><h2 class="section">${m.signing}</h2><div class="panel">${page.off ? row("sign", html`<b>${m.off}</b>`, html`<code>SIGNING=off</code>`, true)
+    : paused ? row("sign", html`<b>${m.paused}</b>`, html`<button class="button primary" data-intent="${intent({ kind: "signing.resume" })}">${m.resume}</button>`, true)
+    : row("sign", html`<b>${m.running}</b>`, askButton(m.pause, "/api/signing/pause", m.pauseAsk, "danger"))}</div>${status}</section>`);
 }

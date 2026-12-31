@@ -15,6 +15,8 @@ const shapes = {
   release: html`<path d="M12 3v11M8 10l4 4 4-4M4 15v5h16v-5"/>`,
   phone: html`<path d="M7 3h10v18H7zM11 18h2"/>`,
   finger: html`<path d="M6 16v-4a6 6 0 0 1 12 0v3M9 19v-7a3 3 0 0 1 6 0v6M12 12v9"/>`,
+  bell: html`<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>`,
+  plus: html`<path d="M12 5v14M5 12h14"/>`,
   person: html`<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>`,
 };
 export type Icon = keyof typeof shapes;

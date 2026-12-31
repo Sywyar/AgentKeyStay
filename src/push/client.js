@@ -14,6 +14,9 @@ async function current() {
   return (await registration?.pushManager.getSubscription()) ?? null;
 }
 
+/** The ID that the server gave to this browser, null before that. */
+export const ownId = () => localStorage.getItem(SAVED_ID);
+
 /**
  * The browser does not notice when its subscription is removed on the server, for example from another
  * device. Pass the IDs the server still has to get "off" in that case.
@@ -26,7 +29,7 @@ export async function state(registered) {
   if (Notification.permission === "denied") return "blocked";
   if (Notification.permission !== "granted") return "off";
   if (!(await current())) return "off";
-  return registered && !registered.includes(localStorage.getItem(SAVED_ID)) ? "off" : "on";
+  return registered && !registered.includes(ownId()) ? "off" : "on";
 }
 
 const post = (path, body) =>

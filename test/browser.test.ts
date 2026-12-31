@@ -208,15 +208,30 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.click(box);
   await page.until("document.querySelector('#push .status.bad')?.innerText.length > 5");
   assert.equal(await page.run(`document.querySelector("${box}").checked`), true, "a change that was not saved is not shown");
+
+  // A device that has them on is shown once, in its own row.
+  const shown = "[...document.querySelectorAll('[data-push-id]')].filter((one) => !one.hidden).length";
   await page.open(service.origin + "/manage/settings");
-  await page.click("[data-post^='/api/push/'][data-post$='/remove']");
+  assert.equal(await page.run(shown), 1);
+  const { identifier } = await page.cdp("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    Object.defineProperty(Notification, "permission", { get: () => "granted" });
+    const subscription = { unsubscribe: async () => true };
+    if (navigator.serviceWorker) navigator.serviceWorker.getRegistration = async () => ({ pushManager: { getSubscription: async () => subscription } });
+  }` });
+  await page.run("localStorage.setItem('agentkeystay.push', document.querySelector('[data-push-id]').dataset.pushId)");
+  await page.open(service.origin + "/manage/settings");
+  await page.until("document.querySelector('[data-push-state]').innerText === 'On'");
+  assert.equal(await page.run(shown), 0);
+  assert.equal(await page.run("document.querySelector('[data-push-test]').dataset.post === '/api/push/' + localStorage.getItem('agentkeystay.push') + '/test'"), true);
+  await page.click("[data-push-off]");
   await page.until(`document.readyState === "complete" && !document.querySelector("${box}")`);
+  await page.cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier });
 
   // Pausing stops approval. Resuming needs the passkey.
   await page.open(service.origin + "/manage/settings");
   await page.click("[data-post='/api/signing/pause']");
   await page.click("#ask [value=yes]");
-  await page.until("document.querySelector('.banner')?.innerText.includes('paused')");
+  await page.until("[...document.querySelectorAll('.todo')].some((one) => one.innerText.includes('Signing is paused'))");
   assert.equal((await ask({})).status, 403);
   await page.open(service.origin + "/manage/settings");
   await page.click("[data-intent*='signing.resume']");

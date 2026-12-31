@@ -160,13 +160,15 @@ const zh = {
 
     push: "通知",
     pushHere: "在这台设备上开启",
-    pushOffHere: "在这台设备上关闭",
+    thisDevice: "这台设备",
+    pushOn: "开启",
+    pushStop: "关闭",
     pushUnpaired: "未配对的环境申请时也通知",
     pushTest: "发送测试通知",
     pushState: {
-      checking: "正在检查这台设备…",
-      on: "这台设备已开启",
-      off: "这台设备未开启",
+      checking: "正在检查…",
+      on: "已开启",
+      off: "未开启",
       unsupported: "这个浏览器不支持通知，请换用 Chrome、Edge、Firefox 或 Safari",
       blocked: "通知被浏览器屏蔽，请在网站设置里允许后刷新",
       "needs-home-screen": "先把这个页面添加到主屏幕",
@@ -177,7 +179,8 @@ const zh = {
     connectGitHub: "连接 GitHub",
     openGitHub: "管理连接",
     access: { read: "只读", push: "可推送", workflow: "可推送工作流" },
-    pause2: "暂停",
+    signing: "签名",
+    running: "正常",
   },
 
   github: {
@@ -438,13 +441,15 @@ const en: Text = {
 
     push: "Notifications",
     pushHere: "Turn on for this device",
-    pushOffHere: "Turn off for this device",
+    thisDevice: "This device",
+    pushOn: "Turn on",
+    pushStop: "Turn off",
     pushUnpaired: "Also notify for unpaired environments",
     pushTest: "Send a test",
     pushState: {
-      checking: "Checking this device…",
-      on: "On for this device",
-      off: "Off for this device",
+      checking: "Checking…",
+      on: "On",
+      off: "Off",
       unsupported: "Not supported by this browser. Use Chrome, Edge, Firefox or Safari",
       blocked: "Blocked by your browser. Allow notifications in its site settings, then reload",
       "needs-home-screen": "First add this page to your Home Screen",
@@ -455,7 +460,8 @@ const en: Text = {
     connectGitHub: "Connect GitHub",
     openGitHub: "Manage connection",
     access: { read: "Read only", push: "Can push", workflow: "Can push workflows" },
-    pause2: "Pause",
+    signing: "Signing",
+    running: "Active",
   },
 
   github: {

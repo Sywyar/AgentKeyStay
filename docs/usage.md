@@ -131,7 +131,7 @@ The GitHub App must have access to the new repository. If it does not, add the r
 
 ## Notifications
 
-When you are at the computer, the link in the conversation is enough. For the times you are not, let your browser notify you: open **Settings** on the management page on each device and choose **Turn on for this device**.
+When you are at the computer, the link in the conversation is enough. For the times you are not, let your browser notify you: open **Settings** on the management page on each device and choose **Turn on** next to **This device**.
 
 | Device | What you need |
 | --- | --- |

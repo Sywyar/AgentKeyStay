@@ -290,8 +290,20 @@ for (const box of $$("[data-manifest]"))
 if ($("[data-connect]") && !location.hash) location.replace("/manage/github");
 
 // Times are sent as UTC and shown in local time.
-const format = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
-for (const time of $$("time")) time.textContent = format.format(new Date(time.dateTime));
+const { lang } = document.documentElement;
+const inWords = (options) => new Intl.DateTimeFormat(lang, options);
+const [clock, near] = [inWords({ timeStyle: "short" }), new Intl.RelativeTimeFormat(lang, { numeric: "auto" })];
+const midnight = (date) => new Date(date).setHours(0, 0, 0, 0);
+for (const time of $$("time")) {
+  const [date, today] = [new Date(time.dateTime), new Date()];
+  const days = Math.round((midnight(date) - midnight(today)) / 864e5);
+  const year = date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" };
+  time.textContent = days === 0 || days === -1
+    ? near.format(days, "day") + (lang === "en" ? ", " : " ") + clock.format(date)
+    : inWords({ ...year, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(date);
+  time.title = inWords({ dateStyle: "full", timeStyle: "short" }).format(date);
+}
+$(".tabs [aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
 
 for (const input of $$("[data-device-name]")) input.value ||= deviceName();
 
@@ -376,16 +388,21 @@ if ($("[data-setup]") && !location.hash) {
 
 const push = $("[data-push=ready]");
 if (push) {
-  const { state, enable, disable } = await import(text.push);
+  const { state, enable, disable, ownId } = await import(text.push);
   const on = $("[data-push-on]", push);
   const off = $("[data-push-off]", push);
+  const test = $("[data-push-test]", push);
+  const listed = $$("[data-push-id]", push);
   const show = async () => {
     // The browser is not told when this device was removed from the list, so compare with it.
-    const now = await state(push.dataset.pushIds.split(" "));
+    const now = await state(listed.map((one) => one.dataset.pushId));
     $("[data-push-state]", push).textContent = text.pushState[now];
     $("[data-push-steps]", push).hidden = now !== "needs-home-screen";
     on.hidden = now !== "off";
-    off.hidden = now !== "on";
+    off.hidden = test.hidden = now !== "on";
+    // This device has its own row, so the list only shows the others.
+    for (const one of listed) one.hidden = now === "on" && one.dataset.pushId === ownId();
+    test.dataset.post = `/api/push/${ownId()}/test`;
   };
   const reasons = { denied: text.pushDenied, dismissed: text.pushDenied, "push-unreachable": text.pushUnreachable, "signed-out": text.signedOut };
   // The browser only shows its permission prompt while the click is being handled.
