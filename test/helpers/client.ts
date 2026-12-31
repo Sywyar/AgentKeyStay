@@ -72,7 +72,8 @@ export async function waiting(command: string, args: string[]) {
   }
   return { ended, text: () => text };
 }
-export const linkIn = (text: string) => ({ id: /\/[rp]\/([\w-]{22})/.exec(text)![1]!, code: /[A-Z2-9]{3}-[A-Z2-9]{3}/.exec(text)![0] });
+// The identifier in the link is random and can contain something that looks like a code.
+export const linkIn = (text: string) => ({ id: /\/[rp]\/([\w-]{22})/.exec(text)![1]!, code: /(?<![\w-])[A-Z2-9]{3}-[A-Z2-9]{3}(?![\w-])/.exec(text)![0] });
 export const approve = (text: string) => confirm({ kind: "request.approve", requestId: linkIn(text).id });
 export async function endGrants(branch: string): Promise<void> {
   await confirm({ kind: "sign_in" });
