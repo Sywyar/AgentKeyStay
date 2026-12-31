@@ -35,8 +35,8 @@ export async function migrate(db) {
   }
 }
 
-/** Sends requests for GitHub's API to the stand-in and everything else, such as notifications, to the network. */
-export const outside = (github) => (request) => (new URL(request.url).hostname === "api.github.com" ? github.handle(request) : fetch(request));
+/** Sends requests for GitHub to the stand-in and everything else, such as notifications, to the network. */
+export const outside = (github) => (request) => (["api.github.com", "token.actions.githubusercontent.com"].includes(new URL(request.url).hostname) ? github.handle(request) : fetch(request));
 
 const freePort = () => new Promise((resolve) => {
   const probe = createServer().listen(0, "127.0.0.1", () => { const { port } = probe.address(); probe.close(() => resolve(port)); });

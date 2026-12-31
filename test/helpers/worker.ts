@@ -33,12 +33,16 @@ const fake = (type: RequestType): RequestKind => ({
     });
   },
   action(subject) {
+    if (type === "android.package") return "package";
     if (type !== "git.branch") return type === "git.tag" ? "tag" : "initial";
     if (subject.permissions.includes("workflow")) return "workflow";
     return subject.defaultBranch ? "default_branch" : "branch";
   },
 });
-const api = createApi({ kinds: (["git.branch", "git.initial", "git.tag"] as const).map(fake), changes: [], routes: [] });
+const kinds = (["git.branch", "git.initial", "git.tag"] as const).map(fake);
+// As if GitHub had confirmed the workflow run that asks.
+const confirmed: RequestKind = { ...fake("android.package"), run: "7" };
+const api = createApi({ kinds, changes: [], routes: [] }, { kinds: [confirmed], changes: [], routes: [] });
 
 async function inspect(req: Request, env: Env, path: string): Promise<unknown> {
   const [, , what, id = ""] = path.split("/");

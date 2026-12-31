@@ -24,15 +24,31 @@ export type Env = {
   VAULT_KEY?: string;
   /** "off" stops all approvals and signing, whatever the database says. */
   SIGNING?: string;
+  /** RSA private key of an Android app, for RSASSA-PKCS1-v1_5 with SHA-512. The runtime refuses to export it. */
+  ANDROID_SIGNING_KEY?: CryptoKey;
+  /** The matching certificate, DER in base64url. */
+  ANDROID_CERTIFICATE?: string;
+  /** Application ID, and the repository on GitHub (owner/name) that builds the app. */
+  ANDROID_APP?: string;
+  ANDROID_REPOSITORY?: string;
 };
 
 /** What a rule decides. A grant for a branch then covers many commits. */
 export type Mode = "auto" | "ask" | "never";
 
-/** Rule keys for Git. Other request kinds can add their own. */
-export type Action = "branch" | "default_branch" | "temporary" | "initial" | "workflow" | "tag";
+/** Rule keys. */
+export type Action = "branch" | "default_branch" | "temporary" | "initial" | "workflow" | "tag" | "package";
 
-export type Permission = "sign" | "push" | "workflow" | "tag";
+export type Permission = "sign" | "push" | "workflow" | "tag" | "package";
+
+/** One build of an Android app, read from the package itself. */
+export type AppBuild = {
+  id: string;
+  version: string;
+  build: number;
+  /** What the signature is for, base64url. */
+  digest: string;
+};
 
 /** The checked content of a request. Built by a RequestKind, never copied from the client. */
 export type Subject = {
@@ -44,13 +60,15 @@ export type Subject = {
   /** Latest commit of the branch on GitHub, null for a new branch or an empty repository. */
   head: string | null;
   permissions: Permission[];
-  /** Only for git.tag. */
+  /** For git.tag, and the tag that an android.package was built from. */
   tag?: string;
+  /** Only for android.package. */
+  app?: AppBuild;
   /** First line of the latest commit message, for display. */
   headTitle?: string;
 };
 
-export type RequestType = "git.branch" | "git.initial" | "git.tag";
+export type RequestType = "git.branch" | "git.initial" | "git.tag" | "android.package";
 export type RequestStatus = "pending" | "approved" | "rejected" | "expired";
 
 export type AccessRequest = {
@@ -66,6 +84,8 @@ export type AccessRequest = {
   reason: string;
   /** Null for an environment that is not paired. */
   deviceId: string | null;
+  /** The workflow run on GitHub that asks. GitHub has confirmed it, so it needs no pairing. */
+  run?: string;
   /** Name of the paired computer, or the untrusted label sent by the client. */
   client: string;
   /** Pairing code such as "K7M-4XQ". */
@@ -83,9 +103,10 @@ export type Grant = {
   subject: Subject;
   others?: Subject[];
   deviceId: string | null;
+  run?: string;
   client: string;
   tokenDigest: string;
-  /** Commits or tags signed so far. */
+  /** Commits, tags or packages signed so far. */
   signed: number;
   createdAt: number;
   expiresAt: number;
@@ -166,6 +187,7 @@ export type EventKind =
   | "grant.ended"
   | "commit.signed"
   | "tag.signed"
+  | "package.signed"
   | "token.issued" // detail.access is read, push or workflow
   | "github.connected"
   | "github.disconnected"
@@ -209,6 +231,7 @@ export const DEFAULTS: Record<Action, Mode> = {
   initial: "ask",
   workflow: "ask",
   tag: "ask",
+  package: "ask",
 };
 
 export const LIMITS = {
@@ -226,7 +249,7 @@ export const LIMITS = {
 };
 
 /**
- * A kind of request. The core knows nothing about Git: it calls these and stores the result.
+ * A kind of request. The core knows nothing about Git or Android: it calls these and stores the result.
  * `resolve` checks the input with GitHub and returns facts the Worker read itself, at least one subject.
  */
 export type RequestKind = {
@@ -234,6 +257,8 @@ export type RequestKind = {
   resolve(input: Record<string, unknown>, env: Env): Promise<Subject[]>;
   /** The core turns this into a stricter action for an environment that is not paired. */
   action(subject: Subject): Action;
+  /** The workflow run that asks, if GitHub has confirmed it. */
+  run?: string;
 };
 
 /**

@@ -9,9 +9,9 @@ import { requireSigning } from "./settings.ts";
 import { LIMITS, type AccessRequest, type Device, type Env, type Grant, type RequestKind } from "./types.ts";
 
 const grantFor = (request: AccessRequest): Grant => {
-  const { id, type, subject, others, deviceId, client, tokenDigest } = request;
+  const { id, type, subject, others, deviceId, run, client, tokenDigest } = request;
   const createdAt = now();
-  return { id, type, subject, ...(others && { others }), deviceId, client, tokenDigest, signed: 0, createdAt, expiresAt: createdAt + request.duration };
+  return { id, type, subject, ...(others && { others }), deviceId, ...(run && { run }), client, tokenDigest, signed: 0, createdAt, expiresAt: createdAt + request.duration };
 };
 
 const insertGrant = (env: Env, grant: Grant) =>
@@ -25,7 +25,7 @@ function readDuration(value: unknown): number {
 
 const question = (request: AccessRequest) => {
   const { type, deviceId, client, duration, reason } = request;
-  const about = subjectsOf(request).map(({ repositoryId, branch, tag, permissions }) => [repositoryId, branch, tag ?? null, permissions]);
+  const about = subjectsOf(request).map(({ repositoryId, branch, tag, app, permissions }) => [repositoryId, branch, tag ?? null, app?.digest ?? null, permissions]);
   return canonical([type, deviceId, client, duration, reason, about]);
 };
 
@@ -44,9 +44,9 @@ export async function createRequest(
   const label = plainText(input.client, 60);
   const device = deviceToken === null ? null : await authenticateDevice(env, deviceToken);
   const settings = await requireSigning(env);
-  if (!device) await requireRoom(env, "request");
+  const paired = device !== null || kind.run !== undefined;
+  if (!paired) await requireRoom(env, "request");
 
-  const paired = device !== null;
   const asked = (await kind.resolve(input, env)).map((subject) => {
     const action = restrict(kind.action(subject), paired);
     return { subject, action, covered: covering(action, subject, paired) };
@@ -67,6 +67,7 @@ export async function createRequest(
     duration,
     reason,
     deviceId: device?.id ?? null,
+    ...(kind.run && { run: kind.run }),
     client: device?.name ?? label,
     code: randomCode(),
     tokenDigest: input.tokenDigest,
@@ -78,7 +79,7 @@ export async function createRequest(
   const { id, tokenDigest: lookup, expiresAt } = request;
   const stored = await commit(env, [
     unchanged(env, settings),
-    ...(device ? [] : [roomFor(env, "request")]),
+    ...(paired ? [] : [roomFor(env, "request")]),
     insert(env, "request", id, request, { lookup, expiresAt }),
     ...(auto ? [insertGrant(env, grantFor(request)), event(env, "request.approved", { ...summary(request), action, auto })] : []),
   ]);
@@ -86,7 +87,7 @@ export async function createRequest(
   const earlier = (await find<AccessRequest>(env, "request", lookup))?.value;
   if (earlier && earlier.expiresAt > now() && question(earlier) === question(request)) return { request: earlier, repeated: true };
   await requireSigning(env);
-  if (!device) await requireRoom(env, "request");
+  if (!paired) await requireRoom(env, "request");
   throw new Refused(409, "token_reused");
 }
 

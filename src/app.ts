@@ -1,4 +1,5 @@
 import { assets, version } from "virtual:assets";
+import { android, androidApp } from "./android/index.ts";
 import { createApi } from "./api/index.ts";
 import { reportInvalid } from "./api/push.ts";
 import { isPaired, loadDashboard, loadOutcome, loadPairing, loadRequest, loadSession, needsSetup } from "./api/views.ts";
@@ -92,12 +93,12 @@ async function show(req: Request, env: Env, url: URL, lang: Language): Promise<R
   if (!session) return redirect("/?next=" + path);
   if (name === "github") return page(githubPage(at, await loadGitHub(env)), 200, toGitHub);
   const [dashboard, key, github] = await Promise.all([loadDashboard(env), vapidPublicKey(env), isConnected(env)]);
-  const context = { ...at, now: Math.floor(Date.now() / 1000), off: switchedOff(env), pushKey: !!key, github, origin: siteOrigin(env) };
+  const context = { ...at, now: Math.floor(Date.now() / 1000), off: switchedOff(env), pushKey: !!key, github, origin: siteOrigin(env), android: androidApp(env) };
   if (name === "repositories") return page(repositoriesPage(context, dashboard, github ? await listRepositories(env) : [], (url.searchParams.get("r") ?? "").split(".")));
   return page(managePages[name as keyof typeof managePages](context, dashboard));
 }
 
-const api = createApi(git);
+const api = createApi(git, android);
 
 export const app = {
   async fetch(req, env, ctx) {

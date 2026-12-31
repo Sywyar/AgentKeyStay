@@ -28,6 +28,7 @@ Agents, temporary environments, repository contents and the network are not trus
 | An agent opens the approval page | Every approval needs a new passkey check with a fingerprint, face or device PIN. There is no password or remembered approval |
 | A request changes after you read it | The passkey signs a challenge tied to the exact content on the page. A changed request needs a new approval |
 | Someone else's request appears during your task | The pairing code differs from the one in your conversation |
+| A workflow asks to sign an Android package | GitHub has to confirm the run. It must belong to the one repository you chose and to a tag that the service has signed, and the service reads the app and its version from the package itself |
 | A fake approval page | The browser only offers a passkey on the address where it was registered |
 | Records are written straight into the database | Grants, computers, passkeys and rules carry an authentication code made with a secret that only the Worker has. Invalid records are rejected and reported |
 | A stranger claims a new deployment | Registering the first passkey needs the one-time setup link |
@@ -37,6 +38,10 @@ Agents, temporary environments, repository contents and the network are not trus
 ### A signature is not a code review
 
 The service receives the commit object: file tree ID, parents, author and message. It does not receive the files, so it cannot judge the change. A Verified badge on an agent's commit means that the commit was made under a grant you allowed. Review the code as you would any other.
+
+### A package is not checked against its source
+
+For an Android package, the service knows which commit the workflow ran on, and which app and version the package contains. It cannot know whether the build changed anything else. A compromised build tool or action could put other code into the package before it is signed. Pin the actions and tools you use, and do not make this rule automatic if you want to look at a run first.
 
 ### Pushing is controlled by GitHub
 
@@ -107,11 +112,14 @@ Run `npx agentkeystay setup --recover` on a trusted computer. With a new Cloudfl
 
 The key cannot be exported, so the usual reasons to replace it are a deleted Worker or a compromised Cloudflare account. Deploy a new key, add its public key to GitHub, then remove the old public key. GitHub keeps commits it has [already verified](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#persistent-commit-signature-verification) as Verified, including any that an attacker pushed. Look for commits you do not recognize.
 
+The key of an Android app is different: phones accept updates only from the same key. Keep its keystore file, and add it to the new service with `npx agentkeystay android`.
+
 ## What is stored
 
 | Stored | Not stored |
 | --- | --- |
 | Repository and branch names, commit and tag IDs, times. For each request, the title of the latest commit and the reason, which by default is the title of the new commit | Source code, file names and diffs |
+| For Android packages: application ID, version, digest and the number of the workflow run | The packages themselves |
 | Computer names and passkey public keys | Fingerprints or face data, which never leave your device |
 | Digests of access tokens | The access tokens themselves |
 | The GitHub App's private key, encrypted with a separate secret | GitHub installation tokens |

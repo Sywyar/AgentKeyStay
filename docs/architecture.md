@@ -22,7 +22,7 @@ flowchart LR
 | Component | Role |
 | --- | --- |
 | Worker | Checks requests, applies rules, signs, and serves the approval and management pages |
-| Signing key | An Ed25519 key bound to the Worker as a non-extractable `CryptoKey` |
+| Signing key | An Ed25519 key bound to the Worker as a non-extractable `CryptoKey`. The key of an Android app is kept the same way |
 | D1 database | Requests, grants, rules, paired computers, passkeys, push subscriptions and the log |
 | Git helper | Part of the command line, connected through Git's `gpg.ssh.program` setting. Sends a commit to be signed and verifies the signature it gets back |
 | GitHub App | Lets the Worker read repositories and issue short-lived push tokens |
@@ -41,7 +41,7 @@ If a reply is lost, the client can send the same request or commit again and rec
 
 ## Request types
 
-Every request has a type. All current types are for Git, and new ones can be added without changing the flow above. A type defines five things:
+Every request has a type, and new ones can be added without changing the flow above. A type defines five things:
 
 | Part | Example: sign on a branch |
 | --- | --- |
@@ -58,6 +58,7 @@ Types:
 | `git.branch` | Signing on one branch, with optional push and workflow access. One request can name a branch in each of up to 10 repositories |
 | `git.initial` | One commit without a parent in an empty repository |
 | `git.tag` | One signed tag on one commit that is already on GitHub |
+| `android.package` | One signature for one Android package |
 
 ## Integrity of stored records
 
@@ -103,6 +104,19 @@ The parent rule allows new local branches, rebasing and work that continues afte
 
 The Worker sees only the commit itself. When a merge brings in local commits that are not on GitHub yet, the client checks that each of them is signed. It also checks that the signature it receives belongs to the expected key and to exactly this commit.
 
+## Android packages
+
+A workflow run asks with a statement that GitHub has signed for it (OpenID Connect). It counts like a paired computer, but only for this type and for the one configured repository. The Worker accepts it if:
+
+- The statement is addressed to this service and has not expired
+- The run belongs to a tag, both the code and the workflow file come from the tagged commit, and the machine is hosted by GitHub
+- The tag object carries a signature by the service's own Git key, for exactly this tag and commit
+- The commit is still on a branch of the repository
+
+Android signs a digest that is made from the digests of every megabyte of the file. The client therefore sends these digests, the file's directory and only the part that contains the manifest. The Worker calculates the digest of the whole file itself, so the manifest it reads belongs to the package that is signed. It checks the application ID, the version, the minimum Android version and that this is not a debug build.
+
+After the approval, the Worker builds the data to sign from the stored digest and its own certificate, and returns only the signature. The client checks it and puts it into the file as APK Signature Scheme v3. The entries of the file do not change.
+
 ## Layout
 
 | Path | Contents |
@@ -113,10 +127,11 @@ The Worker sees only the commit itself. When a merge brings in local commits tha
 | `src/push/` | Browser notifications |
 | `src/web/` | Approval, management and setup pages |
 | `src/git/` | Git request types, commit and tag formats, GitHub App |
-| `cli/` | The program that Git starts to sign and to push, and the commands `setup`, `upgrade`, `pair`, `unpair`, `request`, `tag` and `end` |
+| `src/android/` | Android packages: format, manifest and the identity of a workflow run |
+| `cli/` | The program that Git starts to sign and to push, and the commands `setup`, `upgrade`, `android`, `pair`, `unpair`, `request`, `tag`, `apk` and `end` |
 | `migrations/` | Database changes |
 
-`src/core/` must not depend on `src/git/`. A test enforces this.
+`src/core/` must not depend on `src/git/` or `src/android/`. A test enforces this.
 
 ## Open questions
 

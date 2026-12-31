@@ -16,7 +16,7 @@ import { notify, reportInvalid, sendTest, subscribe, unsubscribe } from "./push.
 import { loadPairing, loadRequest, loadSession } from "./views.ts";
 
 type Session = { id: string; expiresAt: number };
-type Call = {
+export type Call = {
   req: Request;
   env: Env;
   ctx: ExecutionContext;
@@ -31,11 +31,12 @@ type Call = {
  * client: tokens, never cookies. public: the browser without signing in. session: signed in.
  * Every browser POST must come from this site.
  */
-type Route = [
+export type Route = [
   method: "GET" | "POST",
   path: string,
   access: "client" | "public" | "session",
   run: (call: Call) => Promise<Response>,
+  /** Bytes of JSON to accept. With 0 the route reads the body itself, if it needs one. */
   options?: { maxBody: number },
 ];
 
@@ -57,16 +58,22 @@ async function requireOwn<T extends AccessRequest | Pairing>(req: Request, found
   return found;
 }
 
+/** Stores a request and tells the owner if it has to wait. */
+export async function ask({ env, ctx, notifier }: Call, kinds: RequestKind[], input: Record<string, unknown>, deviceToken: string | null): Promise<Response> {
+  const { request, repeated } = await createRequest(env, kinds, input, deviceToken);
+  if (!repeated && request.status === "pending")
+    notify(env, ctx, notifier, { kind: request.deviceId || request.run ? "request" : "unpaired", requestId: request.id, expiresAt: request.expiresAt });
+  return waiting(env, "r", request);
+}
+
 const routes: Route[] = [
-  ["POST", "/v1/requests", "client", async ({ req, env, ctx, module, notifier, body }) => {
+  ["POST", "/v1/requests", "client", async (call) => {
+    const { req, env, module, body } = call;
     if (bearer(req) === null) {
       await countVisitor(env, req);
       await countRequest(env, body);
     }
-    const { request, repeated } = await createRequest(env, module.kinds, body, bearer(req));
-    if (!repeated && request.status === "pending")
-      notify(env, ctx, notifier, { kind: request.deviceId ? "request" : "unpaired", requestId: request.id, expiresAt: request.expiresAt });
-    return waiting(env, "r", request);
+    return ask(call, module.kinds, body, bearer(req));
   }],
   ["GET", "/v1/requests/:id", "client", async ({ req, env, id }) => {
     const { status, expiresAt } = await requireOwn(req, await loadRequest(env, id));
@@ -90,7 +97,7 @@ const routes: Route[] = [
   ["POST", "/v1/grants/end", "client", async ({ req, env }) => {
     await endGrant(env, bearer(req));
     return json({ ended: true });
-  }],
+  }, { maxBody: 0 }],
 
   ["POST", "/api/intents", "public", async ({ env, module, body, session }) => json(await createIntent(env, body, session, module.changes)), { maxBody: 128 * 1024 }],
   ["POST", "/api/intents/:id/confirm", "public", async ({ env, ctx, module, notifier, id, body, session }) => {
@@ -132,7 +139,12 @@ const compile = (all: Route[]) => all.map(([method, path, access, run, options])
 type Api = (req: Request, env: Env, ctx: ExecutionContext, notifier: Notifier) => Promise<Response | null>;
 
 /** Answers the client and browser endpoints. Null when the path is not one of them. */
-export function createApi(module: Module): Api {
+export function createApi(...modules: Module[]): Api {
+  const module: Module = {
+    kinds: modules.flatMap(({ kinds }) => kinds),
+    changes: modules.flatMap(({ changes }) => changes),
+    routes: modules.flatMap(({ routes }) => routes),
+  };
   const table = compile([...routes, ...module.routes]);
   return (req, env, ctx, notifier) => handle(table, { req, env, ctx, module, notifier });
 }
@@ -151,7 +163,7 @@ async function handle(table: ReturnType<typeof compile>, call: Omit<Call, "id" |
     const session = browser ? await loadSession(env, req) : null;
     if (access === "session" && !session) throw new Refused(401, "no_session");
     if (access === "public" && !session) await countVisitor(env, req);
-    const body = method === "POST" && path !== "/v1/grants/end" ? await readJson(req, maxBody) : {};
+    const body = method === "POST" && maxBody !== 0 ? await readJson(req, maxBody) : {};
     return await run({ ...call, id: pattern.exec(path)![1] ?? "", body, session });
   } catch (error) {
     if (error instanceof Refused) return json({ error: error.code, about: error.about }, error.status);

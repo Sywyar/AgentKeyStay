@@ -54,7 +54,9 @@ export function samples(lang: Language): Record<string, () => string> {
     push: [{ id: id(9), name: passkeys[0]!.name, endpoint: "", p256dh: "", auth: "", language: lang, createdAt: now - 5e5 }],
   };
   const none: Dashboard = { settings: { id: "main", paused: false }, grants: [], pending: [], devices: [], passkeys: [passkeys[0]!], rules: { id: "main", modes: {}, repositories: {} }, push: [], events: [] };
-  const ctx = (path: string): ManageContext => ({ ...page(path), now, off: false, pushKey: true, github: true, origin: "https://keys.example.com" });
+  const ctx = (path: string): ManageContext => ({ ...page(path), now, off: false, pushKey: true, github: true, origin: "https://keys.example.com", android: null });
+  const android = { id: "com.example.weather", repository: "lin/weather-app" };
+  const build = change({ type: "android.package", action: "package", deviceId: null, run: "18273645501", client: "GitHub Actions", duration: 900, reason: "" }, { tag: "android-v1.4.1", permissions: ["package"], app: { ...android, version: "1.4.1", build: 27, digest: token } });
   const repositories = ["weather-app", "notes", "a-new-project", ..."garden lights chess-clock photo-sorter homepage dotfiles tide-table".split(" ")].map((name, i) => ({ id: String(i + 1), name: "lin/" + name })).concat({ id: "11", name: "lin/blog" }, { id: "12", name: "lin/recipes" });
   const paused = { ...full, settings: { id: "main" as const, paused: true, pausedAt: now - 60 } };
   const pairing: Pairing = { id: id(10), name: zh ? "客厅电脑" : "Living room PC", system: "Windows 11", code: "R2T-9HW", tokenDigest: token, status: "pending", createdAt: now, expiresAt: now + 800 };
@@ -72,6 +74,9 @@ export function samples(lang: Language): Record<string, () => string> {
     "request-workflow": () => requestPage(page("/r/x"), change({ action: "workflow", reason: "" }, { permissions: ["sign", "push", "workflow"], branch: "ci/faster-tests", defaultBranch: false }), false, true),
     "request-initial": () => requestPage(page("/r/x"), change({ type: "git.initial", action: "initial" }, { head: null, headTitle: undefined, repository: "lin/a-new-project" }), false, true),
     "request-tag": () => requestPage(page("/r/x"), change({ type: "git.tag", action: "tag", duration: 900 }, { tag: "v1.4.1", permissions: ["tag"] }), false, true),
+    "request-package": () => requestPage(page("/r/x"), build, false, false),
+    "request-package-approved": () => requestPage(page("/r/x"), { ...build, status: "approved" }, false, true, { live: true, signed: 0 }),
+    "request-package-long": () => requestPage(page("/r/x"), change({ ...build }, { ...build.subject, app: { ...build.subject.app!, id: "com.example.a_very_long_application_name.for.weather", version: "2026.12.31-beta.1+build.20261231.1" } }), false, true),
     "request-hostile": () => requestPage(page("/r/x"), change({ ...cloud, client: "<img src=x onerror=alert(1)>", reason: "</script><script>alert(1)</script> ".repeat(12) }, { repository: "lin/" + "very-long-repository-name-".repeat(3), branch: "feature/" + "x".repeat(120), defaultBranch: false }), false, true),
     "request-paused": () => requestPage(page("/r/x"), base, true, true),
     "request-approved": () => requestPage(page("/r/x"), change({ status: "approved" }), false, true, { live: true, signed: 0 }),
@@ -94,6 +99,9 @@ export function samples(lang: Language): Record<string, () => string> {
     "computers-empty": () => computersPage(ctx("/manage/computers"), none),
     "rules": () => rulesPage(ctx("/manage/rules"), full),
     "rules-open": () => rulesPage(ctx("/manage/rules"), { ...full, rules: { id: "main", modes: { default_branch: "auto", temporary: "auto", workflow: "auto", initial: "auto", tag: "auto" }, repositories: { 2: { name: "lin/notes", modes: { workflow: "auto", tag: "never" } } } } }),
+    "rules-android": () => rulesPage({ ...ctx("/manage/rules"), android }, { ...full, rules: { ...full.rules, modes: { package: "auto" } } }),
+    "overview-android": () => overviewPage({ ...ctx("/manage"), android }, { ...full, pending: [build] }),
+    "settings-android": () => settingsPage({ ...ctx("/manage/settings"), android }, full),
     "rules-empty": () => rulesPage(ctx("/manage/rules"), none),
     "repositories": () => repositoriesPage(ctx("/manage/repositories"), full, repositories, ["2", "11"]),
     "repositories-unknown": () => repositoriesPage(ctx("/manage/repositories"), full, null, []),

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { after } from "node:test";
 import { bundleCli } from "../../scripts/build.mjs";
 import { signer, start } from "../../scripts/dev.mjs";
+import { androidKey } from "./apk.ts";
 import { authenticator, type Authenticator } from "./authenticator.ts";
 import { unlimited } from "./site.ts";
 
@@ -16,6 +17,8 @@ let stopped: Promise<void> | undefined;
 export const stop = () => (stopped ??= service?.stop());
 let passkey: Authenticator;
 let cookie = "";
+/** The key of the app that the service signs packages for. */
+export const android = androidKey();
 export let home: string;
 export let work: string;
 export let cli: string;
@@ -89,7 +92,7 @@ home = await mkdtemp(join(tmpdir(), "aks-client-"));
 work = join(home, "work tree"); // Paths with spaces are common on Windows.
 cli = join(home, "npx", "cli.mjs");
 await Promise.all([mkdir(work), bundleCli({ outfile: cli })]);
-service = await start();
+service = await start(0, { ANDROID_APP: "com.example.weather", ANDROID_REPOSITORY: "lin/a-new-project", ANDROID_CERTIFICATE: android.certificate.toString("base64url"), ANDROID_JWK: android.jwk });
 await unlimited(service.db);
 passkey = authenticator({ origin: service.origin });
 const { registrationId, publicKey } = await post("/api/setup/start", { code: service.setup.split("#")[1]! });

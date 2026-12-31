@@ -36,7 +36,7 @@ export function loadRelease(): Release {
   }
 }
 
-async function choose<T extends Named>(terminal: Terminal, title: string, options: T[]): Promise<T> {
+export async function choose<T extends { name: string }>(terminal: Terminal, title: string, options: T[]): Promise<T> {
   if (options.length === 1) return options[0]!;
   terminal.say(`${title}\n${options.map(({ name }, index) => `  ${index + 1}  ${name}`).join("\n")}`);
   for (;;) {
@@ -45,7 +45,7 @@ async function choose<T extends Named>(terminal: Terminal, title: string, option
   }
 }
 
-const agreed = async (terminal: Terminal, question: string) => /^y(es)?$/i.test(await terminal.ask(`${question} (y/n)`));
+export const agreed = async (terminal: Terminal, question: string) => /^y(es)?$/i.test(await terminal.ask(`${question} (y/n)`));
 
 const unlessMissing = (error: unknown): null => {
   if (error instanceof CloudflareError && error.status === 404) return null;
@@ -53,7 +53,7 @@ const unlessMissing = (error: unknown): null => {
 };
 
 /** The service with this name. Null when nothing has that name yet. */
-async function findService({ api, script, name }: Target): Promise<Service | null> {
+export async function findService({ api, script, name }: Target): Promise<Service | null> {
   const settings = await api<{ bindings: Binding[] }>("GET", script + "/settings").catch(unlessMissing);
   if (!settings) return null;
   const binding = (type: string, wanted: string) => settings.bindings.find((one) => one.type === type && one.name === wanted);
@@ -159,6 +159,16 @@ async function upload({ api, script }: Target, release: Release, bindings: objec
   await api("PUT", script + options, form);
 }
 
+/** Puts the code of this release in place. Every key and setting stays, unless there is a new one in `added`. */
+export async function renew(target: Target, { database, bindings }: Service, terminal: Terminal, release: Release, added: ({ name: string } & Record<string, unknown>)[] = []): Promise<void> {
+  // The tables come first: the old code works with the new ones, but not the other way round.
+  await migrate(target, database, release.migrations);
+  terminal.say("  " + text.setup.databaseReady);
+  // Nobody has a copy of the keys. Cloudflare carries everything over, or refuses the whole upload.
+  const kept = bindings.filter((name) => !added.some((one) => one.name === name));
+  await upload(target, release, [...kept.map((name) => ({ type: "inherit", name, version_id: "latest" })), ...added], "?bindings_inherit=strict");
+}
+
 /** Makes all keys in memory and hands them over together with the code. Only Cloudflare has them afterwards. */
 async function deploy(target: Target, release: Release, database: string, origin: string, { name, email }: Identity) {
   const { subtle } = webcrypto;
@@ -215,7 +225,7 @@ async function renewSetup({ api, script }: Target): Promise<string> {
   return setup.code;
 }
 
-async function answers(origin: string, terminal: Terminal): Promise<boolean> {
+export async function answers(origin: string, terminal: Terminal): Promise<boolean> {
   // A name that is looked up too early can stay unknown to this computer for a while.
   await terminal.pause(5000);
   for (let tries = 40; tries; tries--) {
@@ -231,7 +241,7 @@ async function answers(origin: string, terminal: Terminal): Promise<boolean> {
 }
 
 /** Has the owner create a token, changes one service with it, and waits until the token is deleted again. */
-async function withToken(name = "agentkeystay", terminal: Terminal, change: (target: Target, account: string) => Promise<string>): Promise<void> {
+export async function withToken(name = "agentkeystay", terminal: Terminal, change: (target: Target, account: string) => Promise<string>): Promise<void> {
   const t = text.setup;
   if (!/^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$/.test(name)) throw new Problem(t.badName);
 
@@ -307,11 +317,7 @@ export const upgrade = (options: { name?: string }, terminal: Terminal, release:
     const service = await findService(target);
     if (!service) throw new Problem(t.noService(target.name));
     terminal.say(t.step(2, t.upgradeTitle(service.origin)));
-    // The tables come first: the old code works with the new ones, but not the other way round.
-    await migrate(target, service.database, release.migrations);
-    terminal.say("  " + t.databaseReady);
-    // Nobody has a copy of the keys. Cloudflare carries everything over, or refuses the whole upload.
-    await upload(target, release, service.bindings.map((name) => ({ type: "inherit", name, version_id: "latest" })), "?bindings_inherit=strict");
+    await renew(target, service, terminal, release);
     terminal.say("  " + t.workerUpgraded);
     await startCleanup(target, terminal);
     terminal.say("  " + ((await answers(service.origin, terminal)) ? t.addressReady : t.addressLate));

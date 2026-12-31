@@ -3,7 +3,7 @@ import { listed } from "../core/events.ts";
 import { subjectsOf, summary } from "../core/grants.ts";
 import { modeOf, ownModes } from "../core/rules.ts";
 import { html, type Html } from "./html.ts";
-import { requestTone } from "./focus.ts";
+import { requestTone, source } from "./focus.ts";
 import { icon, type Icon } from "./icons.ts";
 import { managePage, modeChip, status, time, type Page } from "./layout.ts";
 import { duration, fill, texts, type Text } from "./text.ts";
@@ -19,7 +19,7 @@ export type Dashboard = {
   events: LogEvent[];
 };
 
-export type ManageContext = Page & { now: number; off: boolean; pushKey: boolean; github: boolean; origin: string };
+export type ManageContext = Page & { now: number; off: boolean; pushKey: boolean; github: boolean; origin: string; android: { id: string; repository: string } | null };
 
 const intent = (value: object) => JSON.stringify(value);
 
@@ -42,7 +42,7 @@ function rack(d: Dashboard, page: ManageContext, t: Text): Html {
     const left = g.expiresAt - page.now;
     return html`<li class="tag small ${requestTone(g)}"><header>
 <h2>${listed(subjectsOf(g).map(({ repository }) => repository.split("/")[1] ?? repository))}</h2><p>${g.subject.tag ?? summary(g).branch}</p></header>
-<div class="tag-body"><p class="who">${icon(g.deviceId ? "computer" : "cloud")}${g.client}</p>
+<div class="tag-body"><p class="who">${icon(source(g))}${g.client}</p>
 <progress max="${g.expiresAt - g.createdAt}" value="${left}" aria-hidden="true"></progress>
 <p class="split"><span>${fill(m.left, { time: duration(left, page.lang) })}</span><span>${fill(m.signed, { n: g.signed })}</span></p>
 ${askButton(m.revoke, `/api/grants/${g.id}/revoke`, m.revokeAsk)}</div></li>`;
@@ -87,7 +87,7 @@ export function overviewPage(page: ManageContext, d: Dashboard): Html {
   const m = t.manage;
   return managePage(page, "overview", html`${signingState(d, page, t)}
 ${!page.github && html`<section class="banner waiting"><h2>${m.noGitHub}</h2><a class="button light" href="/manage/github">${m.connectGitHub}</a></section>`}
-${d.pending.length > 0 && html`<section><h2 class="section">${m.pending}</h2><ul class="rows">${d.pending.map((r) => html`<li class="todo">${icon(r.deviceId ? "computer" : "cloud")}<div><b>${summary(r).repository}</b><p>${r.subject.tag ?? summary(r).branch} · ${r.client}</p></div><span class="mono">${r.code}</span><a class="button primary" href="/r/${r.id}">${m.open}</a></li>`)}</ul></section>`}
+${d.pending.length > 0 && html`<section><h2 class="section">${m.pending}</h2><ul class="rows">${d.pending.map((r) => html`<li class="todo">${icon(source(r))}<div><b>${summary(r).repository}</b><p>${r.subject.tag ?? summary(r).branch} · ${r.client}</p></div><span class="mono">${r.subject.app?.version ?? r.code}</span><a class="button primary" href="/r/${r.id}">${m.open}</a></li>`)}</ul></section>`}
 ${rack(d, page, t)}
 ${status}
 ${tiles(d, page, t)}
@@ -106,15 +106,17 @@ ${status}
 <section><h2 class="section">${m.pairAnother}</h2><div class="panel"><div class="row"><code id="pair">npx agentkeystay pair --server ${page.origin}</code><button class="button plain" data-copy="pair">${t.client.copyCommand}</button></div></div></section>`);
 }
 
-const actionOrder: Action[] = ["branch", "default_branch", "temporary", "workflow", "initial", "tag"];
+const gitActions: Action[] = ["branch", "default_branch", "temporary", "workflow", "initial", "tag"];
+/** The rule for packages appears with the app that it is for. */
+const actionsOn = (page: ManageContext): Action[] => (page.android ? [...gitActions, "package"] : gitActions);
 
 /** What follows from "auto", in a few words. It appears as soon as that is chosen. */
 const risk = (action: Action, t: Text) => t.manage.risks[action] && html`<span class="chip chip-flag risk">${t.manage.risks[action]}</span>`;
 
 /** The script fills in what applies to a selection. */
-function ruleForm(title: Html, modes: Modes | null, page: "all" | "some", t: Text, all: Modes): Html {
+function ruleForm(title: Html, modes: Modes | null, page: "all" | "some", t: Text, all: Modes, actions: Action[]): Html {
   const m = t.manage;
-  return html`<section class="repo" data-rules="${JSON.stringify(all)}" data-for="${page}">${title}<div class="panel">${actionOrder.map((action) =>
+  return html`<section class="repo" data-rules="${JSON.stringify(all)}" data-for="${page}">${title}<div class="panel">${actions.map((action) =>
     html`<fieldset class="rule" data-action="${action}"${modes ? "" : html` disabled`}><legend><span>${m.actions[action]}</span>${page === "some" && html`<span class="chip" data-mixed hidden>${m.mixed}</span>`}${risk(action, t)}</legend>
 <div class="choices">${MODES.map((mode) => html`<label><input type="radio" name="${action}" value="${mode}"${modes?.[action] === mode ? html` checked` : ""}><span>${m.modes[mode]}</span></label>`)}</div></fieldset>`)}</div>
 <div class="actions"><button class="button primary" data-save data-go="/manage/rules" hidden>${m.save}</button>${page === "some" && html`<button class="button plain" data-follow data-go="/manage/rules" hidden>${m.followAll}</button>`}</div>${status}</section>`;
@@ -126,30 +128,32 @@ const scopes = (current: "all" | "some", t: Text) => {
   return html`<h1>${m.nav.rules}</h1><nav class="scopes" aria-label="${m.nav.rules}">${link("all", "/manage/rules", m.allRepositories)}${link("some", "/manage/repositories", m.someRepositories)}</nav>`;
 };
 
-const modesForAll = (rules: Rules): Modes => Object.fromEntries(actionOrder.map((action) => [action, modeOf(rules, action, "")]));
+const modesForAll = (rules: Rules, actions: Action[]): Modes => Object.fromEntries(actions.map((action) => [action, modeOf(rules, action, "")]));
 
 export function rulesPage(page: ManageContext, d: Dashboard): Html {
   const t = texts[page.lang];
   const m = t.manage;
-  const all = modesForAll(d.rules);
+  const actions = actionsOn(page);
+  const all = modesForAll(d.rules, actions);
   // Repositories that were set together are shown together.
   const groups = new Map<string, { ids: string[]; names: string[]; modes: Modes }>();
   for (const [id, { name, modes }] of Object.entries(d.rules.repositories).sort(([, a], [, b]) => a.name.localeCompare(b.name))) {
-    const key = JSON.stringify(actionOrder.map((action) => modes[action]));
+    const key = JSON.stringify(actions.map((action) => modes[action]));
     const group = groups.get(key) ?? { ids: [], names: [], modes };
     groups.set(key, group);
     group.ids.push(id);
     group.names.push(name);
   }
-  return managePage(page, "rules", html`${scopes("all", t)}${ruleForm(html`<h2 class="section">${m.everywhere}</h2>`, all, "all", t, all)}
+  return managePage(page, "rules", html`${scopes("all", t)}${ruleForm(html`<h2 class="section">${m.everywhere}</h2>`, all, "all", t, all, actions)}
 ${groups.size > 0 && html`<section><h2 class="section">${m.ownRules}</h2><ul class="rows">${[...groups.values()].map(({ ids, names, modes }) => html`<li>${icon("repository")}<div><b>${names.slice(0, 4).join(", ")}${names.length > 4 && ` +${names.length - 4}`}</b>
-<p class="modes">${actionOrder.filter((action) => modes[action]).map((action) => html`<span>${m.actions[action]} ${modeChip(modes[action]!, t)}${modes[action] === "auto" && risk(action, t)}</span>`)}</p></div><a class="button plain" href="/manage/repositories?r=${ids.join(".")}">${m.change}</a></li>`)}</ul></section>`}`);
+<p class="modes">${actions.filter((action) => modes[action]).map((action) => html`<span>${m.actions[action]} ${modeChip(modes[action]!, t)}${modes[action] === "auto" && risk(action, t)}</span>`)}</p></div><a class="button plain" href="/manage/repositories?r=${ids.join(".")}">${m.change}</a></li>`)}</ul></section>`}`);
 }
 
 /** One set of rules for any number of repositories. The list is null when GitHub did not answer. */
 export function repositoriesPage(page: ManageContext, d: Dashboard, list: { id: string; name: string }[] | null, chosen: string[]): Html {
   const t = texts[page.lang];
   const m = t.manage;
+  const actions = actionsOn(page);
   const names = new Map(Object.entries(d.rules.repositories).map(([id, { name }]) => [id, name]));
   if (!list) for (const subject of [...d.grants, ...d.pending].flatMap(subjectsOf)) names.set(String(subject.repositoryId), subject.repository);
   for (const { id, name } of list ?? []) names.set(id, name);
@@ -164,7 +168,7 @@ export function repositoriesPage(page: ManageContext, d: Dashboard, list: { id: 
     const own = ownModes(d.rules, id);
     return html`<li><label class="check"><input type="checkbox" value="${id}" data-repository="${JSON.stringify({ name, modes: own })}"${chosen.includes(id) ? html` checked` : ""}><span>${name}</span>${Object.keys(own).length > 0 && html`<span class="chip">${m.ownRules}</span>`}</label></li>`;
   })}</ul></div></section>
-${ruleForm(html`<h2 class="section" data-chosen data-template="${m.chosen}" aria-live="polite">${fill(m.chosen, { n: 0 })}</h2>`, null, "some", t, modesForAll(d.rules))}</div>`, t.github.choose);
+${ruleForm(html`<h2 class="section" data-chosen data-template="${m.chosen}" aria-live="polite">${fill(m.chosen, { n: 0 })}</h2>`, null, "some", t, modesForAll(d.rules, actions), actions)}</div>`, t.github.choose);
 }
 
 export function logPage(page: ManageContext, d: Dashboard): Html {
@@ -190,6 +194,7 @@ ${!only && html`<button class="button plain" data-intent="${intent({ kind: "pass
 <button class="button ${only ? "primary" : "plain"}" data-intent="${intent({ kind: "passkey.add" })}" data-name-from="passkey-name">${only ? m.addBackup : m.addPasskey}</button></div></div>${status}</section>
 <section><h2 class="section">GitHub</h2><div class="panel">${row("repository", html`<b>${page.github ? m.connected : m.notConnected}</b>`,
     html`<a class="button ${page.github ? "plain" : "primary"}" href="/manage/github">${page.github ? m.openGitHub : m.connectGitHub}</a>`, !page.github)}</div></section>
+${page.android && html`<section><h2 class="section">Android</h2><div class="panel">${row("phone", html`<b>${page.android.id}</b><p>${page.android.repository}</p>`, false)}</div></section>`}
 <section id="push" data-push="${page.pushKey ? "ready" : "disabled"}"><h2 class="section">${m.push}</h2><div class="panel">
 ${row("bell", html`<b>${m.thisDevice}</b><p data-push-state>${page.pushKey ? m.pushState.checking : m.pushState.disabled}</p>`,
     html`<div class="actions"><button class="button ${noneYet ? "primary" : "plain"}" data-push-on hidden>${m.pushOn}</button>${testButton(html`data-push-test hidden`)}<button class="button plain" data-push-off hidden>${m.pushStop}</button></div>`, noneYet)}

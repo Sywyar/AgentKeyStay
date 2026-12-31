@@ -13,7 +13,7 @@ export const subjectsOf = ({ subject, others = [] }: Pick<Grant, "subject" | "ot
 export function summary(one: Pick<Grant, "subject" | "others" | "client">) {
   const all = subjectsOf(one);
   const names = (key: "repository" | "branch") => listed([...new Set(all.map((subject) => subject[key]))]);
-  return { repository: names("repository"), branch: names("branch"), tag: one.subject.tag, client: one.client };
+  return { repository: names("repository"), branch: names("branch"), tag: one.subject.tag, app: one.subject.app?.id, version: one.subject.app?.version, client: one.client };
 }
 
 /** Null when the grant is live, otherwise why it is not. Does not look at the pause switch. */
@@ -59,7 +59,7 @@ async function use(env: Env, grant: Sealed<Grant>, kind: EventKind, detail: Deta
  * the signature unless this returns true. False means that the grant changed since `authenticateGrant`.
  */
 export const recordSignature = (
-  env: Env, grant: Sealed<Grant>, kind: "commit.signed" | "tag.signed", detail: Detail, changes: (Statements | Promise<Statements>)[] = [],
+  env: Env, grant: Sealed<Grant>, kind: "commit.signed" | "tag.signed" | "package.signed", detail: Detail, changes: (Statements | Promise<Statements>)[] = [],
 ): Promise<boolean> => use(env, grant, kind, detail, [update(env, grant, { ...grant.value, signed: grant.value.signed + 1 }), ...changes]);
 
 /** Logs that a push token was handed out. The same rules as for `recordSignature` apply. */

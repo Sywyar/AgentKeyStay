@@ -24,7 +24,7 @@ test("pages contain no inline code, inline styles or outside addresses", () => {
     assert.doesNotMatch(body, /<[^>]+\son\w+=/i, name);
     assert.doesNotMatch(body, /<style|<[^>]+\sstyle=/i, name);
     assert.doesNotMatch(body, /<script(?![^>]*(?:src="\/assets\/|type="application\/json"))/i, name);
-    for (const [, url] of body.matchAll(/(?:src|href)="([^"]*)"/g)) assert.match(url!, name.includes("/github-") ? /^(?:\/(?!\/)|#|https:\/\/github\.com\/)/ : /^(?:\/(?!\/)|#)/, `${name}: ${url}`);
+    for (const [, url] of body.matchAll(/(?:src|href)="([^"]*)"/g)) assert.match(url!, /\/(github-|request-package)/.test(name) ? /^(?:\/(?!\/)|#|https:\/\/github\.com\/)/ : /^(?:\/(?!\/)|#)/, `${name}: ${url}`);
   }
 });
 

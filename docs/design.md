@@ -32,7 +32,7 @@ Colour tells you the risk before you read. The title always says it in words too
 | Role | Light | Dark | Use |
 | --- | --- | --- | --- |
 | Brass | `#E3A92A` with `#1B1A17` | `#D9A02C` with `#1B1A17` | The brand, and ordinary requests that wait for you |
-| Wax red | `#A61E14` | `#C0372A` | Sensitive requests: tags, workflows and first commits. Also paused signing |
+| Wax red | `#A61E14` | `#C0372A` | Sensitive requests: tags, packages, workflows and first commits. Also paused signing |
 | Verdigris | `#10756A` | `#1A8074` | Approved and paired. Never on a button |
 | Grey | `#5F5C55` | `#57544D` | Expired, rejected or not found |
 | Pale red | `#FBE9E6` with `#8A1B11` | `#3A1A16` with `#FFB3AA` | Warnings that must be read before approving |

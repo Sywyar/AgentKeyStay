@@ -6,12 +6,12 @@ type Binding = { type: string; name: string; text?: string; id?: string; key_bas
 type Failure = { status: number; code: number; message: string };
 export const TOKEN = "cfut_" + "t".repeat(40);
 
-// Cloudflare hands the key over ready to use. Miniflare cannot, so this small module imports it the same way.
+// Cloudflare hands the keys over ready to use. Miniflare cannot, so this small module imports them the same way.
 const wrapper = `import app from "./worker.js";
 export default { async fetch(req, env, ctx) {
-  const { format, key_base64, algorithm, usages } = JSON.parse(env.KEY_BINDING);
-  const SIGNING_KEY = await crypto.subtle.importKey(format, Uint8Array.from(atob(key_base64), (c) => c.charCodeAt(0)), algorithm, false, usages);
-  return app.fetch(req, { ...env, SIGNING_KEY }, ctx);
+  const keys = await Promise.all(JSON.parse(env.KEY_BINDINGS).map(async ({ name, format, key_base64, algorithm, usages }) =>
+    [name, await crypto.subtle.importKey(format, Uint8Array.from(atob(key_base64), (c) => c.charCodeAt(0)), algorithm, false, usages)]));
+  return app.fetch(req, { ...env, ...Object.fromEntries(keys) }, ctx);
 } };`;
 
 export async function fakeCloudflare() {
@@ -41,7 +41,7 @@ export async function fakeCloudflare() {
     await mf.setOptions(convertV4MiniflareOptions({
       ...base,
       modules: [{ type: "ESModule", path: "main.js", contents: wrapper }, { type: "ESModule", path: "worker.js", contents: script }],
-      bindings: { ...Object.fromEntries(values), KEY_BINDING: JSON.stringify(state.bindings!.find((one) => one.type === "secret_key")) },
+      bindings: { ...Object.fromEntries(values), KEY_BINDINGS: JSON.stringify(state.bindings!.filter((one) => one.type === "secret_key")) },
     }));
   }
 

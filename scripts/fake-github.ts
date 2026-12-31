@@ -1,6 +1,6 @@
 // A stand-in for GitHub's API with invented repositories, for local work and tests. It is strict where GitHub is:
 // it checks the app's signature, what each token may do, and the history of a repository.
-import { createHash, createPublicKey, generateKeyPairSync, randomBytes, verify, type KeyObject } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from "node:crypto";
 import { execFileSync } from "node:child_process";
 
 type Commit = { parents: string[]; title: string };
@@ -29,7 +29,8 @@ export function fakeGitHub() {
   const repositories: Repository[] = [];
   const codes = new Map<string, App>();
   const tokens = new Map<string, Token>();
-  const tagObjects = new Map<string, { tag: string; object: string; message: string; tagger: object }>();
+  const tagObjects = new Map<string, { tag: string; object: string; message: string; tagger: object; content: string }>();
+  const actions = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const signingKeys: string[] = [];
   const loginKeys: string[] = [];
   const calls: string[] = [];
@@ -133,6 +134,20 @@ export function fakeGitHub() {
     };
   }
 
+  /** What a workflow run gets from GitHub to show who it is. */
+  function statement(repository: Repository, tag: string, over: Record<string, unknown> = {}, key = actions.privateKey, alg = "RS256"): string {
+    const at = Math.floor(Date.now() / 1000);
+    const ref = "refs/tags/" + tag;
+    const commit = tagObjects.get(repository.tags.get(tag) ?? "")?.object ?? "0".repeat(40);
+    const claims = {
+      iss: "https://token.actions.githubusercontent.com", iat: at, nbf: at - 5, exp: at + 300, sub: `repo:${repository.name}:ref:${ref}`, repository: repository.name, repository_id: String(repository.id),
+      repository_owner_id: String(owner.id), ref, ref_type: "tag", sha: commit, workflow_sha: commit, runner_environment: "github-hosted", run_id: "18273645501", event_name: "push", ...over,
+    };
+    const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const text = `${part({ alg, typ: "JWT", kid: "actions-1" })}.${part(claims)}`;
+    return `${text}.${sign("sha256", Buffer.from(text), key).toString("base64url")}`;
+  }
+
   async function handle(request: { method: string; url: string; headers: { get(name: string): string | null }; text(): Promise<string> }): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -140,6 +155,8 @@ export function fakeGitHub() {
     calls.push(call);
     const own = await state.before?.(call);
     if (own instanceof Response) return own;
+    if (url.hostname === "token.actions.githubusercontent.com")
+      return path === "/.well-known/jwks" ? answer(200, { keys: [{ kid: "other", kty: "RSA" }, { ...actions.publicKey.export({ format: "jwk" }), kid: "actions-1", alg: "RS256", use: "sig" }, { ...actions.publicKey.export({ format: "jwk" }), n: "AQAB", kid: "older" }] }) : answer(404);
     const text = await request.text();
     const body = text ? JSON.parse(text) : {};
     if (call === "POST /dev/app") return answer(200, { code: createApp(text) });
@@ -202,12 +219,18 @@ export function fakeGitHub() {
       const object = repository.tags.get(tag);
       return object ? answer(200, { ref: "refs/tags/" + tag, object: { sha: object, type: "tag" } }) : answer(404, { message: "Not Found" });
     }
+    if (request.method === "GET" && rest!.startsWith("tags/")) {
+      const found = tagObjects.get(rest!.slice(5));
+      if (!found) return answer(404, { message: "Not Found" });
+      const [, payload, signature] = /^([^]*?\n)(-----BEGIN SSH SIGNATURE-----[^]*)$/.exec(found.content) ?? [];
+      return answer(200, { tag: found.tag, object: { sha: found.object, type: "commit" }, verification: { verified: !!signature, signature: signature ?? null, payload: payload ?? null } });
+    }
     if (token.permissions.contents !== "write") return answer(403, { message: "Resource not accessible by integration" });
     if (request.method === "POST" && rest === "tags") {
       const { tag, message, object, tagger } = body as { tag: string; message: string; object: string; tagger: { name: string; email: string; date: string } };
       const content = `object ${object}\ntype commit\ntag ${tag}\ntagger ${tagger.name} <${tagger.email}> ${Date.parse(tagger.date) / 1000} +0000\n\n${message}`;
       const id = sha(`tag ${Buffer.byteLength(content)}\0${content}`);
-      tagObjects.set(id, { tag, object, message, tagger });
+      tagObjects.set(id, { tag, object, message, tagger, content });
       return answer(201, { sha: id });
     }
     if (request.method === "POST" && rest === "refs") {
@@ -220,7 +243,7 @@ export function fakeGitHub() {
     return answer(404, { message: "Not Found" });
   }
 
-  return { owner, repositories, tokens, tagObjects, signingKeys, loginKeys, calls, proofs, state, addRepository, addCommit, receive, createApp, handle };
+  return { owner, repositories, tokens, tagObjects, signingKeys, loginKeys, calls, proofs, state, addRepository, addCommit, receive, createApp, statement, handle };
 }
 
 export type FakeGitHub = ReturnType<typeof fakeGitHub>;

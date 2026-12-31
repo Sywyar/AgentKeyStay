@@ -181,6 +181,9 @@ test("a request from elsewhere notifies only if the owner wants it, and once a m
   site.refused(await turn("yes"), 400, "invalid_setting");
   site.accepted((await site.ask()).answer, 201);
   assert.deepEqual(await notices(0), []);
+  // A workflow run that GitHub has confirmed counts like a paired computer.
+  site.accepted((await site.ask({ type: "android.package", permissions: ["package"] })).answer, 201);
+  assert.deepEqual((await notices(1)).map((n) => n.notice.kind), ["request"]);
 
   site.accepted(await turn(true));
   await site.db.prepare("DROP TRIGGER unlimited").run();

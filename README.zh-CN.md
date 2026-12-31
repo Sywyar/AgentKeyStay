@@ -52,7 +52,7 @@ sequenceDiagram
 | --- | --- |
 | 已配对的电脑，在普通分支上工作 | 自动放行，留下记录 |
 | 默认分支，或临时云端环境 | 每个任务同意一次，之后提交次数不限 |
-| 版本标签、工作流变更、空仓库的首个提交 | 每次都要同意 |
+| 版本标签、Android 安装包、工作流变更、空仓库的首个提交 | 每次都要同意 |
 
 每一项都可以设为自动、询问或禁止，对全部仓库或选中的仓库一次生效。把敏感操作设为自动时，旁边会用一个短标签写明后果。配对电脑和修改规则始终需要你的 passkey。
 
@@ -91,6 +91,7 @@ npx agentkeystay pair --server https://keys.example.com    # 每台电脑一次
 | | |
 | --- | --- |
 | 签名 | Ed25519 密钥的 SSH 签名，用于提交和附注标签 |
+| Android | 一个应用的安装包，由 GitHub Actions 构建，用你的 RSA 密钥签名，支持 Android 9 及以上 |
 | 仓库 | 个人 GitHub 账号名下的仓库 |
 | 使用者 | 每份部署服务一个人 |
 | 浏览器 | 新版 Chrome、Edge、Firefox 和 Safari |
@@ -100,7 +101,7 @@ npx agentkeystay pair --server https://keys.example.com    # 每台电脑一次
 | 文档 | 内容 |
 | --- | --- |
 | [部署指南](docs/zh-CN/getting-started.md) | 准备条件、部署、更新和卸载 |
-| [使用说明](docs/zh-CN/usage.md) | 配对、日常使用、审批、通知和问题排查 |
+| [使用说明](docs/zh-CN/usage.md) | 配对、日常使用、审批、Android 安装包、通知和问题排查 |
 | [安全模型](docs/zh-CN/security.md) | 能保护什么、不能保护什么，出问题时怎么办 |
 | [架构设计](docs/zh-CN/architecture.md) | 组成部分、申请流程、保存的数据和待定问题 |
 | [设计指南](docs/zh-CN/design.md) | 定位、配色、文案和页面规则 |

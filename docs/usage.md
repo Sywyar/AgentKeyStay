@@ -87,6 +87,7 @@ The approval page shows:
 
 - The repository and the branch, with its latest commit on GitHub. A request for several repositories lists every one of them
 - What the agent may do: sign, push, publish a tag or change workflows
+- For an Android package, the app, its version and the workflow run that built it
 - How long the grant lasts
 - The paired computer, or a notice that the environment is not paired
 - The reason given by the agent, marked as unverified
@@ -106,11 +107,12 @@ A request expires after 15 minutes. The agent keeps its changes and can ask agai
 | Any branch from a temporary environment | Once per task |
 | First commit of an empty repository | Every time |
 | Version tag | Every time |
+| Android package | Every time |
 | Push that changes workflow files | Every time |
 
 Under **Rules** on the management page, you can set every action to automatic, ask or never. If several rules cover a request, the strictest one applies.
 
-Four actions show a red label when you make them automatic, because nobody checks them any more:
+Five actions show a red label when you make them automatic, because nobody checks them any more:
 
 | Action | Label | What it means |
 | --- | --- | --- |
@@ -118,8 +120,9 @@ Four actions show a red label when you make them automatic, because nobody check
 | Workflow changes | Can reach secrets | A changed workflow runs with the secrets of the repository |
 | First commit | No history to check | The service signs a commit that follows nothing it knows |
 | Version tags | Can start releases | A tag may publish a release in your project |
+| Android packages | Updates people's apps | Phones accept a package with this signature as an update of your app. Its tag still has to be signed by the service |
 
-The last three count for paired computers. A temporary environment also needs its own rule to be automatic.
+The rules for workflows, first commits and tags count for paired computers. A temporary environment also needs its own rule to be automatic.
 
 - **All repositories** covers every repository, including those you add later. To be asked less often, set the default branch to automatic here.
 - **Choose** lists the repositories that the GitHub App can access. Select any number of them and set their rules together. What you set here counts more than the rules for all repositories, until you choose **Follow all repositories**.
@@ -135,6 +138,56 @@ npx agentkeystay tag v1.4.0
 ```
 
 As with commits, an agent gets a link for you and runs the same command again after you approve. The tag is then on GitHub and in the local repository. It is for the current commit unless you add another one with `--commit`. `--reason` adds a note for the approval page. `git tag -s` cannot be used, because Git would sign a tag that the service has not checked.
+
+## Android packages
+
+GitHub Actions can have the packages of one Android app signed, without the key in your repository secrets. Put the key into the service once. Run this yourself in a trusted terminal:
+
+```bash
+npx agentkeystay android release.p12
+```
+
+The command asks for the password of the file, the application ID and the repository that builds the app. The key goes to the service and cannot be read back, so **keep the file and its password as your backup**. Without them, you could never update the app if the service were lost. The key has to be an RSA key.
+
+Then add a job to the workflow that runs for your version tags:
+
+```yaml
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./gradlew assembleRelease
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned
+      - run: npx --yes agentkeystay apk app-release-unsigned.apk app.apk --server https://keys.example.com
+```
+
+- Create the tag with `npx agentkeystay tag`. The service signs only packages from a run for a tag that it has signed itself.
+- The tag has to end with the version of the app: `v1.4.0` or `android-v1.4.0` for version 1.4.0.
+- The job waits up to 15 minutes for you. The approval page shows the app, its version and the commit, and links to the run. There is no pairing code, because GitHub confirms which run is asking.
+- Set **Android packages** to automatic under **Rules** if approving the tag is enough for you.
+- Keep building and signing apart, as shown here. Then the build tools cannot ask for a signature.
+- The app has to require Android 9 or later (`minSdk 28`), and the run needs a machine hosted by GitHub.
+
+The package itself stays in the run. The service receives digests of it, and the parts that say what it is.
 
 ## The first commit of a new repository
 
@@ -164,7 +217,7 @@ Browsers deliver notifications through their own service: Google for Chrome, Mic
 
 Sign in with your passkey to:
 
-- See recent grants, signed commits and tags
+- See recent grants, signed commits, tags and packages
 - Revoke a grant or remove a computer
 - Change rules, passkeys and notifications
 - Pause all signing at once
@@ -197,4 +250,5 @@ Agents need little instruction, because Git does the work. This is a starting po
 | A push is rejected because the branch changed | Fetch, then merge or rebase. The new commits are signed automatically or after approval, as usual |
 | Signing is refused because the parent commit is unknown | Push the earlier local commits first, or start from a commit that is on GitHub |
 | GitHub shows Unverified | Check that the public key was added as a **Signing Key** and that the commit email is verified |
+| A package is refused | The message in the log of the job says why. The tag must come from `agentkeystay tag` and end with the version of the app |
 | Pushing workflow files is refused | Run `npx agentkeystay request --workflow` and push again after the approval. The GitHub App needs the Workflows permission |

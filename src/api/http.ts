@@ -30,10 +30,21 @@ export async function readJson(req: Request, maxBody = MAX_BODY): Promise<Record
   throw new Refused(400, "invalid_json");
 }
 
+/** Reads a small form with files. The length has to be known first, because the form is held in memory. */
+export async function readForm(req: Request, maxBody: number): Promise<FormData> {
+  if (!/^multipart\/form-data\s*;/i.test(req.headers.get("Content-Type") ?? "")) throw new Refused(415, "form_required");
+  const length = req.headers.get("Content-Length");
+  if (!length) throw new Refused(411, "length_required");
+  if (!(Number(length) <= maxBody)) throw new Refused(413, "too_large");
+  return req.formData().catch(() => {
+    throw new Refused(400, "invalid_form");
+  });
+}
+
 /** The token of an Authorization header, null without one. */
 export function bearer(req: Request): string | null {
   const header = req.headers.get("Authorization");
-  return header === null ? null : (/^Bearer ([\w-]+)$/i.exec(header)?.[1] ?? "");
+  return header === null ? null : (/^Bearer ([\w.-]+)$/i.exec(header)?.[1] ?? "");
 }
 
 const secure = (env: Env) => siteOrigin(env).startsWith("https:");

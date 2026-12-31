@@ -38,13 +38,13 @@ const sorted = (value: any): any =>
 export const unlimited = (db: D1Database) => db.prepare("CREATE TRIGGER unlimited AFTER INSERT ON attempts BEGIN DELETE FROM attempts; END").run();
 
 /** The API with invented request kinds, or the whole service when a stand-in for GitHub is given. */
-export async function startSite(github?: FakeGitHub, limited = false) {
+export async function startSite(github?: FakeGitHub, limited = false, extra: Record<string, string> = {}) {
   const { outputFiles } = await bundle({ entryPoints: [github ? "scripts/dev-worker.ts" : "test/helpers/worker.ts"], write: false });
   const own = await secrets();
   const mf = new Miniflare(convertV4MiniflareOptions({
     host: "127.0.0.1", port: 0, cf: false, modules: true, script: outputFiles![0]!.text, compatibilityDate: "2026-12-08", d1Databases: ["DB"],
     bindings: {
-      ...(github && own), ORIGIN, RECORD_KEY: b64(recordKey), SETUP_DIGEST: digestOf(SETUP_CODE), SETUP_EXPIRES: String(seconds() + 3600),
+      ...(github && own), ORIGIN, RECORD_KEY: b64(recordKey), SETUP_DIGEST: digestOf(SETUP_CODE), SETUP_EXPIRES: String(seconds() + 3600), ...extra,
     },
     outboundService: github ? outside(github) : async () => new Response(null, { status: 403 }),
   }));
@@ -57,14 +57,15 @@ export async function startSite(github?: FakeGitHub, limited = false) {
   async function call(path: string, options: Options = {}): Promise<Answer> {
     const headers: Record<string, string> = {};
     const method = options.method ?? (options.body === undefined ? "GET" : "POST");
-    if (method === "POST") headers["Content-Type"] = options.type ?? "application/json";
+    const form = options.body instanceof FormData ? new Response(options.body) : null;
+    if (method === "POST") headers["Content-Type"] = options.type ?? form?.headers.get("Content-Type") ?? "application/json";
     const origin = options.origin === undefined && path.startsWith("/api/") ? ORIGIN : options.origin;
     if (origin && method === "POST") headers.Origin = origin;
     if (options.token !== undefined) headers.Authorization = "Bearer " + options.token;
     if (options.cookie) headers.Cookie = options.cookie;
     if (options.address) headers["CF-Connecting-IP"] = options.address;
     if (options.env) headers["x-test-env"] = JSON.stringify(options.env);
-    const body = options.body === undefined ? undefined : typeof options.body === "string" ? options.body : JSON.stringify(options.body);
+    const body = form ? Buffer.from(await form.arrayBuffer()) : options.body === undefined ? undefined : typeof options.body === "string" ? options.body : JSON.stringify(options.body);
     const response = await mf.dispatchFetch(ORIGIN + path, { method, headers, body });
     const text = await response.text();
     return { status: response.status, body: text.startsWith("{") ? JSON.parse(text) : text, headers: response.headers as unknown as Headers };

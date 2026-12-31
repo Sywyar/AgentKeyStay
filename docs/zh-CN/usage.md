@@ -87,6 +87,7 @@ npx agentkeystay end
 
 - 仓库和分支，以及该分支在 GitHub 上的最新提交。一次申请多个仓库时，会逐一列出
 - Agent 能做什么：签名、推送、发布标签或修改工作流
+- 对于 Android 安装包，是哪个应用、哪个版本，由哪次工作流运行构建
 - 授权有效期
 - 来自哪台已配对的电脑，或提示该环境未配对
 - Agent 填写的理由，并标明未经核实
@@ -106,11 +107,12 @@ npx agentkeystay end
 | 临时环境，任何分支 | 每个任务一次 |
 | 空仓库的首个提交 | 每次 |
 | 版本标签 | 每次 |
+| Android 安装包 | 每次 |
 | 推送工作流文件的变更 | 每次 |
 
 在管理页的**规则**里，可以把每项操作设为自动、询问或禁止。一个申请涉及多条规则时，以最严格的为准。
 
-有四项在设为自动后会显示红色标签，因为之后不再有人核对：
+有五项在设为自动后会显示红色标签，因为之后不再有人核对：
 
 | 操作 | 标签 | 含义 |
 | --- | --- | --- |
@@ -118,8 +120,9 @@ npx agentkeystay end
 | 修改工作流 | 能取得仓库机密 | 修改后的工作流运行时可以使用仓库的机密 |
 | 首个提交 | 没有历史可核对 | 服务会签署一个没有已知上游的提交 |
 | 版本标签 | 可能触发发布 | 标签可能让项目自动发布版本 |
+| Android 安装包 | 会更新用户的应用 | 手机会把带有这个签名的安装包当作应用的更新。它的标签仍然必须由服务签过名 |
 
-后三项针对已配对的电脑。临时环境要自动放行这些操作，还需要把它自己的规则也设为自动。
+工作流、首个提交和标签的规则针对已配对的电脑。临时环境要自动放行这些操作，还需要把它自己的规则也设为自动。
 
 - **全部仓库**对所有仓库生效，包括以后添加的。想减少询问，可以在这里把默认分支设为自动。
 - **选择仓库**会列出 GitHub App 能访问的仓库，可以选中任意多个一起设置。这里的设置优先于全部仓库的规则，点**跟随全部仓库**即可取消。
@@ -135,6 +138,56 @@ npx agentkeystay tag v1.4.0
 ```
 
 和提交一样，Agent 会得到给你的链接，你同意后再运行一次同样的命令。随后标签会出现在 GitHub 和本地仓库里。默认使用当前提交，可以用 `--commit` 指定其他提交，用 `--reason` 在审批页附上说明。不能使用 `git tag -s`，因为那样签署的标签没有经过服务检查。
+
+## Android 安装包
+
+可以让 GitHub Actions 申请签署一个 Android 应用的安装包，仓库机密里不用存放密钥。先把密钥放进服务，只需一次。请在可信的终端里亲自运行：
+
+```bash
+npx agentkeystay android release.p12
+```
+
+命令会询问文件口令、应用 ID 和构建这个应用的仓库。密钥放进服务后无法取回，所以**请保留原文件和口令作为备份**。如果服务没了，又没有备份，就再也不能更新这个应用。只支持 RSA 密钥。
+
+然后在版本标签触发的工作流里加上签名任务：
+
+```yaml
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./gradlew assembleRelease
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned
+      - run: npx --yes agentkeystay apk app-release-unsigned.apk app.apk --server https://keys.example.com
+```
+
+- 用 `npx agentkeystay tag` 创建标签。只有服务自己签过的标签，由它触发的运行才能申请签名。
+- 标签要以应用的版本号结尾，例如版本 1.4.0 对应 `v1.4.0` 或 `android-v1.4.0`。
+- 任务最多等你 15 分钟。审批页显示应用、版本和提交，并链接到这次运行。GitHub 会证明是哪次运行在申请，所以没有配对码。
+- 如果同意标签就够了，可以在**规则**里把 **Android 安装包**设为自动。
+- 像上面这样把构建和签名分成两个任务，构建工具就无法申请签名。
+- 应用必须要求 Android 9 或更高版本（`minSdk 28`），并在 GitHub 托管的机器上运行。
+
+安装包本身不离开这次运行，服务只收到它的摘要，以及说明它是什么应用的那几部分内容。
 
 ## 新仓库的首个提交
 
@@ -164,7 +217,7 @@ GitHub App 需要能访问这个新仓库。如果还没有权限，在管理页
 
 用 passkey 登录后可以：
 
-- 查看最近的授权、已签名的提交和标签
+- 查看最近的授权，以及已签名的提交、标签和安装包
 - 撤销授权或移除电脑
 - 修改规则、passkey 和通知设置
 - 一键暂停全部签名
@@ -197,4 +250,5 @@ GitHub App 需要能访问这个新仓库。如果还没有权限，在管理页
 | 分支已变化，推送被拒绝 | 先拉取，再合并或变基。新产生的提交照常自动签名，或在审批后签名 |
 | 父提交未知，拒绝签名 | 先推送之前的本地提交，或从 GitHub 上已有的提交开始 |
 | GitHub 显示 Unverified | 确认公钥添加为 **Signing Key**，并且提交邮箱已验证 |
+| 安装包被拒绝 | 任务日志里会说明原因。标签必须由 `agentkeystay tag` 创建，并以应用的版本号结尾 |
 | 推送工作流文件被拒绝 | 运行 `npx agentkeystay request --workflow`，同意后重新推送。GitHub App 需要有 Workflows 权限 |

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import http from "node:http";
 import { parseArgs } from "node:util";
+import { android } from "./android.ts";
+import { apk } from "./apk.ts";
 import { replaceProgram } from "./connect.ts";
 import { credential } from "./credential.ts";
 import { pair, unpair } from "./pair.ts";
@@ -29,6 +31,10 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     if (replaceProgram()) console.log(text.setup.localUpgraded);
     else if (values.local) throw new Problem(text.sign.notPaired);
   },
+  async android(args) {
+    const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { name: value } });
+    await atTerminal((options: typeof values, terminal, release) => android(positionals, options, terminal, release), values);
+  },
   pair: (args) => pair(parseArgs({ args, options: { server: value, name: value, global: flag } }).values),
   unpair: (args) => unpair(parseArgs({ args, options: { server: value } }).values),
   async request(args) {
@@ -39,6 +45,10 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   async tag(args) {
     const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { commit: value, reason: value } });
     await tag(positionals, values);
+  },
+  async apk(args) {
+    const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { server: value } });
+    await apk(positionals, values);
   },
   async end(args) {
     parseArgs({ args, options: {} });

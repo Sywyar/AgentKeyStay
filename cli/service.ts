@@ -41,12 +41,13 @@ export async function call(server: string, path: string, token: string | null, b
 }
 
 async function callOnce(server: string, path: string, token: string | null, body?: object): Promise<any> {
+  const form = body instanceof FormData;
   const response = await fetch(server + path, {
     method: body ? "POST" : "GET",
     redirect: "error",
     signal: AbortSignal.timeout(20_000),
-    headers: { ...(token && { Authorization: "Bearer " + token }), ...(body && { "Content-Type": "application/json" }) },
-    ...(body && { body: JSON.stringify(body) }),
+    headers: { ...(token && { Authorization: "Bearer " + token }), ...(body && !form && { "Content-Type": "application/json" }) },
+    ...(body && { body: form ? body : JSON.stringify(body) }),
   });
   const answer: any = await response.json();
   if (!response.ok) throw new ServiceError(typeof answer?.error === "string" ? answer.error : "internal_error", typeof answer?.about === "string" ? answer.about : undefined);

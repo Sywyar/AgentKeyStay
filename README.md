@@ -52,7 +52,7 @@ Approval is a web page, so there is no app to install. It shows what the agent w
 | --- | --- |
 | A computer you have paired, working on an ordinary branch | Automatic, recorded in the log |
 | The default branch, or a temporary cloud environment | Once per task, then any number of commits |
-| Version tags, workflow changes, the first commit of an empty repository | Every time |
+| Version tags, Android packages, workflow changes, the first commit of an empty repository | Every time |
 
 You can set each of these to automatic, ask or never, for all repositories at once or for the ones you select. A short label shows what you give up when you make a sensitive one automatic. Pairing a computer and changing a rule always need your passkey.
 
@@ -91,6 +91,7 @@ The [security model](docs/security.md) explains each of these.
 | | |
 | --- | --- |
 | Signatures | SSH signatures with an Ed25519 key, for commits and annotated tags |
+| Android | Packages of one app, built by GitHub Actions and signed with your RSA key, for Android 9 and later |
 | Repositories | GitHub repositories owned by your personal account |
 | Owners | One person per deployment |
 | Browsers | Current Chrome, Edge, Firefox and Safari |
@@ -100,7 +101,7 @@ The [security model](docs/security.md) explains each of these.
 | Document | Contents |
 | --- | --- |
 | [Getting started](docs/getting-started.md) | Requirements, setup, updating and removal |
-| [Usage](docs/usage.md) | Pairing, daily work, approvals, notifications and troubleshooting |
+| [Usage](docs/usage.md) | Pairing, daily work, approvals, Android packages, notifications and troubleshooting |
 | [Security model](docs/security.md) | What is protected, what is not, and what to do when something goes wrong |
 | [Architecture](docs/architecture.md) | Components, request flow, stored data and open questions |
 | [Design guide](docs/design.md) | Positioning, colours, wording and page rules |

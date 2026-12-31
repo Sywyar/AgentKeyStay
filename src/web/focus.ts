@@ -1,6 +1,6 @@
 import { subjectsOf } from "../core/grants.ts";
 import { modeOf } from "../core/rules.ts";
-import type { AccessRequest, Language, Pairing, Rules } from "../core/types.ts";
+import type { AccessRequest, AppBuild, Language, Pairing, Rules } from "../core/types.ts";
 import { html, type Html } from "./html.ts";
 import { icon, type Icon } from "./icons.ts";
 import { asset, focusPage, line, modeChip, status, tag, type Page, type Tone } from "./layout.ts";
@@ -12,30 +12,45 @@ const intent = (value: object) => JSON.stringify(value);
 const codeBlock = (code: string, question: string) => html`<p class="label">${question}</p>
 <p class="code" aria-label="${code.split("").join(" ")}">${code}</p>`;
 
+/** GitHub has confirmed who asks, so there is no code to compare. The version is what the owner recognizes. */
+const appBlock = ({ id, version, build }: AppBuild) => html`<p class="label">${id}</p>
+<p class="code version">${version} <small>(${build})</small></p>`;
+
 const fact = (shape: Icon, label: string, value: Html | string) => html`<div><dt title="${label}">${icon(shape)}<span class="sr">${label}</span></dt><dd>${value}</dd></div>`;
 
 export const requestTone = (r: Pick<AccessRequest, "type" | "subject">): Tone =>
   r.type !== "git.branch" || r.subject.permissions.includes("workflow") ? "risk" : "waiting";
 
 function requestTitle(r: AccessRequest, t: Text) {
+  if (r.type === "android.package") return t.request.title.package;
   if (r.type === "git.tag") return t.request.title.tag;
   if (r.type === "git.initial") return t.request.title.initial;
   if (r.subject.permissions.includes("workflow")) return t.request.title.workflow;
   return r.others ? t.request.title.several : t.request.title.branch;
 }
 
-const sender = (r: AccessRequest, { request: q }: Text) =>
-  fact(r.deviceId ? "computer" : "cloud", q.from, html`<b>${r.client}</b> <span class="chip ${r.deviceId ? "" : "chip-flag"}">${r.deviceId ? q.paired : q.unpaired}</span>`);
+/** Where a request comes from. */
+export const source = ({ deviceId, run }: Pick<AccessRequest, "deviceId" | "run">): Icon => (run ? "workflow" : deviceId ? "computer" : "cloud");
+
+const sender = (r: AccessRequest, { request: q }: Text) => r.run
+  ? fact("workflow", q.from, html`<a href="https://github.com/${r.subject.repository}/actions/runs/${r.run}" target="_blank" rel="noopener">${r.client}</a>`)
+  : fact(r.deviceId ? "computer" : "cloud", q.from, html`<b>${r.client}</b> <span class="chip ${r.deviceId ? "" : "chip-flag"}">${r.deviceId ? q.paired : q.unpaired}</span>`);
 
 function facts(r: AccessRequest, t: Text, lang: Language, signedIn: boolean, signed = 0): Html {
   const { subject: s } = r;
   const q = t.request;
   // Anyone can send a request without a paired computer and open its page. Commit details come from
   // GitHub, so they are for the owner only.
-  const known = signedIn || r.deviceId !== null;
+  const known = signedIn || r.deviceId !== null || r.run !== undefined;
   const latest = !known && r.type !== "git.initial"
     ? html`<a href="/?next=/r/${r.id}">${q.signInToSee}</a>`
     : s.head ? html`<code>${s.head.slice(0, 7)}</code> ${s.headTitle ?? ""}` : r.type === "git.initial" ? q.empty : q.newBranch;
+  if (s.app) return html`<dl class="facts">
+${fact("repository", q.repository, html`<b>${s.repository}</b>`)}
+${fact("tag", q.tag, html`<b>${s.tag}</b>`)}
+${fact("commit", q.pointsTo, latest)}
+${sender(r, t)}
+</dl>`;
   const all = subjectsOf(r);
   if (all.length > 1)
     return html`<dl class="facts">
@@ -65,15 +80,15 @@ type Power = [shape: Icon, label: string, state: "on" | "hot" | "off"];
 function powers({ type, subject: { permissions } }: AccessRequest, t: Text): Html {
   const q = t.request;
   const has = (p: "sign" | "push" | "workflow") => permissions.includes(p);
-  const list: Power[] = type === "git.tag"
-    ? [["tag", q.powers.tag!, "on"], ["release", q.release, "hot"]]
+  const list: Power[] = type === "android.package" ? [["sign", q.powers.package!, "on"], ["phone", q.update, "hot"]]
+    : type === "git.tag" ? [["tag", q.powers.tag!, "on"], ["release", q.release, "hot"]]
     : [
         ["sign", type === "git.initial" ? q.signOnce : q.powers.sign!, has("sign") ? "on" : "off"],
         ["push", q.powers.push!, has("push") ? "on" : "off"],
         ["workflow", q.powers.workflow!, has("workflow") ? "hot" : "off"],
         ...(has("workflow") ? [["key", q.secrets, "hot"] satisfies Power] : []),
       ];
-  return html`<h2>${q.can}</h2><ul class="powers">${list.map(([shape, label, state]) => html`<li class="${state}">${icon(shape)}${state === "off" ? html`<span class="sr">${q.cannot} </span><s>${label}</s>` : label}</li>`)}</ul>`;
+  return html`<h2>${type === "android.package" ? q.allows : q.can}</h2><ul class="powers">${list.map(([shape, label, state]) => html`<li class="${state}">${icon(shape)}${state === "off" ? html`<span class="sr">${q.cannot} </span><s>${label}</s>` : label}</li>`)}</ul>`;
 }
 
 /** Taking something back needs no passkey check of its own, only a signed-in owner. */
@@ -90,7 +105,7 @@ export function requestPage(page: Page, r: AccessRequest | null, paused: boolean
   if (!r) return messagePage(page, "closed", q.missing);
 
   if (r.status !== "pending") {
-    const title = outcome && !outcome.live ? q.ended : q[r.status];
+    const title = outcome && !outcome.live ? q.ended : !r.subject.app ? q[r.status] : { approved: q.packageApproved, rejected: q.rejected, expired: q.rerun }[r.status];
     return focusPage(page, title, tag(outcome?.live ? "done" : "closed", html`<h1>${title}</h1>`,
       html`${facts(r, t, page.lang, signedIn, outcome?.signed)}
 ${outcome?.live && undo(q.undo, `/api/grants/${r.id}/revoke`, signedIn)}
@@ -99,7 +114,7 @@ ${r.status !== "expired" && closing(t)}`));
   }
 
   const title = requestTitle(r, t);
-  return focusPage(page, title, tag(requestTone(r), html`<h1>${title}</h1>${codeBlock(r.code, r.deviceId ? q.compare : q.compareUnpaired)}`,
+  return focusPage(page, title, tag(requestTone(r), html`<h1>${title}</h1>${r.subject.app ? appBlock(r.subject.app) : codeBlock(r.code, r.deviceId ? q.compare : q.compareUnpaired)}`,
     html`${facts(r, t, page.lang, signedIn)}
 ${powers(r, t)}
 ${r.reason && html`<h2>${q.reason} <span class="chip">${q.unverified}</span></h2><blockquote>${r.reason}</blockquote>`}
