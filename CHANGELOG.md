@@ -2,6 +2,12 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases use [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `git keystay wait`, which ends as soon as the owner has answered a request. Agents run it in the background and go on by themselves after an approval
+
 ## [0.1.0] - 2026-12-31
 
 ### Added

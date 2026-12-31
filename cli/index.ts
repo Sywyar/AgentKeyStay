@@ -7,7 +7,7 @@ import { replaceProgram } from "./connect.ts";
 import { credential } from "./credential.ts";
 import { handoff } from "./handoff.ts";
 import { pair, unpair } from "./pair.ts";
-import { end, request } from "./request.ts";
+import { end, request, wait } from "./request.ts";
 import { Problem, ServiceError } from "./service.ts";
 import { loadRelease, setup, upgrade } from "./setup.ts";
 import { actAsSshKeygen } from "./sign.ts";
@@ -50,6 +50,7 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     const { positionals, values } = parseArgs({ args, allowPositionals: true, options });
     await request(positionals, values);
   },
+  wait: (args) => wait(parseArgs({ args, allowPositionals: true, options: {} }).positionals),
   async tag(args) {
     const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { commit: value, reason: value } });
     await tag(positionals, values);

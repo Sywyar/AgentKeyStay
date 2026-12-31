@@ -66,11 +66,16 @@ async function callOnce(server: string, path: string, token: string | null, body
   return answer;
 }
 
-/** Asks every two seconds until the owner has decided. */
+/** Asks every two seconds until the owner has decided. A network that is gone for a minute does not end the wait. */
 export async function decision(server: string, path: string, token: string): Promise<string> {
-  for (;;) {
-    const { status } = await call(server, path, token);
-    if (status !== "pending") return status;
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-  }
+  for (let lost = 0; ; )
+    try {
+      const { status } = await call(server, path, token);
+      if (status !== "pending") return status;
+      lost = 0;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    } catch (error) {
+      if (error instanceof ServiceError || ++lost > 20) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
 }

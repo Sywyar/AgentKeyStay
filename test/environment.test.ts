@@ -224,7 +224,10 @@ type Place = Awaited<ReturnType<typeof elsewhere>>;
 async function approved(place: Place, ...args: string[]) {
   const asked = await place.cli(...args);
   assert.match(asked.err, /Pairing code/, asked.out + asked.err);
+  // The short form is set up only after the first approval, and only in the repository.
+  if (args[0] === "request") assert.ok(asked.err.includes(`: npx --yes agentkeystay wait ${linkIn(asked.err).code}`), asked.err);
   await approve(asked.err);
+  assert.match((await place.cli("wait", linkIn(asked.err).code)).out, /Approved\. Now run/);
   const { code, out, err } = await place.cli(...args);
   assert.equal(code, 0, err);
   return { asked: asked.err, out };

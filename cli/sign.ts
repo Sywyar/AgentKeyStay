@@ -50,8 +50,9 @@ export async function ask(targets: Target[], permissions: string[], reason: stri
 /**
  * Returns once the grant can be used. At a terminal it waits. Otherwise it stops at once, because Git shows
  * the output of this program only after it has ended, and an agent has to pass the link on.
+ * `outside` means that the command was not started in the repository, where a short form set up only there is unknown.
  */
-export async function approval(targets: Target[], ticket: Ticket): Promise<Ticket> {
+export async function approval(targets: Target[], ticket: Ticket, outside = false): Promise<Ticket> {
   const { server, type } = targets[0]!;
   const again = type === "git.tag" || type === "handoff" ? text.again : text.sign.again;
   const path = "/v1/requests/" + ticket.id;
@@ -62,7 +63,10 @@ export async function approval(targets: Target[], ticket: Ticket): Promise<Ticke
     : text.sign.needed(target.branch, target.repository, ticket.permissions.includes("push")));
   const link = `${needed.join("\n")}\n${text.link(ticket.url, ticket.code)}`;
   if (status === "pending") {
-    if (!process.stdout.isTTY) throw new Problem(link + again);
+    if (!process.stdout.isTTY) {
+      const short = gitText("config", ...(outside ? ["--global"] : []), "alias.keystay");
+      throw new Problem(`${link}${again}\n${text.wait.how(`${short ? "git keystay" : "npx --yes agentkeystay"} wait ${ticket.code}`)}`);
+    }
     process.stdout.write(`AgentKeyStay: ${link}${text.waiting}\n`);
     status = await decision(server.url, path, ticket.token);
   }

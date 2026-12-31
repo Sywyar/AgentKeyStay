@@ -37,6 +37,12 @@ agentkeystay request [FOLDER...] --server ADDRESS [--repo OWNER/NAME] [--branch 
   that are not paired. With --push, git push also works, with --workflow it may change
   workflow files, and with --handoff the grant also covers the handoff.
 
+agentkeystay wait CODE
+
+  Ends as soon as the owner has answered the request with this pairing code. Made for
+  agents: after a command has shown a link, run this in the background, and run that
+  command again when it ends.
+
 agentkeystay tag NAME [--commit COMMIT] [--reason TEXT]
 
   Asks the owner for a signed tag and publishes it on GitHub. Without --commit, it is
@@ -129,6 +135,12 @@ agentkeystay apk UNSIGNED.apk SIGNED.apk --server ADDRESS
   link: (url: string, code: string) => `  Open:         ${url}\n  Pairing code: ${code}\n`,
   again: "After it is approved, run the same command again.",
   waiting: "Waiting for your answer...",
+  wait: {
+    how: (command: string) => `To hear of the decision at once, run this in the background: ${command}`,
+    oneCode: "Add the pairing code of the request: git keystay wait ABC-DEF",
+    unknown: (code: string) => `This computer has no request with the code ${code}. It may have been used already.`,
+    approved: "Approved. Now run the command that asked for it again.",
+  },
   noAddress: "Add the address of the service to the command: --server https://keys.example.com",
 
   pair: {
@@ -339,6 +351,11 @@ agentkeystay request [文件夹...] --server 地址 [--repo 所有者/仓库名]
   加上 --push 后也能使用 git push，加上 --workflow 则可以推送对工作流文件的改动，
   加上 --handoff 则同时可以读写交接。
 
+agentkeystay wait 配对码
+
+  等到所有者答复了这个配对码的申请，就立即结束。供 Agent 使用：命令给出链接后，
+  在后台运行它，结束后再重新运行原来的命令。
+
 agentkeystay tag 名称 [--commit 提交] [--reason 理由]
 
   向所有者申请一个签名标签，并发布到 GitHub。
@@ -430,6 +447,12 @@ agentkeystay apk 未签名.apk 已签名.apk --server 地址
   link: (url, code) => `  打开：  ${url}\n  配对码：${code}\n`,
   again: "同意后重新运行同样的命令即可。",
   waiting: "正在等待你的答复...",
+  wait: {
+    how: (command) => `想在做出决定后立即得知，请在后台运行：${command}`,
+    oneCode: "请写上申请的配对码：git keystay wait ABC-DEF",
+    unknown: (code) => `这台电脑上没有配对码为 ${code} 的申请，可能已经用过了。`,
+    approved: "已同意，现在重新运行刚才的命令。",
+  },
   noAddress: "请在命令里加上服务的地址：--server https://keys.example.com",
 
   pair: {

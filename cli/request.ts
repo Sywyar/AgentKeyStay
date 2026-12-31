@@ -5,7 +5,7 @@ import { LIMITS } from "../src/core/types.ts";
 import { connect, credentialHelper, explainIdentity } from "./connect.ts";
 import { chosenService, currentBranch, currentRemote, currentRepository, enter, gitText, isRepository, pushAddress } from "./git.ts";
 import { readSigner } from "./pair.ts";
-import { call, Problem, ServiceError } from "./service.ts";
+import { call, decision, Problem, ServiceError } from "./service.ts";
 import { approval, ask, keyOf, over, usual, type BranchTarget } from "./sign.ts";
 import { dropTicket, loadServer, loadTicket, loadTickets, type Server, type Ticket } from "./store.ts";
 import { text } from "./text.ts";
@@ -26,7 +26,7 @@ async function secondsLeft(targets: BranchTarget[], permissions: string[]): Prom
   const left = new Map<BranchTarget, number>();
   for (const { ticket, members } of shared.values())
     try {
-      const { id, token } = ticket.waiting ? await approval(members, ticket) : ticket;
+      const { id, token } = ticket.waiting ? await approval(members, ticket, true) : ticket;
       const { grant } = await call(members[0]!.server.url, "/v1/requests/" + id, token);
       for (const target of members) {
         if (grant) left.set(target, grant.expiresAt - Date.now() / 1000);
@@ -83,7 +83,7 @@ export async function request(names: string[], options: Options): Promise<void> 
   if (missing.length > LIMITS.targets) throw new Problem(text.request.tooMany(LIMITS.targets));
   if (missing.length) {
     const ticket = await ask(missing, [...wanted], options.reason ?? "", hours * 3600);
-    if (ticket.waiting) await approval(missing, ticket);
+    if (ticket.waiting) await approval(missing, ticket, true);
     left = await secondsLeft(all, permissions);
   }
   if (left.size < all.length) throw new Problem(text.sign.expired);
@@ -110,6 +110,23 @@ export async function request(names: string[], options: Options): Promise<void> 
     explainIdentity(ready, false);
   }
   console.log(text.request.finish);
+}
+
+/** Ends when the owner has decided. An agent runs this in the background, so nobody has to tell it. */
+export async function wait(codes: string[]): Promise<void> {
+  const [given] = codes;
+  if (!given || codes.length > 1) throw new Problem(text.wait.oneCode);
+  const code = given.toUpperCase();
+  const ticket = loadTickets().find((one) => one.code === code);
+  if (!ticket) throw new Problem(text.wait.unknown(code));
+  console.log(text.waiting);
+  // What to do with the answer is up to the command that asked. It finds the same request again.
+  const status = await decision(ticket.key[0]!, "/v1/requests/" + ticket.id, ticket.token).catch((error) => {
+    if (error instanceof ServiceError && over.has(error.code)) return "expired";
+    throw error;
+  });
+  if (status !== "approved") throw new Problem(status === "rejected" ? text.sign.rejected : text.sign.expired);
+  console.log(text.wait.approved);
 }
 
 /** Ends every grant that this computer holds for the current repository, also for others that it was given for. */

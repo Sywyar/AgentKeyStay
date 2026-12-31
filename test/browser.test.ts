@@ -439,7 +439,8 @@ test("the page after the approval at Cloudflare closes itself where the browser 
         const back = `${searchParams.get("redirect_uri")}?error=access_denied&state=${searchParams.get("state")}`;
         tab = await browser.page(before ?? back);
         if (before) {
-          await tab.until("document.readyState === 'complete'");
+          // Leaving a page before it has loaded would put the next one in its place in the history.
+          await tab.until(`location.origin === ${JSON.stringify(service.origin)} && performance.getEntriesByType("navigation")[0]?.loadEventEnd > 0`);
           await tab.cdp("Page.navigate", { url: back });
         }
         return other;

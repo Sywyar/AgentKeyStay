@@ -53,7 +53,7 @@ git push
 ```
 
 - **Ordinary branch**: the first commit gets a one-hour grant automatically. Later commits reuse it, and a new one is issued when it expires.
-- **Default branch**: the first commit needs your approval. At a terminal, Git waits for your answer. When an agent runs Git, the commit stops at once and shows the link. After you approve, the agent runs the same command again, and later commits on that branch continue without asking until the grant ends.
+- **Default branch**: the first commit needs your approval. At a terminal, Git waits for your answer. When an agent runs Git, the commit stops at once and shows the link. After you approve, the agent [goes on](#when-an-agent-waits-for-you), and later commits on that branch continue without asking until the grant ends.
 - **Merge, rebase, amend and cherry-pick**: each new commit is signed. Merges may have two parents.
 - **New branch**: create it locally as usual. It does not have to exist on GitHub first.
 
@@ -65,6 +65,16 @@ Commits in which neither of them is you are left alone. Git creates them without
 
 If signing fails, Git does not create the commit. Your staged changes stay where they are, and you can run the same command again.
 
+### When an agent waits for you
+
+A command that needs your approval shows the agent a link, a pairing code and one more command:
+
+```bash
+git keystay wait 7KM-4QX
+```
+
+It ends as soon as you have decided. An agent that can run commands in the background starts it after it has sent you the link. It then hears of your approval, runs the first command again and goes on, without a message from you. If you reject the request, it stops. The [skill](#tell-your-agents) tells agents to do this. If yours cannot, tell it when you have approved.
+
 ## Temporary cloud environments
 
 An environment that will be thrown away should not be paired. The agent asks for a grant for one task instead. It runs this in the folder that contains the repository, here called `project`:
@@ -73,7 +83,7 @@ An environment that will be thrown away should not be paired. The agent asks for
 npx agentkeystay request project --server https://keys.example.com
 ```
 
-The command stops with a link and a pairing code for you. After you approve, the agent runs the same command again and then uses Git as usual. At a terminal, the command waits for your answer instead.
+The command stops with a link and a pairing code for you. After you approve, the agent [runs the same command again](#when-an-agent-waits-for-you) and then uses Git as usual. At a terminal, the command waits for your answer instead.
 
 - The repository and the branch are read from Git. If they are not the right ones there, add `--repo your-name/project` or `--branch fix/login`.
 - The grant lasts one hour. For longer tasks, add `--hours` with up to 24.
@@ -348,6 +358,7 @@ Grants, old versions and records end by themselves. These things do not:
 | `pair` | Pair this computer and set up signing, with `--global` for all repositories or with the names of folders | You |
 | `unpair` | End the access of this computer and restore the Git settings | You |
 | `request` | Ask for signing in a temporary environment, with `--push`, `--workflow` and `--handoff` if needed | Agent |
+| `wait` | End as soon as you have answered a request, so that the agent goes on by itself | Agent |
 | `end` | End the grants of the repository | Agent |
 | `tag` | Publish a signed tag | Agent |
 | `handoff` | Read and save handoffs | Agent |

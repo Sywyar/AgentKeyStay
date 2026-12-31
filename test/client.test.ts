@@ -117,6 +117,55 @@ test("at a terminal the commit waits for the answer", { skip: process.platform !
   assert.ok(await trusted());
 });
 
+test("an agent hears of the decision without being told", async () => {
+  const ask = async (title: string) => {
+    await endGrants("main");
+    await change("waited", title);
+    const { err } = await git("commit", "-m", title);
+    const command = /run this in the background: git (keystay wait [A-Z2-9]{3}-[A-Z2-9]{3})$/m.exec(err)?.[1];
+    assert.ok(command, err);
+    return { err, command: command.split(" ") };
+  };
+  const first = await ask("Approved later");
+  const { ended, text } = await waiting("git", first.command);
+  await approve(first.err);
+  assert.equal(await ended, 0, text());
+  assert.match(text(), /Approved\. Now run the command that asked for it again\./);
+  assert.doesNotMatch(text(), /aks_/);
+  await ok("commit", "-m", "Approved later");
+  assert.ok(await trusted());
+
+  // The answer can also come before anyone waits for it.
+  const second = await ask("Rejected");
+  await post(`/api/requests/${linkIn(second.err).id}/reject`, {});
+  const rejected = await git(...second.command);
+  assert.equal(rejected.code, 1);
+  assert.match(rejected.err, /was rejected\. Ask the owner/);
+  assert.match((await git("commit", "-m", "Rejected")).err, /was rejected/);
+  assert.match((await git(...second.command)).err, /no request with the code [A-Z2-9-]{7}\. It may have been used already/);
+  assert.match((await git("keystay", "wait")).err, /Add the pairing code/);
+  await ok("reset", "-q", "--hard");
+});
+
+test("waiting goes on when the network is gone for a moment", async (t) => {
+  let asked = 0;
+  const server = createServer((req, res) => {
+    assert.deepEqual([req.url, req.headers.authorization], ["/v1/requests/x", "Bearer secret"]);
+    asked++;
+    if (asked > 1 && asked < 6) return void res.destroy();
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ status: asked < 6 ? "pending" : "expired" }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const file = join(home, "config", "agentkeystay", "grants", "waiting.json");
+  t.after(() => Promise.all([server.close(), rm(file)]));
+  const origin = `http://localhost:${(server.address() as AddressInfo).port}`;
+  await writeFile(file, JSON.stringify({ id: "x", token: "secret", url: origin, code: "ABC-DEF", permissions: ["sign"], waiting: true, key: [origin, "lin/a-new-project", "main", "git.branch"] }));
+  const { code, err } = await git("keystay", "wait", "abc-def");
+  assert.equal(code, 1);
+  assert.match(err, /The request expired\. Run the same command again/);
+  assert.equal(asked, 6);
+});
+
 test("mistakes are explained and nothing is committed", async () => {
   await ok("switch", "-q", "fix/login");
   const head = await ok("rev-parse", "HEAD");

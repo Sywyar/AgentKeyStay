@@ -81,9 +81,11 @@ Use `git commit` and `git push` as usual. Git signs by itself.
 
 If a command stops and shows an approval link:
 
-1. Show the user the link and the pairing code, if there is one. Say what it is for.
-2. Wait. Do not open the link yourself and do not try another way.
-3. After the user approves, run exactly the same command again.
+1. Show the user the link and the pairing code. Say what it is for.
+2. Run `git keystay wait CODE` with that pairing code, in the background if you can. It ends as soon as the user has decided, so nobody has to tell you. A request waits for 15 minutes.
+3. When it says that the request is approved, run exactly the same command again and go on. If the request was rejected, stop and ask the user.
+
+Do not open the link yourself, and do not try another way. If you cannot run anything in the background, make sure that the user has seen the link first, then run it with a long time limit, or wait until the user tells you.
 
 If signing fails, no commit is created and the staged changes stay. Tell the user what the message says. Never use `--no-gpg-sign`, and never change the Git identity or the signing settings to get around it.
 
@@ -105,7 +107,7 @@ An environment that is thrown away afterwards is not paired. Ask once, for every
 npx --yes agentkeystay request FOLDER --server ADDRESS --push --handoff
 ```
 
-Show the user the link and the code, wait, and run the same command again. Then go to the repository, where Git works as usual. Add `--workflow` instead of `--push` only if you have to change files in `.github/workflows`. When everything is pushed and the handoff is saved, run `git keystay end`.
+Show the user the link and the code, run `npx --yes agentkeystay wait CODE` as described under [Commits](#commits), and run the same command again. Then go to the repository, where Git works as usual. Add `--workflow` instead of `--push` only if you have to change files in `.github/workflows`. When everything is pushed and the handoff is saved, run `git keystay end`.
 
 ## What only the user does
 
@@ -115,7 +117,7 @@ Leave these to the user, even if a command suggests them: `setup`, `upgrade`, `p
 
 | Cause | What to do |
 | --- | --- |
-| `keystay` is not a Git command, or the program prints its help | It is older than this text. Ask the user to run `npx agentkeystay@latest upgrade --local`, and go on without that command |
+| `keystay` is not a Git command, or the program prints its help, for example after `wait` | It is older than this text. Ask the user to run `npx agentkeystay@latest upgrade --local`, and go on without that command |
 | A command names an address that the user did not give you | Stop. Show it to the user and ask, and do not add it with `--server` yourself |
 | The repository is not available | The user can give the GitHub App access to it. Until then, work without the handoff and say so |
 | Signing is paused, or a rule does not allow it | Stop and tell the user. Do not look for a way around it |
