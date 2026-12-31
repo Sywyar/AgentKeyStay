@@ -30,14 +30,21 @@ const cipher = (iv: Uint8Array, { appId, clientId, slug, owner }: Omit<Connectio
 
 export const isConnected = async (env: Env): Promise<boolean> => (await read(env, "connection", "main")) !== null;
 
+// Signing the token takes longer than anything else in a request, so it is used again while this instance
+// lives. It never leaves the memory, and it belongs to exactly one stored connection.
+let recent: { connection: string; token: string; expiresAt: number } | undefined;
+
 /** The app and a token that speaks for it. */
 export async function loadApp(env: Env): Promise<{ app: Connection; token: string }> {
-  const app = (await read<Connection>(env, "connection", "main"))?.value;
-  if (!app) throw new Refused(503, "github_not_connected");
+  const connection = await read<Connection>(env, "connection", "main");
+  if (!connection) throw new Refused(503, "github_not_connected");
+  const app = connection.value;
+  if (recent?.connection === connection.mac && recent.expiresAt > now() + 60) return { app, token: recent.token };
   const key = await vault(env);
   const pem = await crypto.subtle.decrypt(cipher(decode(app.iv)!, app), key, decode(app.key)!).catch(() => null);
   if (!pem) throw new Refused(503, "github_not_connected"); // VAULT_KEY was replaced.
-  return { app, token: await appToken(app.clientId, new TextDecoder().decode(pem)) };
+  recent = { connection: connection.mac, ...(await appToken(app.clientId, new TextDecoder().decode(pem))) };
+  return { app, token: recent.token };
 }
 
 const STATE_LIFETIME = 3600; // GitHub accepts the code for one hour.

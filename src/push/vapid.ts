@@ -6,11 +6,18 @@ export type VapidKey = { publicKey: string; privateKey: CryptoKey };
 
 const LIFETIME = 12 * 3600;
 
-/** Null when notifications are off or the key cannot be used. */
-export async function loadKey(env: Env): Promise<VapidKey | null> {
-  if (!env.PUSH_KEY) return null;
+let loaded: { secret: string; key: VapidKey | null } | undefined;
+
+/** Null when notifications are off or the key cannot be used. Every management page asks for it, so it is read once. */
+export async function loadKey({ PUSH_KEY: secret }: Env): Promise<VapidKey | null> {
+  if (!secret) return null;
+  if (loaded?.secret !== secret) loaded = { secret, key: await readKey(secret) };
+  return loaded.key;
+}
+
+async function readKey(secret: string): Promise<VapidKey | null> {
   try {
-    const { kty, crv, x, y, d } = JSON.parse(env.PUSH_KEY) as JsonWebKey;
+    const { kty, crv, x, y, d } = JSON.parse(secret) as JsonWebKey;
     const publicX = decode(x);
     const publicY = decode(y);
     if (publicX?.length !== 32 || publicY?.length !== 32 || !d) return null;

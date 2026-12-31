@@ -47,11 +47,14 @@ export async function importAppKey(pem: string): Promise<CryptoKey> {
   return crypto.subtle.importKey("pkcs8", pkcs8, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
 }
 
-/** Proves to GitHub that this is the app. Valid for a few minutes. */
-export async function appToken(clientId: string, pem: string): Promise<string> {
+const APP_TOKEN_LIFETIME = 540; // GitHub allows 10 minutes.
+
+/** Proves to GitHub that this is the app. */
+export async function appToken(clientId: string, pem: string): Promise<{ token: string; expiresAt: number }> {
   const at = now();
+  const expiresAt = at + APP_TOKEN_LIFETIME;
   const part = (value: object) => encode(utf8(JSON.stringify(value)));
-  const text = `${part({ alg: "RS256", typ: "JWT" })}.${part({ iss: clientId, iat: at - 60, exp: at + 300 })}`;
+  const text = `${part({ alg: "RS256", typ: "JWT" })}.${part({ iss: clientId, iat: at - 60, exp: expiresAt })}`;
   const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", await importAppKey(pem), utf8(text));
-  return `${text}.${encode(new Uint8Array(signature))}`;
+  return { token: `${text}.${encode(new Uint8Array(signature))}`, expiresAt };
 }

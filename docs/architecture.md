@@ -120,6 +120,6 @@ The Worker sees only the commit itself. When a merge brings in local commits tha
 
 ## Open questions
 
-- **Free plan.** The plan allows 10 ms of CPU time per request. In a first trial on that plan, most requests took 1 to 5 ms, but passkey checks, signing and requests that ask GitHub took 7 to 40 ms. None was stopped, but they have to become faster to fit the limit.
+- **Free plan.** The plan allows 10 ms of CPU time per request. In trials on that plan, most requests took 1 to 5 ms, but some that check a passkey, sign or ask GitHub took more than 10 ms, at most 40 ms. None was stopped. Since then, the token that identifies the app to GitHub is kept in memory for a few minutes, because signing it was the most expensive step. The first request after a pause still has to sign it.
 - **Organization repositories.** The data model separates the signer from the repository owner, but the rules for shared repositories are undecided.
 - **Independent log.** Copying the log to a place outside the Cloudflare account would help after an account is compromised.

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../scripts/fake-github.ts";
 import { signer } from "../scripts/dev.mjs";
+import { loadApp } from "../src/git/connection.ts";
 import { objectId, withSignature } from "../src/git/object.ts";
 import { keyLine, verifyMessage } from "../src/git/ssh.ts";
 import { b64, type Authenticator } from "./helpers/authenticator.ts";
@@ -116,6 +117,41 @@ test("an app with other permissions is not accepted", async () => {
     site.refused(await connect(github.createApp(JSON.stringify(other)), state), 403, "unexpected_app");
   }
   assert.equal(await site.row("connection", "main"), null);
+});
+
+test("the proof for GitHub is made once and not used for another app", async () => {
+  const proofs = new Set<string>();
+  const used = async () => {
+    github.proofs.length = 0;
+    await grant();
+    assert.ok(github.proofs.length > 0);
+    for (const proof of github.proofs) proofs.add(proof);
+    return proofs.size;
+  };
+  assert.equal(await used(), 1);
+  assert.equal(await used(), 1);
+  const { results } = await site.db.prepare("SELECT body FROM records").all<{ body: string }>();
+  for (const proof of proofs) assert.ok(!results.some(({ body }) => body.includes(proof)), "it is not stored");
+
+  // Another app needs its own, and without one nothing goes to GitHub.
+  site.accepted(await site.call("/api/github/disconnect", { cookie, body: {} }));
+  github.calls.length = 0;
+  site.refused((await ask()).answer, 503, "github_not_connected");
+  assert.deepEqual(github.calls, []);
+  const { state, withWorkflows } = await form();
+  site.accepted(await connect(github.createApp(withWorkflows), state));
+  assert.equal(await used(), 2);
+});
+
+test("the proof for GitHub is replaced before it expires", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const proof = async () => (await loadApp(site.env)).token;
+  const first = await proof();
+  t.mock.timers.tick(470_000);
+  assert.equal(await proof(), first);
+  t.mock.timers.tick(20_000);
+  const { exp } = JSON.parse(Buffer.from((await proof()).split(".")[1]!, "base64url").toString());
+  assert.equal(exp, seconds() + 540);
 });
 
 test("the app's key is stored encrypted and tied to its record", async () => {

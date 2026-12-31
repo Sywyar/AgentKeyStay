@@ -33,6 +33,8 @@ export function fakeGitHub() {
   const signingKeys: string[] = [];
   const loginKeys: string[] = [];
   const calls: string[] = [];
+  /** What the service sent to prove that it is the app. */
+  const proofs: string[] = [];
   const state = {
     app: null as App | null,
     installation: { all: false, suspended: false, permissions: null as Record<string, string> | null, installed: true },
@@ -92,6 +94,7 @@ export function fakeGitHub() {
   }
 
   function speaksForApp(token: string): boolean {
+    proofs.push(token);
     const [header, body, signature] = token.split(".");
     if (!state.app || !signature) return false;
     const { iss, iat, exp } = JSON.parse(Buffer.from(body!, "base64url").toString());
@@ -217,7 +220,7 @@ export function fakeGitHub() {
     return answer(404, { message: "Not Found" });
   }
 
-  return { owner, repositories, tokens, tagObjects, signingKeys, loginKeys, calls, state, addRepository, addCommit, receive, createApp, handle };
+  return { owner, repositories, tokens, tagObjects, signingKeys, loginKeys, calls, proofs, state, addRepository, addCommit, receive, createApp, handle };
 }
 
 export type FakeGitHub = ReturnType<typeof fakeGitHub>;
