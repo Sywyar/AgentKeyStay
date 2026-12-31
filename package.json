@@ -1,6 +1,6 @@
 {
   "name": "agentkeystay",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Let coding agents use your signing key without ever holding it.",
   "license": "Apache-2.0",
   "keywords": ["git", "commit-signing", "signed-commits", "ssh-signature", "passkey", "webauthn", "ai-agents", "cloudflare-workers", "github-app", "android-signing"],

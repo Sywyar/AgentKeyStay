@@ -2,11 +2,15 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases use [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.1] - 2026-12-31
 
 ### Added
 
 - `git keystay wait`, which ends as soon as the owner has answered a request. Agents run it in the background and go on by themselves after an approval
+
+### Changed
+
+- Waiting for an approval or a pairing goes on when the network is gone for a moment
 
 ## [0.1.0] - 2026-12-31
 
