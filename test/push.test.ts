@@ -243,21 +243,20 @@ test("one broken subscription does not affect the others", async () => {
 });
 
 test("gives up after 8 seconds and sends in parallel", async (t) => {
-  const real = AbortSignal.timeout.bind(AbortSignal);
-  const timeout = t.mock.method(AbortSignal, "timeout", () => real(50));
+  const late = new AbortController();
+  const timeout = t.mock.method(AbortSignal, "timeout", () => late.signal);
   let open = 0;
+  let allOpen = () => {};
+  const opened = new Promise<void>((resolve) => (allOpen = resolve));
   const fetch = ((_: string, { signal }: { signal: AbortSignal }) =>
     new Promise((_, reject) => {
-      open++;
       signal.addEventListener("abort", () => reject(signal.reason));
+      if (++open === 3) allOpen();
     })) as unknown as typeof globalThis.fetch;
-  // AbortSignal.timeout does not keep Node.js running.
-  const alive = setTimeout(() => {}, 5000);
   const results = createNotifier(env, { fetch }).send({ kind: "test" }, ["a", "b", "c"].map((id) => subscription(id)));
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  assert.equal(open, 3);
+  await opened; // None has an answer yet.
+  late.abort();
   assert.deepEqual((await results).map(({ outcome, status }) => [outcome, status]), Array(3).fill(["failed", 0]));
-  clearTimeout(alive);
   assert.deepEqual(timeout.mock.calls[0]!.arguments, [8000]);
 });
 

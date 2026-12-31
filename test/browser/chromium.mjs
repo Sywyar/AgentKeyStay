@@ -70,7 +70,7 @@ export async function launch() {
     };
     // A real mouse click, so that hidden or covered buttons fail the test.
     const click = async (selector) => {
-      const point = await until(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return; e.scrollIntoView({ block: "center" });
+      const point = await until(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e || document.readyState !== "complete") return; e.scrollIntoView({ block: "center" });
         const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, top = document.elementFromPoint(x, y);
         return r.width && (e === top || e.contains(top)) && { x, y }; })()`);
       for (const type of ["mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
