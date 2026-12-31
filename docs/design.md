@@ -58,6 +58,7 @@ The page follows the system's light or dark setting. Text has a contrast of at l
 - One screen asks for one decision. The code to compare comes first, then the facts, then the buttons.
 - Pages work from 320 px wide. Buttons are at least 44 px high.
 - Management pages have one kind of card: a heading, and under it rows with an icon, the content and the action on the right. Do not add other boxes for lists, forms or settings.
+- Until a service has signed its first commit, the overview only lists the steps of the installation. Finished ones are ticked, and only the next one has the main button. Requests that wait for you and live grants are still shown.
 - An outline means that something can be pressed. A filled shape is a label.
 - A brass bar on the left marks what needs the owner. The same row then has the main button. Other rows have plain ones.
 - One thing appears once. A device that is open right now has its own row and is not in the list below it.

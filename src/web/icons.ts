@@ -18,6 +18,7 @@ const shapes = {
   bell: html`<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>`,
   note: html`<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7"/>`,
   pencil: html`<path d="M4 20l1-4L16 5l3 3L8 19zM13.5 7.5l3 3"/>`,
+  check: html`<path d="M4 12.5l5.5 5.5L20 7"/>`,
   plus: html`<path d="M12 5v14M5 12h14"/>`,
   person: html`<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>`,
 };

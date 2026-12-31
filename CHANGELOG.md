@@ -2,6 +2,12 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases use [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The overview of a new service leads from the first passkey through GitHub and the first computer to the first signed commit, and shows the next step when you come back from another tab or a terminal
+
 ## [0.1.2] - 2027-01-01
 
 ### Added

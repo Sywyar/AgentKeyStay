@@ -6,6 +6,7 @@ import type { Version } from "../src/handoff/store.ts";
 import { finishGitHubPage, githubPage } from "../src/web/github.ts";
 import { handoffPage, handoffsPage } from "../src/web/handoff.ts";
 import { computersPage, logPage, overviewPage, repositoriesPage, rulesPage, settingsPage, type Dashboard, type ManageContext } from "../src/web/manage.ts";
+import { nextStep, startPage } from "../src/web/start.ts";
 import { texts } from "../src/web/text.ts";
 export { assets } from "virtual:assets";
 export { manifest } from "../src/web/focus.ts";
@@ -55,8 +56,9 @@ export function samples(lang: Language): Record<string, () => string> {
     pending: [base],
     rules: { id: "main", modes: { default_branch: "auto" }, repositories: { 2: { name: "lin/notes", modes: { default_branch: "ask", tag: "never" } }, 11: { name: "lin/blog", modes: { branch: "ask" } }, 12: { name: "lin/recipes", modes: { branch: "ask" } } } },
     push: [{ id: id(9), name: passkeys[0]!.name, endpoint: "", p256dh: "", auth: "", language: lang, createdAt: now - 5e5 }],
+    isNew: false,
   };
-  const none: Dashboard = { settings: { id: "main", paused: false }, grants: [], pending: [], devices: [], passkeys: [passkeys[0]!], rules: { id: "main", modes: {}, repositories: {} }, push: [], events: [] };
+  const none: Dashboard = { settings: { id: "main", paused: false }, grants: [], pending: [], devices: [], passkeys: [passkeys[0]!], rules: { id: "main", modes: {}, repositories: {} }, push: [], events: [], isNew: true };
   const ctx = (path: string): ManageContext => ({ ...page(path), now, off: false, pushKey: true, github: true, origin: "https://keys.example.com", android: null });
   const android = { id: "com.example.weather", repository: "lin/weather-app" };
   const build = change({ type: "android.package", action: "package", deviceId: null, run: "18273645501", client: "GitHub Actions", duration: 900, reason: "" }, { tag: "android-v1.4.1", permissions: ["package"], app: { ...android, version: "1.4.1", build: 27, digest: token } });
@@ -73,6 +75,8 @@ export function samples(lang: Language): Record<string, () => string> {
   const app: NonNullable<GitHubView["app"]> = { slug: "agentkeystay-x7k2q9", owner: "lin", state: "ready", repositories: { count: 3, names: ["weather-app", "notes", "a-new-project"], all: false }, workflows: true, key: "signing" };
   const connected: GitHubView = { publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ8mV0b3nTqk5r2w7XcYpLzD4sHfGtUe1oRiNaQvKjBx", signer: { name: "Lin Example", email: "lin@example.com" }, app, create: null };
   const github = (over: Partial<GitHubView>) => githubPage(page("/manage/github"), { ...connected, ...over });
+  const unconnected: GitHubView = { ...connected, app: null, create: { state: "1", manifests: ["{}", "{}"] } };
+  const begin = (over: Partial<Dashboard>, view = connected) => startPage({ ...ctx("/manage"), github: view.app !== null }, { ...none, ...over }, view);
   const pages = {
     "request": () => requestPage(page("/r/x"), base, false, true),
     "request-commit": () => requestPage(page("/r/x"), change({ reason: zh ? "新增天气预警" : "Add weather alerts" }, { permissions: ["sign"] }), false, true), // In the pictures of the README.
@@ -105,6 +109,11 @@ export function samples(lang: Language): Record<string, () => string> {
     "setup": () => setupPage(page("/setup"), true),
     "device": () => devicePage(page("/device")),
     "not-found": () => messagePage(page("/"), "closed", t.errorPage.title, { href: "/", text: t.errorPage.home }),
+    "start": () => begin({}, unconnected),
+    "start-key": () => begin({}, { ...connected, app: { ...app, key: "missing" } }),
+    "start-computer": () => begin({ passkeys }),
+    "start-commit": () => begin({ passkeys, devices: [devices[0]!] }),
+    "start-request": () => begin({ passkeys, devices: [devices[0]!], pending: [base] }),
     "overview": () => overviewPage(ctx("/manage"), full),
     "overview-empty": () => overviewPage({ ...ctx("/manage"), github: false }, none),
     "overview-paused": () => overviewPage(ctx("/manage"), paused),
@@ -127,10 +136,11 @@ export function samples(lang: Language): Record<string, () => string> {
     "log": () => logPage(ctx("/manage/log"), full),
     "settings": () => settingsPage(ctx("/manage/settings"), full),
     "settings-one-passkey": () => settingsPage({ ...ctx("/manage/settings"), github: false }, none),
-    "github-new": () => github({ app: null, create: { state: "1", manifests: ["{}", "{}"] } }),
+    "github-new": () => github(unconnected),
     "github-no-repository": () => github({ app: { ...app, repositories: { count: 0, names: [], all: false }, workflows: null, key: "missing" } }),
     "github-all": () => github({ app: { ...app, repositories: { ...app.repositories!, count: 42, all: true } } }),
     "github-ready": () => github({ app: { ...app, workflows: false } }),
+    "github-next": () => githubPage(page("/manage/github"), connected, nextStep(connected, none, t)),
     "github-deleted": () => github({ app: { ...app, state: "deleted", repositories: null, workflows: null, key: null } }),
     "github-unknown": () => github({ app: { ...app, state: "unknown", repositories: null, workflows: null, key: null } }),
     "github-no-key": () => github({ publicKey: null, signer: null }),

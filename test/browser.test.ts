@@ -56,12 +56,15 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   assert.match(await page.text(), /link from the setup command/);
   await page.open(service.setup);
   await page.click("[data-setup]");
-  await page.until("location.pathname === '/manage/settings'");
+  await page.until("location.pathname === '/manage' && !!document.querySelector('[data-progress]')");
+  const step = () => page.run("document.querySelector('[aria-current=step] b').innerText");
+  assert.equal(await step(), "GitHub");
+  await page.open(service.origin + "/manage/settings");
   assert.equal(await page.run("!!document.querySelector(\"[data-intent*='passkey.remove']\")"), false, "the only passkey cannot be removed");
 
   // Connecting GitHub: the app is created with the chosen permissions, and the owner confirms it with the passkey.
   await page.open(service.origin + "/manage");
-  await page.click(".banner a");
+  await page.click("[aria-current=step] a");
   await page.until("location.pathname === '/manage/github' && !!document.querySelector('[data-manifest]')");
   await page.click("[data-manifest]");
   await page.click(".stages form button");
@@ -82,7 +85,17 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   assert.equal(await page.run("document.querySelector('.names').innerText"), "weather-app\na-new-project");
   assert.equal(await page.run("document.querySelector('.preview .badge').innerText"), "Unverified");
   // GitHub also returns to this address after a change of repositories. There is nothing to confirm then.
-  service.github.signingKeys.push((await page.run("document.getElementById('public-key').textContent")).replace(" AgentKeyStay", ""));
+  assert.equal(await page.run("!!document.querySelector('.banner')"), false, "GitHub comes first");
+  const publicKey = (await page.run("document.getElementById('public-key').textContent")).replace(" AgentKeyStay", "");
+  service.github.signingKeys.push(publicKey);
+  // The key is added in another tab. Coming back is enough to see it, and what comes next.
+  await page.run("window.dispatchEvent(new Event('focus'))");
+  await page.until("document.querySelectorAll('.stages .ready').length === 3");
+  assert.equal(await page.run("document.querySelector('.banner h2').innerText"), "Next: Pair a computer");
+  await page.click(".banner a");
+  await page.until("location.pathname === '/manage' && !!document.querySelector('[data-progress]')");
+  assert.equal(await step(), "Pair a computer");
+  assert.equal(await page.run("document.getElementById('pair').textContent"), "npx agentkeystay pair --global --server " + service.origin);
   await page.open(service.origin + "/github?installation_id=77&setup_action=update");
   await page.until("location.pathname === '/manage/github' && document.querySelectorAll('.stages .ready').length === 3");
   assert.equal(await page.run("document.querySelector('.preview .badge').innerText"), "Verified");
@@ -101,6 +114,11 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.run("document.getElementById('device-name').value = 'Study desktop'");
   await page.click("[data-intent]");
   await page.until("document.querySelector('.tag.done h1')?.innerText.startsWith('Paired')");
+  await page.open(service.origin + "/manage");
+  assert.equal(await step(), "Sign the first commit");
+  // Nothing has changed, so coming back does not load the page again.
+  await page.run("window.same = true, window.dispatchEvent(new Event('focus')), new Promise((done) => setTimeout(done, 700))");
+  assert.equal(await page.run("window.same"), true);
 
   // An ordinary branch on a paired computer needs nobody.
   const ordinary = await ask({ branch: "fix/login" });
@@ -155,6 +173,12 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.click(".hooks .tag button");
   await page.click("#ask [value=yes]");
   await page.until("document.querySelectorAll('.hooks .tag').length === 1");
+
+  // The first signature happens in a terminal. After it, the steps make room for the usual overview.
+  assert.equal(await step(), "Sign the first commit");
+  await service.db.prepare("INSERT INTO events (at, kind, detail) VALUES (?, 'commit.signed', '{}')").bind(Math.floor(Date.now() / 1000)).run();
+  await page.run("window.dispatchEvent(new Event('focus'))");
+  await page.until("!!document.querySelector('.tiles') && !document.querySelector('[data-progress]')");
 
   // A rule change needs the passkey and then applies to the next request.
   await page.open(service.origin + "/manage/rules");

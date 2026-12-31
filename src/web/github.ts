@@ -12,6 +12,18 @@ function otherAccount(v: GitHubView): string | null {
   return v.app && account && account.toLowerCase() !== v.app.owner.toLowerCase() ? account : null;
 }
 
+/** Commits will be Verified. */
+export const isReady = (v: GitHubView): boolean => v.app?.state === "ready" && v.app.key === "signing" && !otherAccount(v) && !!v.app.repositories?.count;
+
+/** The first thing that GitHub still needs. */
+export function missing(v: GitHubView, t: Text): string {
+  const q = t.github;
+  if (!v.app) return t.manage.notConnected;
+  if (v.app.state !== "ready") return v.app.state === "deleted" ? q.deleted : q.unknown;
+  if (otherAccount(v)) return q.app;
+  return v.app.repositories?.count ? q.key : q.choose;
+}
+
 /** A commit as GitHub lists it. The badge shows whether everything below is done. */
 function preview(v: GitHubView, t: Text): Html | null {
   if (!v.signer) return null;
@@ -65,10 +77,11 @@ function keyStage(v: GitHubView, t: Text): Html {
     html`<button class="button plain" data-copy="public-key">${t.client.copyKey}</button>${outside(login ? "https://github.com/settings/keys" : "https://github.com/settings/ssh/new", q.openKeys, !added && v.app?.repositories?.count && !otherAccount(v) ? "primary" : "plain")}`, t);
 }
 
-export function githubPage(page: Page, v: GitHubView): Html {
+/** `next` leads on to what comes after GitHub, and `progress` tells the script what has been done so far. */
+export function githubPage(page: Page, v: GitHubView, next: Html | null = null, progress = ""): Html {
   const t = texts[page.lang];
-  return managePage(page, "settings", html`<h1>${t.github.title}</h1>${preview(v, t)}
-<ol class="stages">${createStage(v, t)}${repositoriesStage(v, t)}${keyStage(v, t)}</ol>`, t.github.title);
+  return managePage(page, "settings", html`${next}<h1>${t.github.title}</h1>${preview(v, t)}
+<ol class="stages" data-progress="${progress}">${createStage(v, t)}${repositoriesStage(v, t)}${keyStage(v, t)}</ol>`, t.github.title);
 }
 
 /** GitHub sends the owner here after it created the app. */

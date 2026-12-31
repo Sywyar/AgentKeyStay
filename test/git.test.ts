@@ -197,7 +197,7 @@ test("the page shows what the app can reach", async () => {
 });
 
 test("a damaged entry in the log does not take the pages with it", async () => {
-  await site.db.prepare("INSERT INTO events (at, kind, detail) VALUES (9000000000000000, 'device.added', '{}'), (-9000000000000000, 'device.added', '{}')").run();
+  await site.db.prepare("INSERT INTO events (at, kind, detail) VALUES (1, 'commit.signed', '{}'), (9000000000000000, 'device.added', '{}'), (-9000000000000000, 'device.added', '{}')").run();
   for (const path of ["/manage", "/manage/log"]) assert.match((await site.call(path, { cookie })).body as string, /9999-12-31 23:59 UTC/, path);
 });
 
@@ -550,4 +550,35 @@ test("clients learn whom they sign for", async () => {
   assert.deepEqual(site.accepted(await site.call("/v1/signer", { token: device.token })), expected);
   assert.deepEqual(site.accepted(await site.call("/v1/signer", { token: (await grant()).token })), expected);
   for (const token of [undefined, newToken(), "x"]) assert.equal((await site.call("/v1/signer", { token })).status, 401);
+});
+
+test("the overview leads through the steps of a new service until the first signature", async () => {
+  const current = async () => {
+    const { body } = await site.call("/manage", { cookie });
+    return /aria-current="step"[^]*?<b>([^<]+)<\/b>/.exec(body as string)?.[1] ?? null;
+  };
+  const banner = async () => /class="banner waiting"><h2>([^<]+)/.exec((await site.call("/manage/github", { cookie })).body as string)?.[1] ?? null;
+  assert.deepEqual([await current(), await banner()], ["GitHub", null]);
+  const keys = github.signingKeys.length;
+  github.signingKeys.push(keyLine(publicKey));
+  try {
+    assert.deepEqual([await current(), await banner()], ["Sign the first commit", "Next: Sign the first commit"]);
+    site.accepted(await site.call(`/api/devices/${device.id}/remove`, { cookie, body: {} }));
+    assert.deepEqual([await current(), await banner()], ["Pair a computer", "Next: Pair a computer"]);
+
+    // What is in use can be revoked before the first signature as well.
+    device = await site.pair(key);
+    const { token, id } = await grant();
+    assert.ok(((await site.call("/manage", { cookie })).body as string).includes(`/api/grants/${id}/revoke`));
+    await signed(token, commit([head]));
+    assert.deepEqual([await current(), await banner()], [null, null]);
+
+    // The log forgets, but an older service does not start again.
+    await site.db.prepare("DELETE FROM events").run();
+    assert.equal(await current(), "Sign the first commit");
+    await site.edit("device", device.id, { createdAt: seconds() - 31 * 86400 });
+    assert.equal(await current(), null);
+  } finally {
+    github.signingKeys.length = keys;
+  }
 });

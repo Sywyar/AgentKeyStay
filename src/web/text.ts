@@ -102,6 +102,14 @@ const zh = {
     noCode: "缺少安装码，请打开完整的安装链接",
   },
 
+  start: {
+    title: "开始使用",
+    pair: "配对电脑",
+    commit: "签署第一个提交",
+    next: "下一步：{step}",
+    go: "继续",
+  },
+
   device: {
     title: "添加这台设备",
     none: "这台设备还没有 passkey",
@@ -442,6 +450,14 @@ const en: Text = {
     name: "Name",
     button: "Create passkey",
     noCode: "Setup code missing. Open the full setup link",
+  },
+
+  start: {
+    title: "Get started",
+    pair: "Pair a computer",
+    commit: "Sign the first commit",
+    next: "Next: {step}",
+    go: "Continue",
   },
 
   device: {

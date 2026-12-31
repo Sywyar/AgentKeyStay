@@ -1,11 +1,12 @@
 import { now } from "../core/encoding.ts";
-import { latestEvents } from "../core/events.ts";
+import { isLogged, latestEvents } from "../core/events.ts";
 import { activeGrants, whyEnded } from "../core/grants.ts";
 import { statusOf } from "../core/pairings.ts";
 import { list, read, type Kind } from "../core/records.ts";
 import { loadRules } from "../core/rules.ts";
 import { findSession } from "../core/sessions.ts";
 import { loadSettings } from "../core/settings.ts";
+import { LIMITS } from "../core/types.ts";
 import type { AccessRequest, Device, Env, Grant, Pairing, Passkey, PushSubscriptionRecord } from "../core/types.ts";
 import { sessionToken } from "./http.ts";
 
@@ -36,6 +37,12 @@ export const loadSession = (env: Env, req: Request) => findSession(env, sessionT
 const values = async <T extends { createdAt?: number }>(env: Env, kind: Kind): Promise<T[]> =>
   (await list<T>(env, kind)).map(({ value }) => value).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
 
+/** Until the first signature. The log forgets after a while, so a service that is older than its log does not count as new. */
+async function hasNeverSigned(env: Env, known: { createdAt: number }[]): Promise<boolean> {
+  const start = now() - LIMITS.logRetention;
+  return known.every(({ createdAt }) => createdAt > start) && !(await isLogged(env, "commit.signed"));
+}
+
 export async function loadDashboard(env: Env) {
   const [settings, grants, requests, devices, passkeys, { rules }, push] = await Promise.all([
     loadSettings(env),
@@ -49,5 +56,6 @@ export async function loadDashboard(env: Env) {
   const paired = new Set(devices.map(({ id }) => id));
   const pending = requests.filter((r) => statusOf(r) === "pending" && (!r.deviceId || paired.has(r.deviceId)));
   // Read last, so that an invalid record found above is already in the log.
-  return { settings, grants, pending, devices, passkeys, rules, push, events: await latestEvents(env, 50) };
+  const [events, isNew] = await Promise.all([latestEvents(env, 50), hasNeverSigned(env, [...devices, ...passkeys])]);
+  return { settings, grants, pending, devices, passkeys, rules, push, events, isNew };
 }

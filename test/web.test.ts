@@ -169,3 +169,14 @@ test("colours keep enough contrast in both themes", async () => {
     assert.ok(contrast(c.edge!, c.ground!) >= 3, `${theme}: borders of controls`);
   }
 });
+
+test("a new service shows one next step, and requests come before it", () => {
+  const s = samples("en");
+  const current = (name: string) => [...s[name]!().matchAll(/<li class="todo" aria-current="step">[^]*?<b>([^<]+)<\/b>/g)].map(([, step]) => step);
+  assert.deepEqual(["start", "start-key", "start-computer", "start-commit", "overview"].map(current), [["GitHub"], ["GitHub"], ["Pair a computer"], ["Sign the first commit"], []]);
+  for (const name of ["start", "start-key", "start-computer"]) assert.equal(s[name]!().match(/class="button primary"/g)!.length, 1, name);
+  assert.match(s["start-key"]!(), /Add the public key to GitHub/);
+  assert.match(s["start-request"]!(), /Waiting for you[^]*Get started/);
+  assert.match(s["github-next"]!(), /Next: Pair a computer/);
+  assert.doesNotMatch(s["github-ready"]!(), /class="banner/);
+});

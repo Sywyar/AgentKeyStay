@@ -171,7 +171,7 @@ export function setupPage(page: Page, open: boolean): Html {
   return focusPage(page, q.title, tag("waiting", html`<h1>${q.title}</h1>`,
     html`<div data-needs-passkey><ul class="ways">${q.ways.map((way, i) => html`<li>${icon(ways[i]!)}${way}</li>`)}</ul>
 <label class="field">${q.name}<input id="passkey-name" name="name" maxlength="60" autocomplete="off" data-device-name></label>
-<div class="actions"><button class="button primary" data-setup data-name-from="passkey-name" data-go="/manage/settings">${q.button}</button></div></div>
+<div class="actions"><button class="button primary" data-setup data-name-from="passkey-name" data-go="/manage">${q.button}</button></div></div>
 ${status}
 <p class="alert" hidden data-no-code>${q.noCode}</p>`));
 }

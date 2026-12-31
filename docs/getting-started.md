@@ -50,7 +50,9 @@ There is no copy of the private key. If the Worker is deleted, the key is gone a
 
 Open the setup link and register your first device. The link works once and expires after an hour, so a stranger who finds the address cannot claim your service.
 
-Then [add a second device](usage.md#use-several-devices), such as your phone. If you lose one, the other still lets you in.
+From then on, the overview lists the remaining steps, up to your first signed commit. After a step in another tab or in a terminal, come back to the page to see the next one.
+
+It is a good idea to [add a second device](usage.md#use-several-devices), such as your phone. If you lose one, the other still lets you in.
 
 If the page says that the browser is not supported, open it in current Chrome, Edge or Safari. Browsers built into chat apps often do not support passkeys. There is no password fallback, because an agent could type a password.
 
@@ -58,19 +60,19 @@ Choose Windows Hello, Touch ID, Face ID, your phone or a security key if you can
 
 ## 4. Connect GitHub
 
-On the management page, choose **Connect GitHub**. The page guides you through three steps:
+On the overview, choose **Connect GitHub**. The page guides you through three steps:
 
 1. **Create a private GitHub App.** It belongs to you and asks for read and write access to repository contents. Access to workflow files is optional. When GitHub sends you back, finish with your passkey.
 2. **Choose repositories.** Select some of them, or all, which includes later ones. You can change this in GitHub at any time, so you may want to start with a test repository.
 3. **Add the public key.** In [GitHub's SSH key settings](https://github.com/settings/ssh/new), choose **Signing Key** as the key type and paste the public key from the page. The email used for commits must be verified on your GitHub account.
 
-## 5. Protect important branches
+## 5. Pair your computer and check the result
+
+Copy the command from the overview and [pair your computer](usage.md#pair-a-computer) in a terminal. Then make a commit in the test repository and push it. GitHub should show **Verified** next to the commit.
+
+## 6. Protect important branches
 
 Add a branch ruleset in GitHub for the default branch of each repository you connect. AgentKeyStay decides what it will sign, but GitHub decides what can be pushed. [Why both are needed](security.md#pushing-is-controlled-by-github). For private repositories, GitHub offers these rules only on paid plans.
-
-## 6. Check the result
-
-[Pair your computer](usage.md#pair-a-computer), make a commit in the test repository and push it. GitHub should show **Verified** next to the commit.
 
 ## Update
 

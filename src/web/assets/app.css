@@ -219,6 +219,7 @@ select { font: 600 16px/1.4 var(--sans); color: var(--ink); background-color: va
 .banner { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; border-radius: 14px; padding: 20px 24px; color: var(--on-dark); background: var(--risk); }
 .banner.waiting { background: var(--waiting); color: var(--on-waiting); }
 .banner h2 { font-size: 20px; }
+.banner + h1 { margin-top: 32px; }
 
 /* The card: every list, form and setting on the management pages. Rows are icon, content and action. */
 .panel, .manage .rows, .log { margin-top: 12px; background: var(--field); border-radius: 14px; overflow: hidden; }
@@ -235,6 +236,7 @@ select { font: 600 16px/1.4 var(--sans); color: var(--ink); background-color: va
 .row .actions, .rows .actions { flex: none; }
 label.row { cursor: pointer; }
 .row.add input { flex: 1 1 200px; width: auto; margin: 0; min-height: 44px; padding-block: 8px; }
+.rows > .ready > .icon { padding: 4px; border-radius: 50%; background: var(--done); color: var(--on-dark); }
 /* Something here needs the owner. */
 .todo { position: relative; }
 .todo::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 5px; background: var(--waiting); }

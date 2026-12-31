@@ -18,20 +18,22 @@ export type Dashboard = {
   rules: Rules;
   push: PushSubscriptionRecord[];
   events: LogEvent[];
+  /** Nothing has been signed yet. */
+  isNew: boolean;
 };
 
 export type ManageContext = Page & { now: number; off: boolean; pushKey: boolean; github: boolean; origin: string; android: { id: string; repository: string } | null };
 
 const intent = (value: object) => JSON.stringify(value);
 
-function signingState(d: Dashboard, page: ManageContext, t: Text): Html | null {
+export function signingState(d: Dashboard, page: ManageContext, t: Text): Html | null {
   const m = t.manage;
   if (page.off) return html`<section class="banner risk"><h2>${m.off}</h2><code>SIGNING=off</code></section>`;
   if (!d.settings.paused) return null;
   return html`<section class="banner risk"><h2>${m.paused}</h2><button class="button light" data-intent="${intent({ kind: "signing.resume" })}">${m.resume}</button></section>`;
 }
 
-function rack(d: Dashboard, page: ManageContext, t: Text): Html {
+export function rack(d: Dashboard, page: ManageContext, t: Text): Html {
   const m = t.manage;
   const usable = d.settings.paused || page.off ? [] : d.grants;
   return html`<section class="rack" aria-labelledby="rack"><h1 class="section" id="rack">${m.rackTitle}</h1>
@@ -69,6 +71,9 @@ function entry(e: LogEvent, t: Text): Html {
 const alarming = new Set(["record.invalid", "signing.paused"]);
 const log = (events: LogEvent[], t: Text) => events.length ? html`<ol class="log">${events.map((e) => entry(e, t))}</ol>` : messageSlot(t.manage.logEmpty);
 
+export const pendingRequests = (d: Dashboard, t: Text): Html | false =>
+  d.pending.length > 0 && html`<section><h2 class="section">${t.manage.pending}</h2><ul class="rows">${d.pending.map((r) => html`<li class="todo">${icon(source(r))}<div><b>${summary(r).repository}</b><p>${r.subject.tag ?? (summary(r).branch || t.manage.actions.handoff)} · ${r.client}</p></div><span class="mono">${r.subject.app?.version ?? r.code}</span><a class="button primary" href="/r/${r.id}">${t.manage.open}</a></li>`)}</ul></section>`;
+
 /** How complete the service is. A tile that needs the owner says what to do. */
 function tiles(d: Dashboard, page: ManageContext, t: Text): Html {
   const m = t.manage;
@@ -87,7 +92,7 @@ export function overviewPage(page: ManageContext, d: Dashboard): Html {
   const m = t.manage;
   return managePage(page, "overview", html`${signingState(d, page, t)}
 ${!page.github && html`<section class="banner waiting"><h2>${m.noGitHub}</h2><a class="button light" href="/manage/github">${m.connectGitHub}</a></section>`}
-${d.pending.length > 0 && html`<section><h2 class="section">${m.pending}</h2><ul class="rows">${d.pending.map((r) => html`<li class="todo">${icon(source(r))}<div><b>${summary(r).repository}</b><p>${r.subject.tag ?? (summary(r).branch || m.actions.handoff)} · ${r.client}</p></div><span class="mono">${r.subject.app?.version ?? r.code}</span><a class="button primary" href="/r/${r.id}">${m.open}</a></li>`)}</ul></section>`}
+${pendingRequests(d, t)}
 ${rack(d, page, t)}
 ${status}
 ${tiles(d, page, t)}

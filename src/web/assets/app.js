@@ -422,6 +422,27 @@ for (const box of $$("[data-manifest]"))
 // GitHub also returns here after a change of repositories. Then there is nothing to finish.
 if ($("[data-connect]") && !location.hash) location.replace("/manage/github");
 
+// Some steps are done on GitHub, in another tab or in a terminal. Whoever comes back sees what is next.
+const progress = $("[data-progress]");
+if (progress) {
+  let checking = false;
+  const check = async () => {
+    if (checking || busy || document.hidden) return;
+    checking = true;
+    try {
+      const response = await fetch(location.pathname, { credentials: "same-origin" });
+      const now = new DOMParser().parseFromString(await response.text(), "text/html");
+      if (response.ok && !busy && $("[data-progress]", now)?.dataset.progress !== progress.dataset.progress) location.reload();
+    } catch {
+      // Not reachable at the moment. What is shown stays.
+    } finally {
+      checking = false;
+    }
+  };
+  addEventListener("focus", check);
+  document.addEventListener("visibilitychange", check);
+}
+
 // Times are sent as UTC and shown in local time.
 const { lang } = document.documentElement;
 const inWords = (options) => new Intl.DateTimeFormat(lang, options);
