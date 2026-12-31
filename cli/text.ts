@@ -133,6 +133,7 @@ agentkeystay apk UNSIGNED.apk SIGNED.apk --server ADDRESS
     expired: "The pairing expired. Run the command again.",
     badKey: "The service returned an invalid public key.",
     done: (all: boolean) => `Paired. ${all ? "All repositories on this computer now sign" : "This repository now signs"} commits through the service.`,
+    skill: "To teach your agents the rest, such as handoffs and tags, install the skill:",
     otherIdentity: ({ name, email }: Named) => `Only commits by ${name} <${email}> are signed, and Git uses a different name or email here. To change it:`,
   },
 
@@ -426,6 +427,7 @@ agentkeystay apk 未签名.apk 已签名.apk --server 地址
     expired: "配对已过期，请重新运行命令。",
     badKey: "服务返回的公钥无效。",
     done: (all) => `已配对。${all ? "这台电脑上的所有仓库" : "这个仓库"}现在通过服务签署提交。`,
+    skill: "想让 Agent 学会交接、打标签等其他用法，可以安装 skill：",
     otherIdentity: ({ name, email }) => `服务只签署 ${name} <${email}> 的提交，而这里的 Git 使用了不同的姓名或邮箱。修改方法：`,
   },
 

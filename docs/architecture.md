@@ -139,6 +139,7 @@ The client keeps the number of the last version it has read of each handoff insi
 | `src/android/` | Android packages: format, manifest and the identity of a workflow run |
 | `src/handoff/` | Handoffs: versions, encryption and limits |
 | `cli/` | The program that Git starts to sign and to push, and the commands `setup`, `upgrade`, `android`, `pair`, `unpair`, `request`, `tag`, `handoff`, `apk` and `end` |
+| `skills/` | What agents need to know, in the open Agent Skills format |
 | `migrations/` | Database changes |
 
 `src/core/` must not depend on `src/git/`, `src/android/` or `src/handoff/`. A test enforces this.

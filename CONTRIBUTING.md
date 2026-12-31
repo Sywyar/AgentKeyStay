@@ -39,7 +39,7 @@ Before each commit, and before each amendment:
 
 1. Keep it to one topic. Stage exact paths or hunks, not `git add -A` or `git add .`.
 2. Run `git diff --cached --check` and read the whole staged diff. Leave out credentials, build output, local files and unrelated changes.
-3. Save the message in a UTF-8 file without a BOM and commit with `git commit -S -F <file>`. Several `-m` options or escaped line breaks damage the layout.
+3. Save the message in a UTF-8 file without a BOM and commit with `git commit -S -F <file>`, or without `-S` if AgentKeyStay signs for you. Several `-m` options or escaped line breaks damage the layout.
 4. Check the result with `git verify-commit HEAD` and `git show --stat HEAD`.
 
 Every commit must be signed. If signing or verification fails, stop and find the cause. Do not disable signing or bypass hooks.
@@ -64,7 +64,7 @@ A change is finished when these say the same as the code:
 | When you change | Update |
 | --- | --- |
 | Anything that users will notice | [CHANGELOG.md](CHANGELOG.md) |
-| A command or an option | The help in `cli/text.ts`, and [Usage](docs/usage.md) with its list of commands and the text for agents |
+| A command or an option | The help in `cli/text.ts`, the list of commands in [Usage](docs/usage.md), and the [skill](skills/agentkeystay/SKILL.md) if agents use it |
 | A rule, a default or a limit | [Usage](docs/usage.md), and the table in the [README](README.md) |
 | What is protected, trusted or stored | [Security model](docs/security.md) |
 | A type of request, a table, a format or a folder | [Architecture](docs/architecture.md) |

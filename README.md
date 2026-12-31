@@ -66,9 +66,10 @@ You need a Cloudflare account, a GitHub account and a device that supports passk
 ```bash
 npx agentkeystay setup                                     # once: deploy your own service
 npx agentkeystay pair --server https://keys.example.com    # once per computer
+npx skills add Sywyar/AgentKeyStay -g                      # optional: teach your agents handoffs and tags
 ```
 
-Then let your agents commit. [Getting started](docs/getting-started.md) walks through the setup.
+Then work with your agents as usual. None of this changes your `AGENTS.md`, your `CLAUDE.md` or other files in your repositories. [Getting started](docs/getting-started.md) walks through the setup.
 
 ## What it protects, and what it does not
 

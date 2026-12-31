@@ -139,6 +139,7 @@ Android 签署的是一个总摘要，由文件每 1 MB 的摘要计算得出。
 | `src/android/` | Android 安装包：文件格式、清单和工作流运行的身份 |
 | `src/handoff/` | 交接：版本、加密和上限 |
 | `cli/` | Git 签名和推送时启动的程序，以及 `setup`、`upgrade`、`android`、`pair`、`unpair`、`request`、`tag`、`handoff`、`apk` 和 `end` 命令 |
+| `skills/` | 教 Agent 如何使用，采用开放的 Agent Skills 格式 |
 | `migrations/` | 数据库变更 |
 
 `src/core/` 不得依赖 `src/git/`、`src/android/` 和 `src/handoff/`，由测试保证。

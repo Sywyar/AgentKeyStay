@@ -20,6 +20,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rele
 - `agentkeystay tag`, which publishes a signed tag on GitHub and adds it to the local repository
 - `agentkeystay android`, which puts the key of an Android app into the service, and `agentkeystay apk`, which has a package signed in GitHub Actions for a signed tag
 - `agentkeystay handoff`, with which an agent leaves its progress in a repository for the next one. A task can have a handoff of its own. The text is encrypted, earlier versions are kept, and nobody overwrites a version they have not read
+- A skill that teaches agents to read and save handoffs, to handle approvals and to publish tags
 - Commits by other people stay as they are on a paired computer, so that one global pairing fits repositories with another identity
 - Browser notifications for requests from paired computers and, if you want them, from other environments
 - Limits on how often someone who is not signed in can try

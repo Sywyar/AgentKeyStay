@@ -8,7 +8,7 @@
   "type": "module",
   "engines": { "node": ">=24.0.0" },
   "bin": { "agentkeystay": "dist/cli.mjs" },
-  "files": ["dist", "migrations"],
+  "files": ["dist", "migrations", "skills"],
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "tsc && tsc -p tsconfig.test.json",

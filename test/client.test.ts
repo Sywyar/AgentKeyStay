@@ -20,7 +20,7 @@ test("pairing sets up one repository and keeps the token private", async () => {
   assert.ok(page.includes(code) && page.includes("Study desktop"));
   await confirm({ kind: "device.pair", pairingId: id, name: "Study desktop" });
   assert.equal(await ended, 0, text());
-  assert.match(text(), /Paired\. This repository now signs/);
+  assert.match(text(), /Paired\. This repository now signs[^]*npx skills add Sywyar\/AgentKeyStay -g\n/);
   assert.doesNotMatch(text(), /aks_/);
 
   assert.equal(await ok("config", "--local", "commit.gpgsign"), "true");
@@ -268,6 +268,7 @@ test("another repository on a paired computer needs no new pairing", async () =>
   const { code, out, err } = await run(process.execPath, [installed, "pair", "--server", service.origin], {}, second);
   assert.equal(code, 0, err);
   assert.match(out, /^Paired\./);
+  assert.doesNotMatch(out, /skills/, "once is enough");
   assert.equal(await count("pairing"), pairings);
   assert.equal((await run("git", ["config", "--local", "agentkeystay.server"], {}, second)).out.trim(), service.origin);
 });

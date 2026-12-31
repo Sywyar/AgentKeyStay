@@ -35,6 +35,8 @@ export async function pair(options: { server?: string; name?: string; global?: b
   connect(server, !!options.global);
   console.log(text.pair.done(!!options.global));
   explainIdentity(server, !!options.global);
+  // Only shown. What agents read belongs to the person at the computer.
+  if (!signer) console.log(`\n${text.pair.skill}\n  npx skills add Sywyar/AgentKeyStay -g`);
 }
 
 /** Ends the access of this computer and puts the Git settings back, even when the service is gone. */
