@@ -32,7 +32,7 @@ function shell(page: Page, title: string, kind: string, body: Html): Html {
 <body class="${kind}">
 <a class="skip" href="#main">${t.skip}</a>
 ${body}
-${data("text", { lang: page.lang, push: asset("push.js"), ...t.client, pushState: t.manage.pushState })}
+${data("text", { lang: page.lang, push: asset("push.js"), opener: asset("keystore.js"), ...t.client, pushState: t.manage.pushState })}
 </body>
 </html>`;
 }

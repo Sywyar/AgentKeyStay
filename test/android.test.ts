@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../scripts/fake-github.ts";
-import { androidKey, digests, manifestOf, sections, signedBy, toSign, unsignedApk, uploadOf, type Build } from "./helpers/apk.ts";
+import { loadApps } from "../src/android/apps.ts";
+import { androidKey, type AndroidKey, digests, manifestOf, sections, signedBy, toSign, unsignedApk, uploadOf, type Build } from "./helpers/apk.ts";
 import type { Authenticator } from "./helpers/authenticator.ts";
 import { digestOf, newToken, ORIGIN, startSite, unlimited, type Site } from "./helpers/site.ts";
 
@@ -17,6 +18,10 @@ const android = androidKey();
 const settings = {
   ANDROID_APP: "com.example.weather", ANDROID_REPOSITORY: "lin/Weather-App", ANDROID_CERTIFICATE: android.certificate.toString("base64url"), ANDROID_JWK: android.jwk,
 };
+// Two more apps from one other repository, each with a key of its own. The owner adds them on the management page.
+const garden = github.addRepository("garden");
+const planted = github.addCommit(garden, "Plant", [], "main");
+const more = ["com.example.garden", "com.example.pond"].map((id) => ({ id, key: androidKey() }));
 let site: Site;
 let key: Authenticator;
 let cookie: string;
@@ -30,7 +35,7 @@ after(() => site.mf.dispose());
 beforeEach(async () => {
   github.state.before = null;
   github.tokens.clear();
-  app.tags.clear();
+  for (const { tags } of [app, garden]) tags.clear();
   ({ key, cookie } = await site.setup());
   const page = (await site.call("/manage/github", { cookie })).body as string;
   const manifest = /name="manifest" value="([^"]*)"/.exec(page)![1]!.replaceAll("&quot;", '"');
@@ -47,11 +52,20 @@ async function publish(tag: string, commit = head, repository = "lin/weather-app
   site.accepted(await site.confirm({ kind: "request.approve", requestId: id }, key));
   site.accepted(await site.call("/v1/tag", { token, body: {} }));
 }
-async function send(apk: Buffer, { tag = "android-v1.4.1", claims = {}, over = {}, identity }: { tag?: string; claims?: object; over?: Record<string, string | Buffer>; identity?: string } = {}) {
+async function send(apk: Buffer, { tag = "android-v1.4.1", claims = {}, over = {}, identity, from = app }: { tag?: string; claims?: object; over?: Record<string, string | Buffer>; identity?: string; from?: typeof app } = {}) {
   const token = newToken();
-  const answer = await site.call("/v1/packages", { token: identity ?? github.statement(app, tag, { aud: ORIGIN, ...claims }), body: uploadOf(apk, digestOf(token), over) });
+  const answer = await site.call("/v1/packages", { token: identity ?? github.statement(from, tag, { aud: ORIGIN, ...claims }), body: uploadOf(apk, digestOf(token), over) });
   return { token, answer, id: answer.body.id as string };
 }
+/** What the browser does with an opened keystore: the service encrypts the key, then the owner confirms the change. */
+async function seal(app: string, { certificate, pkcs8 }: Pick<AndroidKey, "certificate" | "pkcs8">) {
+  const part = { app, certificate: certificate.toString("base64url") };
+  const { iv, body } = site.accepted(await site.call("/api/android/seal", { cookie, body: { ...part, key: pkcs8.toString("base64url") } }));
+  return { ...part, iv, key: body };
+}
+const at = ({ id, name }: typeof app) => ({ repository: name.includes("/") ? name : "lin/" + name, repositoryId: String(id) });
+const change = (kind: string, input: object, options = { cookie }) => site.confirm({ kind: "android." + kind, ...input }, key, options);
+const add = async (id: string, own: AndroidKey, repository = garden) => site.accepted(await change("add", { ...(await seal(id, own)), ...at(repository) }));
 const signed = (token: string) => site.call("/v1/packages/sign", { token, body: {} });
 const events = async (kind: string) =>
   (await site.db.prepare("SELECT detail FROM events WHERE kind = ? ORDER BY id").bind(kind).all<{ detail: string }>()).results.map((e) => JSON.parse(e.detail));
@@ -90,6 +104,174 @@ test("a package is signed after the owner has approved exactly this one", async 
   site.refused(await site.call("/v1/tag", { token, body: {} }), 403, "not_permitted");
   site.accepted(await site.call("/v1/grants/end", { token, body: {} }));
   site.refused(await signed(token), 403, "grant_ended");
+});
+
+test("each app is signed with its own key, and only for its own repository", async () => {
+  await rule("auto");
+  for (const { id, key: own } of more) await add(id, own);
+  await publish("v1.4.1");
+  await publish("v1.4.1", planted, "lin/garden");
+  const used = async () => ((await site.call("/manage/keys", { cookie })).body as string).split('class="row"').filter((row) => row.includes("Certificate SHA-256"))
+    .map((row) => [/<b>(.*?)<\/b>/.exec(row)![1], row.includes("Last used")]);
+  await site.db.prepare("DELETE FROM events WHERE kind = 'package.signed'").run();
+  assert.deepEqual(await used(), [["com.example.garden", false], ["com.example.pond", false], ["com.example.weather", false]]);
+  for (const { id, key: own } of more) {
+    const apk = unsignedApk({ id });
+    const { token, answer } = await send(apk, { tag: "v1.4.1", from: garden });
+    assert.equal(site.accepted(answer, 201).status, "approved");
+    const body = site.accepted(await signed(token));
+    assert.equal(body.certificate, own.certificate.toString("base64url"));
+    assert.ok(signedBy(own, toSign(apk, own), Buffer.from(body.signature, "base64url")), id);
+    // Its own tag and run do not help another repository to the key of this app.
+    site.refused((await send(apk, { tag: "v1.4.1" })).answer, 400, "wrong_app");
+  }
+  site.refused((await send(unsignedApk(), { tag: "v1.4.1", from: garden })).answer, 400, "wrong_app");
+  assert.deepEqual((await events("package.signed")).map((event) => event.app), more.map(({ id }) => id));
+
+  // The page has the time for each app, and an unreadable entry in the log does no harm.
+  await site.db.prepare("INSERT INTO events (at, kind, detail) VALUES (1, 'package.signed', 'x')").run();
+  assert.deepEqual(await used(), [["com.example.garden", true], ["com.example.pond", true], ["com.example.weather", false]]);
+});
+
+test("a key is stored encrypted, and only for its own app and certificate", async () => {
+  const [{ id, key: own }, { key: other }] = more as [typeof more[0] & {}, typeof more[0] & {}];
+  await add(id, own);
+  // Neither the record, nor what waited for the passkey, nor the log has the key in it.
+  const { results } = await site.db.prepare("SELECT body FROM records UNION ALL SELECT detail FROM events").all<{ body: string }>();
+  const all = results.map(({ body }) => body).join("\n");
+  for (const secret of [own.pkcs8.toString("base64url"), own.pkcs8.toString("base64"), JSON.parse(own.jwk).d]) assert.ok(!all.includes(secret.slice(100, 180)));
+  assert.ok(all.includes(own.certificate.toString("base64url")));
+
+  await rule("auto");
+  await publish("v1.4.1", planted, "lin/garden");
+  const attempt = async (app = id) => {
+    const { token, answer } = await send(unsignedApk({ id: app }), { tag: "v1.4.1", from: garden });
+    return answer.status === 201 ? signed(token) : answer;
+  };
+  site.accepted(await attempt());
+  // Someone who can write to the database cannot put the key under another name or change a record.
+  const row = (await site.row("app", id))!;
+  await site.put({ ...row, id: "com.example.pond" });
+  site.refused(await attempt("com.example.pond"), 400, "wrong_app");
+  await site.edit("app", id, { repositoryId: app.id }, { forge: true });
+  site.refused(await attempt(), 403, "wrong_repository");
+  // Even with a valid record, the key does not open with another certificate.
+  await site.edit("app", id, { certificate: other.certificate.toString("base64url"), repositoryId: garden.id });
+  await site.edit("app", id, {});
+  const asked = async () => (await site.db.prepare("SELECT count(*) AS n FROM records WHERE kind = 'request'").first<{ n: number }>())!.n;
+  const before = await asked();
+  site.refused(await attempt(), 503, "android_not_configured");
+  assert.equal(await asked(), before, "the owner is not asked for something that then fails");
+});
+
+test("an opened key is used again, but only as long as its record is the same", async (t) => {
+  const [{ id, key: own }, { id: second, key: other }] = more as [typeof more[0] & {}, typeof more[0] & {}];
+  await add(id, own);
+  await add(second, other);
+  const unwrap = t.mock.method(crypto.subtle, "unwrapKey");
+  const { env } = site;
+  const get = async (name = id) => (await loadApps(env)).find((one) => one.id === name)!.key();
+  const works = async (key: CryptoKey, { spki }: AndroidKey) => signedBy({ spki } as AndroidKey, Buffer.from("x"), Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, Buffer.from("x"))));
+  const first = await get();
+  assert.equal(await get(), first);
+  assert.ok(await works(first, own) && (await works(await get(second), other)));
+  assert.equal(unwrap.mock.callCount(), 2, "once for each app");
+  assert.equal(first.extractable, false);
+
+  site.accepted(await change("replace", { ...(await seal(id, other)), ...at(garden) }));
+  assert.ok(await works(await get(), other));
+  assert.equal(unwrap.mock.callCount(), 3);
+  // Nothing that is removed can be used, and adding it again starts anew.
+  site.accepted(await change("remove", { app: id }));
+  assert.deepEqual((await loadApps(env)).map((one) => one.id), [second]);
+  await add(id, own);
+  assert.ok(await works(await get(), own));
+  assert.equal(unwrap.mock.callCount(), 4);
+});
+
+test("changing a key needs the session and the passkey", async () => {
+  const [{ id, key: own }] = more as [typeof more[0] & {}];
+  const target = { ...(await seal(id, own)), ...at(garden) };
+  site.refused(await site.call("/api/android/seal", { body: { app: id } }), 401, "no_session");
+  for (const kind of ["add", "replace", "move", "remove"]) site.refused(await change(kind, target, {} as { cookie: string }), 401, "no_session");
+  site.refused(await site.confirm({ kind: "android.add", ...target }, key, { cookie, tweak: { flags: 1 } }), 403, "user_not_verified");
+  assert.equal(await site.row("app", id), null);
+
+  // Another session cannot finish what this one has started.
+  const started = site.accepted(await site.call("/api/intents", { cookie, body: { kind: "android.add", ...target } }));
+  const second = site.cookieOf(await site.confirm({ kind: "sign_in" }, key));
+  const answer = key.get(started.publicKey.challenge);
+  for (const other of [undefined, second]) assert.notEqual((await site.call(`/api/intents/${started.id}/confirm`, { cookie: other, body: answer })).status, 200);
+  assert.equal(await site.row("app", id), null);
+});
+
+test("an app is added once, replaced, moved and removed", async () => {
+  const [{ id, key: own }, { key: other }] = more as [typeof more[0] & {}, typeof more[0] & {}];
+  const target = { ...(await seal(id, own)), ...at(garden) };
+  site.refused(await change("replace", target), 404, "not_found");
+  site.refused(await change("move", { app: id, ...at(garden) }), 404, "not_found");
+  site.refused(await change("remove", { app: id }), 404, "not_found");
+  site.accepted(await change("add", target));
+  site.refused(await change("add", target), 409, "app_exists");
+
+  await rule("auto");
+  await publish("v1.4.1");
+  await publish("v1.4.1", planted, "lin/garden");
+  const build = async (from: typeof app) => (await send(unsignedApk({ id }), { tag: "v1.4.1", from }));
+  const certificate = async (from: typeof app) => site.accepted(await signed((await build(from)).token)).certificate;
+  assert.equal(await certificate(garden), own.certificate.toString("base64url"));
+  site.accepted(await change("replace", { ...(await seal(id, other)), ...at(garden) }));
+  assert.equal(await certificate(garden), other.certificate.toString("base64url"));
+
+  // A grant ends its use when the app belongs to another repository.
+  const { token } = await build(garden);
+  site.accepted(await change("move", { app: id, ...at(app) }));
+  site.refused(await signed(token), 403, "not_permitted");
+  site.refused((await build(garden)).answer, 403, "wrong_repository");
+  assert.equal(await certificate(app), other.certificate.toString("base64url"));
+  site.accepted(await change("remove", { app: id }));
+  site.refused((await build(app)).answer, 400, "wrong_app");
+  assert.equal(await site.row("app", id), null);
+
+  const log = [];
+  for (const kind of ["app.added", "app.changed", "app.removed"]) log.push((await events(kind)).map((event) => [event.app, event.repository]));
+  assert.deepEqual(log, [[[id, "lin/garden"]], [[id, "lin/garden"], [id, "lin/weather-app"]], [[id, "lin/weather-app"]]]);
+});
+
+test("a key from the variables works until it is replaced, and cannot come back unnoticed", async () => {
+  const id = settings.ANDROID_APP;
+  const fresh = androidKey();
+  const target = { ...(await seal(id, fresh)), ...at(app) };
+  site.refused(await change("add", target), 409, "app_exists");
+  site.refused(await change("move", { app: id, ...at(garden) }), 404, "not_found");
+  site.refused(await change("remove", { app: id }), 404, "not_found");
+  site.accepted(await change("replace", target));
+  await rule("auto");
+  await publish("v1.4.1");
+  const { token } = await send(unsignedApk(), { tag: "v1.4.1" });
+  assert.equal(site.accepted(await signed(token)).certificate, fresh.certificate.toString("base64url"));
+  // Without the new key, the service would sign with the old one again.
+  site.refused(await change("remove", { app: id }), 409, "old_key_left");
+});
+
+test("a key that cannot be used is refused before anyone is asked", async () => {
+  const [{ id, key: own }, { key: other }] = more as [typeof more[0] & {}, typeof more[0] & {}];
+  const body = { app: id, certificate: own.certificate.toString("base64url"), key: own.pkcs8.toString("base64url") };
+  const curve = generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "der" }).toString("base64url");
+  const short = generateKeyPairSync("rsa", { modulusLength: 1024 }).privateKey.export({ type: "pkcs8", format: "der" }).toString("base64url");
+  const cases: [object, string][] = [
+    [{ app: "weather" }, "invalid_input"], [{ app: "com.example.<b>" }, "invalid_input"], [{ app: undefined }, "invalid_input"], [{ key: "a+b" }, "invalid_input"], [{ certificate: 7 }, "invalid_input"],
+    [{ certificate: other.certificate.toString("base64url") }, "invalid_key"], [{ certificate: "MAMCAQE" }, "invalid_key"], [{ certificate: "" }, "invalid_key"], [{ key: curve }, "invalid_key"], [{ key: short }, "invalid_key"], [{ key: "AAAA" }, "invalid_key"],
+  ];
+  for (const [over, code] of cases) site.refused(await site.call("/api/android/seal", { cookie, body: { ...body, ...over } }), 400, code);
+
+  const target = { ...(await seal(id, own)), ...at(garden) };
+  for (const over of [{ app: "com.example.pond" }, { certificate: other.certificate.toString("base64url") }, { key: body.key }, { iv: "AAAAAAAAAAAAAAAA" }, { repository: "garden" }, { repositoryId: "0" }, { repositoryId: "x" }, { key: "" }])
+    site.refused(await change("add", { ...target, ...over }), 400, "invalid_input");
+  // Large keys fit, and nothing larger than that.
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 4096 });
+  assert.ok(privateKey.export({ type: "pkcs8", format: "der" }).length * 4 / 3 < 12_000);
+  site.refused(await change("add", { ...target, key: "A".repeat(12_001) }), 400, "invalid_input");
 });
 
 test("only grants for a package can sign one", async () => {

@@ -36,6 +36,13 @@ export async function latestEvents(env: Env, count: number): Promise<LogEvent[]>
 export const lastLogged = async (env: Env, ...kinds: EventKind[]): Promise<number | null> =>
   env.DB.prepare(`SELECT max(at) AS at FROM events WHERE kind IN (${kinds.map(() => "?").join(", ")})`).bind(...kinds).first<number>("at");
 
+/** When a package of each app was last signed. The log is not authenticated, so an entry can also be unreadable. */
+export async function lastPackages(env: Env): Promise<Map<string | null, number>> {
+  const { results } = await env.DB.prepare("SELECT CASE WHEN json_valid(detail) THEN detail ->> '$.app' END AS app, max(at) AS at FROM events WHERE kind = 'package.signed' GROUP BY 1")
+    .all<{ app: string | null; at: number }>();
+  return new Map(results.map(({ app, at }) => [app, at]));
+}
+
 /** The log is not authenticated, so its content is checked before it reaches a page. */
 function facts(text: string): LogEvent["detail"] {
   try {

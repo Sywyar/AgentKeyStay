@@ -7,10 +7,13 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rele
 ### Added
 
 - The overview of a new service leads from the first passkey through GitHub and the first computer to the first signed commit, and shows the next step when you come back from another tab or a terminal
-- A page with the keys of the service: what each one is for, its fingerprint, when it was last used, who has a backup, and the command that adds or replaces the key of an Android app
+- A page with the keys of the service: what each one is for, its fingerprint, when it was last used, and who has a backup
+- The keys page adds, replaces and removes the keys of any number of Android apps, each for its own repository. The browser opens the keystore file, so its password never reaches the service, and every change needs a passkey
 
 ### Changed
 
+- The keys of Android apps are now stored in the database, encrypted with a secret that only the Worker has. Unlike the Git key, whoever can replace the code of the Worker can read them. A key that is already in the service keeps working where it is, until you add it on the keys page
+- `agentkeystay android` no longer adds a key. With `--remove`, it takes the old key out of the variables at Cloudflare
 - `setup`, `upgrade`, `android`, `pair` and `request` say that they need Node.js 24 instead of starting on an older version
 
 ## [0.1.2] - 2027-01-01

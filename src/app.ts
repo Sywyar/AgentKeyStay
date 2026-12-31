@@ -1,10 +1,11 @@
 import { assets, version } from "virtual:assets";
-import { android, androidApp, fingerprint as certificateFingerprint } from "./android/index.ts";
+import { fingerprint as certificateFingerprint, loadApps, oldApp } from "./android/apps.ts";
+import { android } from "./android/index.ts";
 import { createApi } from "./api/index.ts";
 import { reportInvalid } from "./api/push.ts";
 import { isPaired, loadDashboard, loadOutcome, loadPairing, loadRequest, loadSession, needsSetup } from "./api/views.ts";
 import { cleanup } from "./core/cleanup.ts";
-import { lastLogged } from "./core/events.ts";
+import { lastLogged, lastPackages } from "./core/events.ts";
 import { siteOrigin } from "./core/passkeys.ts";
 import { loadRules } from "./core/rules.ts";
 import { loadSettings, switchedOff } from "./core/settings.ts";
@@ -57,12 +58,17 @@ function asset(name: string, cache: string): Response | null {
 const toGitHub = { "Content-Security-Policy": security["Content-Security-Policy"].replace("form-action 'none'", "form-action https://github.com") };
 
 async function loadKeys(env: Env): Promise<KeysView> {
-  const [own, app] = [signer(env), androidApp(env)];
-  const [github, usedAt, packageAt] = await Promise.all([loadGitHub(env), lastLogged(env, "commit.signed", "tag.signed"), lastLogged(env, "package.signed")]);
+  const [own, old] = [signer(env), oldApp(env)];
+  const [github, repositories, usedAt, apps, packages] = await Promise.all([
+    loadGitHub(env), listRepositories(env), lastLogged(env, "commit.signed", "tag.signed"), loadApps(env), lastPackages(env),
+  ]);
   return {
     github,
     git: own && { fingerprint: await fingerprint(own.publicKey), usedAt },
-    android: app ? [{ id: app.id, repository: app.repository, fingerprint: await certificateFingerprint(app.certificate), usedAt: packageAt }] : [],
+    android: await Promise.all(apps.map(async ({ id, repository, repositoryId, certificate }) =>
+      ({ id, repository, repositoryId, fingerprint: await certificateFingerprint(certificate), usedAt: packages.get(id) ?? null }))),
+    oldApp: old?.id ?? null,
+    repositories: repositories ?? [],
     service: env.NAME,
   };
 }
@@ -122,8 +128,8 @@ async function show(req: Request, env: Env, url: URL, lang: Language): Promise<R
     const found = await showHandoff(env, Number(id), url.searchParams.get("n") ?? MAIN_HANDOFF, version ? Number(version) : undefined);
     return found ? page(handoffPage(at, found)) : redirect("/manage/handoff");
   }
-  const [dashboard, key, github] = await Promise.all([loadDashboard(env), vapidPublicKey(env), isConnected(env)]);
-  const context = { ...at, now: Math.floor(Date.now() / 1000), off: switchedOff(env), pushKey: !!key, github, origin: siteOrigin(env), android: androidApp(env) };
+  const [dashboard, key, github, apps] = await Promise.all([loadDashboard(env), vapidPublicKey(env), isConnected(env), loadApps(env)]);
+  const context = { ...at, now: Math.floor(Date.now() / 1000), off: switchedOff(env), pushKey: !!key, github, origin: siteOrigin(env), android: apps.length > 0 };
   if (name === "repositories") return page(repositoriesPage(context, dashboard, github ? await listRepositories(env) : [], (url.searchParams.get("r") ?? "").split(".")));
   if (name === "" && dashboard.isNew) return page(startPage(context, dashboard, await loadGitHub(env)));
   return page(managePages[name as keyof typeof managePages](context, dashboard));

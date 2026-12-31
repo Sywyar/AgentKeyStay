@@ -22,8 +22,8 @@ flowchart LR
 | Component | Role |
 | --- | --- |
 | Worker | Checks requests, applies rules, signs, and serves the approval and management pages |
-| Signing key | An Ed25519 key bound to the Worker as a non-extractable `CryptoKey`. The key of an Android app is kept the same way |
-| D1 database | Requests, grants, rules, paired computers, passkeys, push subscriptions, encrypted handoffs and the log |
+| Signing key | An Ed25519 key for Git, bound to the Worker as a non-extractable `CryptoKey` |
+| D1 database | Requests, grants, rules, paired computers, passkeys, push subscriptions, the log, and encrypted: handoffs, the keys of Android apps and the key of the GitHub App |
 | Git helper | Part of the command line, connected through Git's `gpg.ssh.program` setting. Sends a commit to be signed and verifies the signature it gets back |
 | GitHub App | Lets the Worker read repositories and issue short-lived push tokens |
 
@@ -63,7 +63,7 @@ Types:
 
 ## Integrity of stored records
 
-Everything that affects a decision is stored as a sealed record: requests, grants, rules, paired computers, passkeys, links for new devices, sessions, settings, the GitHub connection and the list of signed commits. Each record carries an HMAC made with a Worker secret that is not in the database. It covers the record type, ID, version, lookup value, expiry and content, so a record cannot be edited or reused as another kind. A record that fails the check is treated as missing and logged.
+Everything that affects a decision is stored as a sealed record: requests, grants, rules, paired computers, passkeys, links for new devices, sessions, settings, the GitHub connection, the keys of Android apps and the list of signed commits. Each record carries an HMAC made with a Worker secret that is not in the database. It covers the record type, ID, version, lookup value, expiry and content, so a record cannot be edited or reused as another kind. A record that fails the check is treated as missing and logged.
 
 Updates succeed only if the stored version is still the one that was read. This does not detect a complete older copy being restored, which is listed under [known limits](security.md#database-write-access-can-still-cause-harm).
 
@@ -71,13 +71,13 @@ Deleting every passkey from the database does not open setup again. That needs t
 
 ## Confirming a change
 
-Approving a request, pairing a computer, changing a rule, adding or removing a passkey, connecting GitHub and resuming after a pause all use the same steps:
+Approving a request, pairing a computer, changing a rule, adding or removing a passkey, changing the key of an Android app, connecting GitHub and resuming after a pause all use the same steps:
 
 1. The page asks the Worker to prepare the change. The Worker stores it for five minutes and returns a challenge derived from a random value and the exact content.
 2. The browser asks for the passkey and signs the challenge.
 3. The Worker reads the content again. If anything has changed since step 1, it refuses. Otherwise it verifies the passkey and applies the change once.
 
-Changes that only reduce access, such as revoking, removing a computer or pausing, need a signed-in session but no new passkey check. The same goes for renaming a passkey. Rejecting a request needs neither.
+Changes that only reduce access, such as revoking, removing a computer or pausing, need a signed-in session but no new passkey check. Removing the key of an app is the exception, because only the owner's keystore file can bring it back. The same goes for renaming a passkey. Rejecting a request needs neither.
 
 ## Adding a device
 
@@ -122,16 +122,22 @@ The Worker sees only the commit itself. When a merge brings in local commits tha
 
 ## Android packages
 
-A workflow run asks with a statement that GitHub has signed for it (OpenID Connect). It counts like a paired computer, but only for this type and for the one configured repository. The Worker accepts it if:
+A workflow run asks with a statement that GitHub has signed for it (OpenID Connect). It counts like a paired computer, but only for this type, and only for apps that you have assigned to its repository. The Worker accepts it if:
 
 - The statement is addressed to this service and has not expired
 - The run belongs to a tag, the code, the workflow file and a reusable workflow, if the job is in one, all come from the tagged commit, and the machine is hosted by GitHub
 - The tag object carries a signature by the service's own Git key, for exactly this tag and commit, and the service has a record of signing it for this repository
 - The commit is still on a branch of the repository
 
-Android signs a digest that is made from the digests of every megabyte of the file. The client therefore sends these digests, the file's directory and only the part that contains the manifest. The Worker calculates the digest of the whole file itself, so the manifest it reads belongs to the package that is signed. It checks the application ID, the version, the minimum Android version and that this is not a debug build. A manifest that could be read in two ways, for example with a different text and typed value, is refused.
+Android signs a digest that is made from the digests of every megabyte of the file. The client therefore sends these digests, the file's directory and only the part that contains the manifest. The Worker calculates the digest of the whole file itself, so the manifest it reads belongs to the package that is signed. It finds the key by the application ID, and checks the version, the minimum Android version and that this is not a debug build. A manifest that could be read in two ways, for example with a different text and typed value, is refused.
 
 After the approval, the Worker builds the data to sign from the stored digest and its own certificate, and returns only the signature. The client checks it and puts it into the file as APK Signature Scheme v3. The entries of the file do not change.
+
+A Worker cannot change its own variables, so the keys of apps are records in the database. The owner chooses a PKCS #12 keystore on the keys page, and the browser opens it with Web Crypto. Only the chosen key and its certificate are sent. What waits for a passkey is stored in the meantime, so the Worker first encrypts the key with AES-256-GCM and its secret `VAULT_KEY`, tied to the application ID and the certificate, and the change that the owner then confirms contains only the encrypted key. The app is tied to the number of its repository, which stays the same when the repository is renamed.
+
+To sign, the runtime decrypts and imports the key in one step (`unwrapKey`), so the code of the Worker only gets an object that can sign but cannot be exported. This object is used again while the instance of the Worker lives. Every request still reads the record first, so a replaced or removed key has no effect any more. The key is also opened before the owner is asked: a key that cannot be used is reported at once, and not after the approval.
+
+Until version 0.1.2, one app could have its key in the variables of the Worker. Such a key still works. A record for the same application ID takes its place, and `android --remove` deletes it.
 
 ## Handoffs
 
@@ -155,7 +161,7 @@ The Worker has a variable `VERSION` with the version of the program that deploye
 | `src/push/` | Browser notifications |
 | `src/web/` | Approval, management and setup pages |
 | `src/git/` | Git request types, commit and tag formats, GitHub App |
-| `src/android/` | Android packages: format, manifest and the identity of a workflow run |
+| `src/android/` | Android packages: format, manifest, keys and keystores, and the identity of a workflow run |
 | `src/handoff/` | Handoffs: versions, encryption and limits |
 | `cli/` | The program that Git starts to sign and to push, and the commands `setup`, `upgrade`, `android`, `pair`, `unpair`, `request`, `tag`, `handoff`, `apk` and `end` |
 | `skills/` | What agents need to know, in the open Agent Skills format |
@@ -165,6 +171,6 @@ The Worker has a variable `VERSION` with the version of the program that deploye
 
 ## Open questions
 
-- **Free plan.** The plan allows 10 ms of CPU time per request. In trials on that plan, most requests took 1 to 5 ms, but some that check a passkey, sign or ask GitHub took more than 10 ms, at most 40 ms. None was stopped. Since then, the token that identifies the app to GitHub is kept in memory for a few minutes, because signing it was the most expensive step. The first request after a pause still has to sign it.
+- **Free plan.** The plan allows 10 ms of CPU time per request. In trials on that plan, most requests took 1 to 5 ms, but some that check a passkey, sign or ask GitHub took more than 10 ms, at most 40 ms. None was stopped. Since then, the token that identifies the app to GitHub is kept in memory for a few minutes, because signing it was the most expensive step. The first request after a pause still has to sign it. For an Android package, the signature itself takes the most time: on a desktop computer about 1 ms with an RSA key of 2048 bits, and 4 to 6 ms with 4096 bits. Opening the key adds 0.1 to 0.2 ms. This has not been measured at Cloudflare yet. If Cloudflare stops a request, the client repeats it, and the result is the same.
 - **Organization repositories.** The data model separates the signer from the repository owner, but the rules for shared repositories are undecided.
 - **Independent log.** Copying the log to a place outside the Cloudflare account would help after an account is compromised.

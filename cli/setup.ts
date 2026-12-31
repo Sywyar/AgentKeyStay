@@ -162,15 +162,15 @@ async function upload({ api, script }: Target, release: Release, bindings: objec
   await api("PUT", script + options, form);
 }
 
-/** Puts the code of this release in place. Every key and setting stays, unless there is a new one in `more`. */
-export async function renew(target: Target, { database, bindings, version: current }: Service, terminal: Terminal, release: Release, more: ({ name: string } & Record<string, unknown>)[] = []): Promise<void> {
-  const added = [...more, { type: "plain_text", name: "VERSION", text: release.version }, { type: "plain_text", name: "NAME", text: target.name }];
+/** Puts the code of this release in place. Every key and setting stays, except for those in `removed`. */
+export async function renew(target: Target, { database, bindings, version: current }: Service, terminal: Terminal, release: Release, removed: string[] = []): Promise<void> {
+  const added = [{ type: "plain_text", name: "VERSION", text: release.version }, { type: "plain_text", name: "NAME", text: target.name }];
   if (current.localeCompare(release.version, "en", { numeric: true }) > 0) throw new Problem(text.setup.newer);
   // The tables come first: the old code works with the new ones, but not the other way round.
   await migrate(target, database, release.migrations);
   terminal.say("  " + text.setup.databaseReady);
   // Nobody has a copy of the keys. Cloudflare carries everything over, or refuses the whole upload.
-  const kept = bindings.filter((name) => !added.some((one) => one.name === name));
+  const kept = bindings.filter((name) => !removed.includes(name) && !added.some((one) => one.name === name));
   await upload(target, release, [...kept.map((name) => ({ type: "inherit", name, version_id: "latest" })), ...added], "?bindings_inherit=strict");
 }
 

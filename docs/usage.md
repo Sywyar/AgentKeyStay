@@ -207,15 +207,25 @@ A handoff counts as used when an agent reads or saves it. All handoffs together 
 
 ## Android packages
 
-GitHub Actions can have the packages of one Android app signed, without the key in your repository secrets. Put the key into the service once. Run this yourself in a trusted terminal:
+GitHub Actions can have the packages of your Android apps signed, without the keys in your repository secrets.
+
+First add the key of each app. On the management page, open **Keys**, choose **Add**, and enter the application ID, the repository that builds the app, the keystore file and its password. Your browser opens the file. The password and other keys in the file stay in your browser, and the service stores the key encrypted. The repository has to be one that the GitHub App can access, and the key has to be an RSA key.
+
+**Keep the file and its password as your backup.** The service cannot give the key back. Without the file, you could never update the app if the service were lost. Read [how these keys are protected](security.md#the-keys-of-android-apps-are-protected-less-than-the-git-key) before you add one.
+
+If the file cannot be opened, it probably has an older format. Convert it with `keytool` from a current version of Java, which is also part of Android Studio. `keytool` asks for the passwords:
 
 ```bash
-npx agentkeystay android release.p12
+keytool -importkeystore -srckeystore old.jks -destkeystore release.p12 -deststoretype pkcs12
 ```
 
-The command asks for the password of the file, the application ID and the repository that builds the app. The key goes to the service and cannot be read back, so **keep the file and its password as your backup**. Without them, you could never update the app if the service were lost. The key has to be an RSA key.
+Each key signs only its own app, and only for the repository that you chose for it. **Edit** changes the repository or replaces the key. Several apps can come from the same repository: tags such as `weather-v1.4.0` and `radar-v2.1.0` give each its own version.
 
-**Keys** on the management page shows the fingerprint of both kinds of keys, what they are for and when they were last used. It only shows them: adding or replacing a key needs access to Cloudflare, so it takes the command above. The service holds the key of one app at a time, and adding another one replaces it.
+Up to version 0.1.2, `npx agentkeystay android` put the key of one app into the variables at Cloudflare. That key keeps working. To manage it on the page, choose **Edit** next to the app and add its keystore file once more. Then remove the old key in a terminal:
+
+```bash
+npx agentkeystay android --remove
+```
 
 Then add a job to the workflow that runs for your version tags:
 
@@ -356,7 +366,7 @@ Grants, old versions and records end by themselves. These things do not:
 | --- | --- | --- |
 | `setup` | Create the service. `--recover` helps when every passkey is lost | You |
 | `upgrade` | Bring the service and this computer to the latest version, with `npx agentkeystay@latest upgrade`. `--local` for this computer only | You |
-| `android` | Put the key of an Android app into the service | You |
+| `android` | With `--remove`, take the key of an Android app out of the variables at Cloudflare, where version 0.1.2 and earlier put it | You |
 | `pair` | Pair this computer and set up signing, with `--global` for all repositories or with the names of folders | You |
 | `unpair` | End the access of this computer and restore the Git settings | You |
 | `request` | Ask for signing in a temporary environment, with `--push`, `--workflow` and `--handoff` if needed | Agent |

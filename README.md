@@ -15,7 +15,7 @@
 
 Agents run `git commit` as usual. Routine work goes through without interrupting you, risky actions wait for your fingerprint, and every commit appears on GitHub as **Verified** under your name.
 
-- **The key cannot leave.** Agents send a commit and get a signature back. Nobody can export the key, not even you.
+- **Agents never get a key.** They send a commit and get a signature back. Nobody can export the Git key, not even you.
 - **You decide what is automatic.** Approve the rest on a web page, with Windows Hello, Touch ID, Face ID, your phone or a security key.
 - **It works wherever the agent runs,** on your computer or in a cloud sandbox.
 - **Work can change hands.** An agent leaves its progress for the next one, even in another tool or on another computer.
@@ -68,7 +68,7 @@ The [security model](docs/security.md) explains what is protected and how.
 | Repositories | GitHub repositories owned by your personal account, one person per deployment |
 | Signatures | SSH signatures with an Ed25519 key, for commits and annotated tags |
 | Handoffs | Encrypted, with their earlier versions, for each repository and each task |
-| Android | Packages of one app, built by GitHub Actions and signed with your RSA key, for Android 9 and later |
+| Android | Packages of your apps, built by GitHub Actions and signed with your own RSA key for each app, for Android 9 and later |
 | Browsers | Current Chrome, Edge, Firefox and Safari |
 
 ## Learn more

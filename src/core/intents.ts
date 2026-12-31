@@ -27,12 +27,15 @@ type StoredIntent = {
   sessionId: string | null;
 };
 
-const withoutSession: Intent["kind"][] = ["sign_in", "request.approve", "device.pair", "module"];
+const withoutSession: Intent["kind"][] = ["sign_in", "request.approve", "device.pair"];
+
+const isOpen = (intent: Intent, changes: Change[]): boolean =>
+  intent.kind === "module" ? changes.some(({ kind, withoutSession }) => kind === intent.change && withoutSession) : withoutSession.includes(intent.kind);
 
 function parseIntent(input: Record<string, unknown>, changes: Change[]): Intent {
-  const text = (key: string) => {
+  const text = (key: string, max = 2000) => {
     const value = input[key];
-    if (typeof value !== "string" || !value || value.length > 2000) throw new Refused(400, "invalid_input");
+    if (typeof value !== "string" || !value || value.length > max) throw new Refused(400, "invalid_input");
     return value;
   };
   switch (input.kind) {
@@ -54,7 +57,7 @@ function parseIntent(input: Record<string, unknown>, changes: Change[]): Intent 
     default: {
       const change = changes.find(({ kind }) => kind === input.kind);
       if (!change) throw new Refused(400, "invalid_input");
-      return { kind: "module", change: change.kind, input: Object.fromEntries(change.fields.map((name) => [name, text(name)])) };
+      return { kind: "module", change: change.kind, input: Object.fromEntries(change.fields.map((name) => [name, text(name, change.maxLength)])) };
     }
   }
 }
@@ -175,7 +178,7 @@ const challengeFor = async ({ nonce, intent, content }: StoredIntent) =>
 /** Starts a sensitive change and returns what the browser needs for the passkey check. */
 export async function createIntent(env: Env, input: Record<string, unknown>, session: { id: string } | null, changes: Change[] = []) {
   const intent = parseIntent(input, changes);
-  const open = withoutSession.includes(intent.kind);
+  const open = isOpen(intent, changes);
   if (!open && !session) throw new Refused(401, "no_session");
   const sessionId = open ? null : session!.id;
   const { content } = await prepare(env, intent, sessionId, changes);

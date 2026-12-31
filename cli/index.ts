@@ -44,7 +44,7 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     else if (values.local) throw new Problem(text.sign.notPaired);
   },
   async android(args) {
-    const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { name: value } });
+    const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { name: value, remove: flag } });
     await atTerminal((options: typeof values, terminal, release) => android(positionals, options, terminal, release), values);
   },
   async pair(args) {

@@ -60,9 +60,8 @@ export function samples(lang: Language): Record<string, () => string> {
     isNew: false,
   };
   const none: Dashboard = { settings: { id: "main", paused: false }, grants: [], pending: [], devices: [], passkeys: [passkeys[0]!], rules: { id: "main", modes: {}, repositories: {} }, push: [], events: [], isNew: true };
-  const ctx = (path: string): ManageContext => ({ ...page(path), now, off: false, pushKey: true, github: true, origin: "https://keys.example.com", android: null });
-  const android = { id: "com.example.weather", repository: "lin/weather-app" };
-  const build = change({ type: "android.package", action: "package", deviceId: null, run: "18273645501", client: "GitHub Actions", duration: 900, reason: "" }, { tag: "android-v1.4.1", permissions: ["package"], app: { ...android, version: "1.4.1", build: 27, digest: token } });
+  const ctx = (path: string): ManageContext => ({ ...page(path), now, off: false, pushKey: true, github: true, origin: "https://keys.example.com", android: false });
+  const build = change({ type: "android.package", action: "package", deviceId: null, run: "18273645501", client: "GitHub Actions", duration: 900, reason: "" }, { tag: "android-v1.4.1", permissions: ["package"], app: { id: "com.example.weather", version: "1.4.1", build: 27, digest: token } });
   const version = (n: number, over: Partial<Version> = {}): Version => ({ repositoryId: 1, name: "main", version: n, repository: "lin/weather-app", client: n % 3 ? base.client : "ChatGPT", paired: n % 3 !== 0, savedAt: now - (12 - n) * 40000 - 600, ...over });
   const versions = [12, 11, 10, 9].map((n) => version(n));
   const handoffs = [versions[0]!, version(4, { name: "feature/map-layers", savedAt: now - 9000 }), version(2, { name: "login", savedAt: now - 4e5 }), version(3, { repositoryId: 2, repository: "lin/notes", savedAt: now - 2e5 }), version(41, { repositoryId: 3, repository: "lin/a-new-project", client: devices[1]!.name, savedAt: now - 3e6 })];
@@ -78,9 +77,13 @@ export function samples(lang: Language): Record<string, () => string> {
   const github = (over: Partial<GitHubView>) => githubPage(page("/manage/github"), { ...connected, ...over });
   const unconnected: GitHubView = { ...connected, app: null, create: { state: "1", manifests: ["{}", "{}"] } };
   const begin = (over: Partial<Dashboard>, view = connected) => startPage({ ...ctx("/manage"), github: view.app !== null }, { ...none, ...over }, view);
+  const signed = (name: string, repository: string, usedAt: number | null, repositoryId: number | null = 1) => ({
+    id: "com.example." + name, repository: "lin/" + repository, repositoryId, usedAt,
+    fingerprint: Array.from({ length: 32 }, (_, i) => (i * 37 + name.length * 11).toString(16).slice(-2).padStart(2, "0").toUpperCase()).join(":"),
+  });
   const keys = (over: Partial<KeysView>) => keysPage(page("/manage/keys"), {
     github: connected, git: { fingerprint: "SHA256:q0T1m9Xo4uVbR7sJ2kLwZc8NfYhD5gEaPi3rQxWtB6M", usedAt: now - 260 },
-    android: [{ ...android, fingerprint: Array.from({ length: 32 }, (_, i) => (i * 37 + 11).toString(16).slice(-2).padStart(2, "0").toUpperCase()).join(":"), usedAt: now - 2e5 }], service: "agentkeystay", ...over });
+    android: [signed("garden", "garden", null, 4), signed("weather", "weather-app", now - 2e5)], oldApp: null, repositories, service: "agentkeystay", ...over });
   const pages = {
     "request": () => requestPage(page("/r/x"), base, false, true),
     "request-commit": () => requestPage(page("/r/x"), change({ reason: zh ? "新增天气预警" : "Add weather alerts" }, { permissions: ["sign"] }), false, true), // In the pictures of the README.
@@ -125,8 +128,8 @@ export function samples(lang: Language): Record<string, () => string> {
     "computers-empty": () => computersPage(ctx("/manage/computers"), none),
     "rules": () => rulesPage(ctx("/manage/rules"), full),
     "rules-open": () => rulesPage(ctx("/manage/rules"), { ...full, rules: { id: "main", modes: { default_branch: "auto", temporary: "auto", workflow: "auto", initial: "auto", tag: "auto" }, repositories: { 2: { name: "lin/notes", modes: { workflow: "auto", tag: "never" } } } } }),
-    "rules-android": () => rulesPage({ ...ctx("/manage/rules"), android }, { ...full, rules: { ...full.rules, modes: { package: "auto" } } }),
-    "overview-android": () => overviewPage({ ...ctx("/manage"), android }, { ...full, pending: [build] }),
+    "rules-android": () => rulesPage({ ...ctx("/manage/rules"), android: true }, { ...full, rules: { ...full.rules, modes: { package: "auto" } } }),
+    "overview-android": () => overviewPage({ ...ctx("/manage"), android: true }, { ...full, pending: [build] }),
     "rules-empty": () => rulesPage(ctx("/manage/rules"), none),
     "repositories": () => repositoriesPage(ctx("/manage/repositories"), full, repositories, ["2", "11"]),
     "repositories-unknown": () => repositoriesPage(ctx("/manage/repositories"), full, null, []),
@@ -137,9 +140,11 @@ export function samples(lang: Language): Record<string, () => string> {
     "handoff-old": () => handoffPage(page("/manage/handoff"), { shown: { ...versions[2]!, name: "feature/map-layers" }, text: note, versions: versions.map((one) => ({ ...one, name: "feature/map-layers" })) }),
     "handoff-unreadable": () => handoffPage(page("/manage/handoff"), { shown: versions[0]!, text: null, versions }),
     "keys": () => keys({}),
-    "keys-no-app": () => keys({ android: [], service: "team-keys" }),
-    "keys-new": () => keys({ github: unconnected, git: { fingerprint: "SHA256:q0T1m9Xo4uVbR7sJ2kLwZc8NfYhD5gEaPi3rQxWtB6M", usedAt: null }, android: [] }),
-    "keys-none": () => keys({ github: { ...unconnected, publicKey: null, signer: null }, git: null, android: [] }),
+    "keys-old-app": () => keys({ android: [signed("weather", "weather-app", now - 2e5, null)], oldApp: "com.example.weather", service: "team-keys" }),
+    "keys-replaced-app": () => keys({ oldApp: "com.example.weather" }),
+    "keys-no-app": () => keys({ android: [] }),
+    "keys-new": () => keys({ github: unconnected, git: { fingerprint: "SHA256:q0T1m9Xo4uVbR7sJ2kLwZc8NfYhD5gEaPi3rQxWtB6M", usedAt: null }, android: [], repositories: [] }),
+    "keys-none": () => keys({ github: { ...unconnected, publicKey: null, signer: null }, git: null, android: [], repositories: [] }),
     "log": () => logPage(ctx("/manage/log"), full),
     "settings": () => settingsPage(ctx("/manage/settings"), full),
     "settings-one-passkey": () => settingsPage({ ...ctx("/manage/settings"), github: false }, none),

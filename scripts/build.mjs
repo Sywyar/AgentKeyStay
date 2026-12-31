@@ -10,6 +10,7 @@ const files = {
   "app.css": ["src/web/assets/app.css", "text/css; charset=utf-8"],
   "app.js": ["src/web/assets/app.js", "text/javascript; charset=utf-8"],
   "push.js": ["src/push/client.js", "text/javascript; charset=utf-8"],
+  "keystore.js": ["src/android/keystore.ts", "text/javascript; charset=utf-8"],
   "sw.js": ["src/push/sw.js", "text/javascript; charset=utf-8"],
   "mark.svg": ["src/web/assets/mark.svg", "image/svg+xml"],
   "icon-180.png": ["src/web/assets/icon-180.png", "image/png"],
@@ -23,6 +24,12 @@ export async function collect() {
   const hash = createHash("sha256");
   await Promise.all(
     Object.entries(files).map(async ([name, [path, type]]) => {
+      if (path.endsWith(".ts")) {
+        // This one shares code with the Worker.
+        const { outputFiles } = await build({ entryPoints: [path], absWorkingDir: fileURLToPath(root), bundle: true, write: false, minify: true, format: "esm", target: "es2022" });
+        assets[name] = { type, body: outputFiles[0].text };
+        return;
+      }
       const raw = await readFile(new URL(path, root));
       if (type === "image/png") assets[name] = { type, body: raw.toString("base64"), base64: true };
       else if (/\.(css|js)$/.test(name)) {

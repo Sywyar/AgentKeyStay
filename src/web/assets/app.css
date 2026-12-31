@@ -109,6 +109,7 @@ main:focus { outline: none; }
 .plain:hover, .danger:hover { background: var(--tint); }
 .button:active { transform: translateY(1px); }
 .button[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
+.button:disabled { opacity: 0.5; cursor: default; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 
 /* Parts that show something instead of describing it. An outline means that it can be pressed, a filled shape is a label. */
@@ -232,6 +233,7 @@ select { font: 600 16px/1.4 var(--sans); color: var(--ink); background-color: va
 .rows p, .row p { color: var(--soft); }
 .row > div:not(.actions), .row > span, .row > code, .rows > li > div:not(.actions) { flex: 1 1 130px; }
 .row b, .rows b { font-weight: 600; }
+.row code { user-select: all; }
 .row .button, .rows .button { flex: none; min-height: 44px; padding: 8px 16px; font-size: 15px; }
 .row .actions, .rows .actions { flex: none; }
 label.row { cursor: pointer; }
@@ -347,6 +349,8 @@ dialog::backdrop { background: rgb(15 14 12 / 0.55); }
 dialog h2 { font-size: 20px; margin-bottom: 24px; }
 dialog h2:focus { outline: none; }
 dialog .button { flex: 1; }
+dialog .field { margin-bottom: 16px; }
+dialog .field select { display: block; width: 100%; min-height: 48px; margin-top: 6px; }
 /* A name to fill in, like the one on a key tag. */
 .nameplate { display: flex; align-items: center; margin-bottom: 14px; padding-left: 14px; border: 1.5px solid var(--edge); border-radius: 10px; background: var(--ground); color: var(--soft); cursor: text; }
 .nameplate:focus-within { outline: 3px solid var(--link); outline-offset: -2px; }
@@ -365,7 +369,7 @@ dialog .button { flex: 1; }
 #invite [data-step=waiting]:not(.actions) { margin-bottom: 18px; }
 
 @media (max-width: 560px) {
-  .row > .actions:has(.button:not([hidden]) + .button:not([hidden])), .rows > li > .actions, .row.add .button, .row:has(code) > .button, .rows > .todo > .button { flex: 1 1 100%; }
+  .row > .actions:has(.button:not([hidden]) + .button:not([hidden])), .rows > li > .actions, .row.add .button, .row:has(code) > :is(.button, .actions), .rows > .todo > .button { flex: 1 1 100%; }
   .row > div:not(.actions), .row > span, .row > code, .rows > li > div:not(.actions) { flex-basis: 90px; }
   .row > .actions .button, .rows .actions .button { flex: 1 1 auto; }
   .tabs { gap: 0; }

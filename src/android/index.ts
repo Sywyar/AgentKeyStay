@@ -1,8 +1,8 @@
-// The Android module: signs the packages of one app, built by GitHub Actions from a tag that this service has signed.
+// The Android module: signs the packages of the apps it has keys for, built by GitHub Actions from a tag that this service has signed.
 import { ask, type Module } from "../api/index.ts";
 import { bearer, json, readForm } from "../api/http.ts";
 import { countVisitor } from "../api/limits.ts";
-import { decode, encode, sha256, utf8, type Bytes } from "../core/encoding.ts";
+import { decode, encode, utf8 } from "../core/encoding.ts";
 import { authenticateGrant, recordSignature, Refused, retry } from "../core/index.ts";
 import type { Env, RequestKind } from "../core/types.ts";
 import { branchWith, readFacts, rest, withRepository, type Repository } from "../git/repository.ts";
@@ -10,6 +10,7 @@ import { hasSignedTag } from "../git/sign.ts";
 import { requireSigner } from "../git/signer.ts";
 import { verifyMessage } from "../git/ssh.ts";
 import { check, CHUNK, openParts, signedData, type Parts } from "./apk.ts";
+import { appChanges, isFrom, loadApps, sealKey, type App } from "./apps.ts";
 import { verifyJob, type Job } from "./job.ts";
 import { readManifest } from "./manifest.ts";
 
@@ -17,22 +18,10 @@ const MAX_UPLOAD = 4 * CHUNK;
 const LIFETIME = 900;
 const MIN_SDK = 28; // Older versions of Android do not know this kind of signature.
 
-type App = { id: string; repository: string; certificate: Bytes; key: CryptoKey };
-
-/** The app that this service signs for. Null when there is none. */
-export function androidApp({ ANDROID_APP: id, ANDROID_REPOSITORY: repository, ANDROID_CERTIFICATE, ANDROID_SIGNING_KEY: key }: Env): App | null {
-  const certificate = decode(ANDROID_CERTIFICATE);
-  return id && repository && certificate?.length && key ? { id, repository, certificate, key } : null;
-}
-
-/** The fingerprint of a certificate, written as keytool and the Play Console do. */
-export const fingerprint = async (certificate: Bytes) =>
-  Array.from(await sha256(certificate), (byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join(":");
-
-function requireApp(env: Env): App {
-  const app = androidApp(env);
-  if (!app) throw new Refused(503, "android_not_configured");
-  return app;
+async function requireApps(env: Env): Promise<App[]> {
+  const apps = await loadApps(env);
+  if (!apps.length) throw new Refused(503, "android_not_configured");
+  return apps;
 }
 
 async function readParts(form: FormData): Promise<Parts> {
@@ -71,15 +60,18 @@ async function requireSignedTag(env: Env, repository: Repository, { tag, commit 
 /** "v1.2.0" and "android-v1.2.0" are for version 1.2.0 only. The version starts at the first number after a separator or "v". */
 const isFor = (tag: string, version: string) => version === tag || version === tag.replace(/^(?:.*?[-_/])?v?(?=\d)/i, "");
 
-const kind = (app: App, job: Job, form: FormData): RequestKind => ({
+/** The apps are those of the repository that the run belongs to, so no other repository can have a package of them signed. */
+const kind = (apps: App[], job: Job, form: FormData): RequestKind => ({
   type: "android.package",
   run: job.run,
   async resolve(_input, env) {
     const { digest, id, version, build, minSdk } = await readPackage(form);
-    check(id === app.id, "wrong_app");
+    const app = apps.find((one) => one.id === id);
+    check(app, "wrong_app");
     check(minSdk >= MIN_SDK, "package_min_sdk");
     check(isFor(job.tag, version), "wrong_version");
-    return withRepository(env, app.repository, "read", job.repositoryId, async (repository) => {
+    await app.key(); // The owner is not asked for something that then fails.
+    return withRepository(env, job.repository, "read", job.repositoryId, async (repository) => {
       const [facts] = await Promise.all([readFacts(repository, { commit: job.commit }), requireSignedTag(env, repository, job)]);
       const branch = facts.commit?.messageHeadline === undefined ? null : await branchWith(repository, job.commit);
       if (!branch) throw new Refused(409, "commit_not_on_github");
@@ -102,14 +94,19 @@ const kind = (app: App, job: Job, form: FormData): RequestKind => ({
 
 /** Signs the package that was approved. It is known by its digest, so a repeated call gives the same signature. */
 async function signPackage(env: Env, token: string | null) {
-  const app = requireApp(env);
+  const apps = await requireApps(env);
+  let answer: { certificate: string; signature: string } | undefined;
   return retry(async () => {
     const grant = await authenticateGrant(env, token);
-    const { subject: { app: approved, head }, signed } = grant.value;
-    if (approved?.id !== app.id) throw new Refused(403, "not_permitted");
-    const bytes = signedData(decode(approved.digest)!, app.certificate);
-    const signature = encode(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", app.key, bytes)));
-    const answer = { certificate: encode(app.certificate), signature };
+    const { subject, signed } = grant.value;
+    const { app: approved, head } = subject;
+    const app = apps.find((one) => one.id === approved?.id && isFrom(one, subject));
+    if (!approved || !app) throw new Refused(403, "not_permitted");
+    // By far the most work in this request, and the result would be the same on another attempt.
+    answer ??= {
+      certificate: encode(app.certificate),
+      signature: encode(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", await app.key(), signedData(decode(approved.digest)!, app.certificate)))),
+    };
     if (signed > 0) return answer;
     return (await recordSignature(env, grant, "package.signed", { commit: head!, build: approved.build, digest: approved.digest })) ? answer : null;
   });
@@ -117,18 +114,20 @@ async function signPackage(env: Env, token: string | null) {
 
 export const android: Module = {
   kinds: [], // Its requests come with a file, so they have an address of their own.
-  changes: [],
+  changes: appChanges,
   routes: [
     ["POST", "/v1/packages", "client", async (call) => {
       const { req, env } = call;
       await countVisitor(env, req);
-      const app = requireApp(env);
+      const all = await requireApps(env);
       const job = await verifyJob(env, bearer(req));
-      if (job.repository.toLowerCase() !== app.repository.toLowerCase()) throw new Refused(403, "wrong_repository");
+      const apps = all.filter((app) => isFrom(app, job));
+      if (!apps.length) throw new Refused(403, "wrong_repository");
       const form = await readForm(req, MAX_UPLOAD);
       const input = { type: "android.package", tokenDigest: form.get("tokenDigest"), duration: LIFETIME, client: "GitHub Actions" };
-      return ask(call, [kind(app, job, form)], input, null);
+      return ask(call, [kind(apps, job, form)], input, null);
     }, { maxBody: 0 }],
     ["POST", "/v1/packages/sign", "client", async ({ req, env }) => json(await signPackage(env, bearer(req))), { maxBody: 0 }],
+    ["POST", "/api/android/seal", "session", async ({ env, body }) => json(await sealKey(env, body))],
   ],
 };

@@ -110,7 +110,7 @@ export function androidKey() {
   const time = (text: string) => der(0x18, Buffer.from(text));
   const content = der(0x30, der(2, Buffer.of(1)), algorithm, name, der(0x30, time("20260101000000Z"), time("20560101000000Z")), name, publicKey.export({ type: "spki", format: "der" }));
   const certificate = der(0x30, content, algorithm, der(3, Buffer.of(0), sign("sha512", content, privateKey)));
-  return { certificate, jwk: JSON.stringify(privateKey.export({ format: "jwk" })), spki: publicKey.export({ type: "spki", format: "der" }) };
+  return { certificate, pkcs8: privateKey.export({ type: "pkcs8", format: "der" }), jwk: JSON.stringify(privateKey.export({ format: "jwk" })), spki: publicKey.export({ type: "spki", format: "der" }) };
 }
 export type AndroidKey = ReturnType<typeof androidKey>;
 

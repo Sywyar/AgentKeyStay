@@ -181,12 +181,20 @@ test("a new service shows one next step, and requests come before it", () => {
   assert.doesNotMatch(s["github-ready"]!(), /class="banner/);
 });
 
-test("the keys page shows what each key is for and how it is replaced, but never offers to do it", () => {
+test("the keys page shows what each key is for, and changes only those of apps", () => {
   const s = samples("en");
-  for (const name of ["keys", "keys-no-app", "keys-new", "keys-none"]) assert.doesNotMatch(s[name]!(), /<main[^]*(data-post|data-intent|<input)[^]*<\/main>/, name);
-  assert.match(s.keys!(), /lin@example\.com[^]*SHA256:[^]*Added as a Signing Key[^]*com\.example\.weather[^]*lin\/weather-app[^]*Your keystore file[^]*Replace the key[^]*>npx agentkeystay android release\.p12</);
-  // The name is only needed where it is not the usual one.
-  assert.match(s["keys-no-app"]!(), /Add the key of an app[^]*>npx agentkeystay android release\.p12 --name team-keys</);
+  for (const name of ["keys", "keys-old-app", "keys-no-app", "keys-new", "keys-none"]) assert.doesNotMatch(s[name]!().split(">Android</h2>")[0]!, /<main[^]*(data-post|data-intent|data-app|<input)/, name);
+  assert.match(s.keys!(), /lin@example\.com[^]*SHA256:[^]*Added as a Signing Key[^]*com\.example\.garden[^]*lin\/garden[^]*com\.example\.weather[^]*lin\/weather-app[^]*Your keystore files[^]*Another app/);
+  assert.equal(s.keys!().match(/android\.remove/g)!.length, 2);
+  assert.match(s.keys!(), /pattern="\[A-Za-z\]\\w\*\(\\\.\[A-Za-z\]\\w\*\)\+"/);
+  // Only the terminal can remove the old key, and it stands out once it is no longer needed. The name is only given where it is not the usual one.
+  assert.doesNotMatch(s["keys-old-app"]!(), /android\.remove|class="row todo"/);
+  assert.match(s["keys-old-app"]!(), />npx agentkeystay android --remove --name team-keys</);
+  assert.match(s["keys-replaced-app"]!(), /class="row todo">[^]*?old key of com\.example\.weather[^]*>npx agentkeystay android --remove</);
+  assert.equal(s["keys-replaced-app"]!().match(/android\.remove/g)!.length, 1);
+  // Without a repository there is nothing to choose.
+  assert.match(s["keys-no-app"]!(), /No app yet[^]*data-app="[^"]*">Add</);
+  assert.match(s["keys-new"]!(), /data-app="[^"]*" disabled>Add</);
   assert.match(s["keys-new"]!(), /class="row todo">[^]*?<b>GitHub<\/b><p>Not connected/);
   assert.doesNotMatch(s["keys-new"]!(), /Last used/);
   assert.match(s["keys-none"]!(), /class="alert">The signing key is not set up/);

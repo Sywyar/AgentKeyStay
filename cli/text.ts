@@ -13,10 +13,10 @@ agentkeystay upgrade [--name NAME] [--local]
   Brings the service to the version of this program and keeps its keys and settings.
   With --local, only replaces the signing program on this computer.
 
-agentkeystay android KEYSTORE.p12 [--name NAME]
+agentkeystay android --remove [--name NAME]
 
-  Puts the signing key of an Android app into the service, so that GitHub Actions can
-  have packages signed. Run it yourself, and keep the file as your backup.
+  Takes the key of an Android app out of the variables at Cloudflare, where version 0.1.2
+  and earlier put it. Add keys on the management page.
 
 agentkeystay pair [FOLDER...] --server ADDRESS [--name NAME] [--global]
 
@@ -116,8 +116,8 @@ agentkeystay apk UNSIGNED.apk SIGNED.apk --server ADDRESS
       unknown_device: "This computer is not paired any more. Pair it again.",
       unknown_parent: "The parent commit is neither on GitHub nor signed by this service. Push the earlier commits first, or start from a commit that is on GitHub.",
       unsupported_commit: "Only plain commits with at most two parents can be signed.",
-      wrong_app: "The service signs another app. Compare the application ID.",
-      wrong_repository: "The service signs packages from another repository.",
+      wrong_app: "The service has no key for this app, or it belongs to another repository. Compare the application ID.",
+      wrong_repository: "The service has no key for an app from this repository.",
       wrong_version: "The tag has to end with the version of the app, for example v1.2.0 for version 1.2.0.",
       workflow_not_enabled: "The GitHub App may not change workflow files. The owner has to allow that first.",
     } as Record<string, string>,
@@ -179,24 +179,12 @@ agentkeystay apk UNSIGNED.apk SIGNED.apk --server ADDRESS
   },
 
   android: {
-    usage: "Add the file with the key of the app: npx agentkeystay android release.p12",
-    notFound: (path: string) => `This file cannot be read: ${path}`,
-    password: "Password of the file (it stays hidden)",
-    noProgram: "OpenSSL is needed to read this file. It comes with Git for Windows and is part of macOS and Linux.",
-    notOpened: "The file cannot be opened. Either the password is wrong, or it is an older JKS file. To convert one:\n  keytool -importkeystore -srckeystore old.jks -destkeystore release.p12 -deststoretype pkcs12",
-    noKey: "This file has no key with a certificate.",
-    onlyRsa: "Only RSA keys with at least 2048 bits can be used.",
-    which: "Key",
-    app: "Application ID, for example com.example.app",
-    badApp: "This is not an application ID.",
-    repository: "Repository on GitHub that builds the app (OWNER/NAME)",
-    badRepository: "It has to look like OWNER/NAME.",
-    summary: (app: string, repository: string, name: string, sha256: string) => `\n  App          ${app}\n  Repository   ${repository}\n  Certificate  ${name}\n  SHA-256      ${sha256}\n`,
-    title: (origin: string) => `Add the key to ${origin}`,
-    add: "Add this key?",
-    replace: "The service already has a key for an app. Replace it?",
-    ready: "Key ready",
-    done: (origin: string, app: string) => `\nDone. ${origin} can sign ${app}.\nKeep the file and its password safe: nobody can get the key back from Cloudflare.\n`,
+    usage: "Keys of Android apps are added on the management page now, under Keys. To take the old key out of the variables at Cloudflare: npx agentkeystay android --remove",
+    title: (origin: string) => `Remove the old key of an app from ${origin}`,
+    none: "The variables of the service have no key of an app.",
+    remove: "Nobody can get this key back from Cloudflare. Packages of the app are only signed afterwards if its key was added on the management page. Remove it?",
+    removed: "Old key removed",
+    done: "\nDone. The variables at Cloudflare no longer have a key of an app.\n",
   },
 
   apk: {
@@ -329,10 +317,10 @@ agentkeystay upgrade [--name 名称] [--local]
   把服务更新到这个程序的版本，保留全部密钥和设置。
   加上 --local 则只更新这台电脑上的签名程序。
 
-agentkeystay android 密钥库.p12 [--name 名称]
+agentkeystay android --remove [--name 名称]
 
-  把 Android 应用的签名密钥放进服务，让 GitHub Actions 可以申请签署安装包。
-  请亲自运行，并保留原文件作为备份。
+  从 Cloudflare 的变量中移除 Android 应用的密钥，0.1.2 及更早的版本把它放在那里。
+  添加密钥请使用管理页。
 
 agentkeystay pair [文件夹...] --server 地址 [--name 名称] [--global]
 
@@ -429,8 +417,8 @@ agentkeystay apk 未签名.apk 已签名.apk --server 地址
       unknown_device: "这台电脑的配对已失效，请重新配对。",
       unknown_parent: "父提交既不在 GitHub 上，也不是由这个服务签署的。请先推送之前的提交，或从 GitHub 上已有的提交开始。",
       unsupported_commit: "只能签署普通提交，父提交最多两个。",
-      wrong_app: "服务签署的是另一个应用，请核对应用 ID。",
-      wrong_repository: "服务只签署另一个仓库的安装包。",
+      wrong_app: "服务没有这个应用的密钥，或者它属于另一个仓库。请核对应用 ID。",
+      wrong_repository: "服务没有这个仓库的应用密钥。",
       wrong_version: "标签必须以应用的版本号结尾，例如版本 1.2.0 对应 v1.2.0。",
       workflow_not_enabled: "GitHub App 没有修改工作流文件的权限，需要所有者先开启。",
     },
@@ -492,24 +480,12 @@ agentkeystay apk 未签名.apk 已签名.apk --server 地址
   },
 
   android: {
-    usage: "请写上应用的密钥文件：npx agentkeystay android release.p12",
-    notFound: (path) => `无法读取这个文件：${path}`,
-    password: "文件口令（输入时不显示）",
-    noProgram: "读取这个文件需要 OpenSSL。Git for Windows 自带，macOS 和 Linux 系统自带。",
-    notOpened: "无法打开这个文件：口令不正确，或者它是旧的 JKS 格式。可以这样转换：\n  keytool -importkeystore -srckeystore old.jks -destkeystore release.p12 -deststoretype pkcs12",
-    noKey: "这个文件里没有带证书的密钥。",
-    onlyRsa: "只支持 2048 位以上的 RSA 密钥。",
-    which: "密钥",
-    app: "应用 ID，例如 com.example.app",
-    badApp: "这不是应用 ID。",
-    repository: "构建这个应用的 GitHub 仓库（所有者/仓库名）",
-    badRepository: "格式应为 所有者/仓库名。",
-    summary: (app, repository, name, sha256) => `\n  应用     ${app}\n  仓库     ${repository}\n  证书     ${name}\n  SHA-256  ${sha256}\n`,
-    title: (origin) => `把密钥添加到 ${origin}`,
-    add: "添加这个密钥？",
-    replace: "服务里已经有一个应用的密钥，要替换吗？",
-    ready: "密钥已就绪",
-    done: (origin, app) => `\n完成。${origin} 现在可以签署 ${app}。\n请妥善保存这个文件和口令，密钥无法从 Cloudflare 取回。\n`,
+    usage: "Android 应用的密钥现在在管理页的“密钥”中添加。要移除 Cloudflare 变量里的旧密钥：npx agentkeystay android --remove",
+    title: (origin) => `从 ${origin} 移除应用的旧密钥`,
+    none: "服务的变量里没有应用的密钥。",
+    remove: "移除后无法从 Cloudflare 取回这个密钥。只有在管理页添加过密钥的应用，之后才能继续签署安装包。要移除吗？",
+    removed: "旧密钥已移除",
+    done: "\n完成。Cloudflare 的变量里已经没有应用的密钥。\n",
   },
 
   apk: {

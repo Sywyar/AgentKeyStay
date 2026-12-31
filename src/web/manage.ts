@@ -22,7 +22,7 @@ export type Dashboard = {
   isNew: boolean;
 };
 
-export type ManageContext = Page & { now: number; off: boolean; pushKey: boolean; github: boolean; origin: string; android: { id: string; repository: string } | null };
+export type ManageContext = Page & { now: number; off: boolean; pushKey: boolean; github: boolean; origin: string; android: boolean };
 
 const intent = (value: object) => JSON.stringify(value);
 

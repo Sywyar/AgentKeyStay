@@ -22,11 +22,11 @@ export type Env = {
   /** Author and committer of every commit that gets signed. */
   SIGNER_NAME?: string;
   SIGNER_EMAIL?: string;
-  /** 32 random bytes in base64url. Encrypts the private key of the GitHub App. */
+  /** 32 random bytes in base64url. Encrypts the private key of the GitHub App, the keys of Android apps and handoffs. */
   VAULT_KEY?: string;
   /** "off" stops all approvals and signing, whatever the database says. */
   SIGNING?: string;
-  /** RSA private key of an Android app, for RSASSA-PKCS1-v1_5 with SHA-512. The runtime refuses to export it. */
+  /** Up to 0.1.2, the terminal added the key of one Android app here: RSA, for RSASSA-PKCS1-v1_5 with SHA-512. The runtime refuses to export it. */
   ANDROID_SIGNING_KEY?: CryptoKey;
   /** The matching certificate, DER in base64url. */
   ANDROID_CERTIFICATE?: string;
@@ -212,6 +212,9 @@ export type EventKind =
   | "token.issued" // detail.access is read, push or workflow
   | "github.connected"
   | "github.disconnected"
+  | "app.added"
+  | "app.changed"
+  | "app.removed"
   | "device.added"
   | "device.removed"
   | "passkey.added"
@@ -288,13 +291,15 @@ export type RequestKind = {
 
 /**
  * A change outside the core that needs the same passkey check, such as connecting GitHub.
- * It can arrive without a session, so `prepare` itself has to check that the owner started it.
  * `prepare` runs once for the challenge and again for the answer. `content` must not differ.
  */
 export type Change = {
   kind: string;
-  /** Text fields to take from the input. */
+  /** Text fields to take from the input, and the most characters in each of them. */
   fields: string[];
+  maxLength?: number;
+  /** It can arrive without a session, so `prepare` itself checks that the owner started it. */
+  withoutSession?: true;
   prepare(input: Record<string, string>, env: Env): Promise<{ content: unknown; apply(): Promise<void> }>;
 };
 

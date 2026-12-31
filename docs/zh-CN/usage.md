@@ -207,15 +207,25 @@ Agent 查看或保存都算使用。全部交接合计最多占用 200 MB，超�
 
 ## Android 安装包
 
-可以让 GitHub Actions 申请签署一个 Android 应用的安装包，仓库机密里不用存放密钥。先把密钥放进服务，只需一次。请在可信的终端里亲自运行：
+可以让 GitHub Actions 申请签署你的 Android 应用的安装包，仓库机密里不用存放密钥。
+
+先添加每个应用的密钥。在管理页打开**密钥**，点**添加**，填写应用 ID、构建它的仓库、密钥库文件和文件口令。文件由你的浏览器打开，口令和文件里的其他密钥都不会离开浏览器，服务加密保存选中的密钥。仓库必须是 GitHub App 能访问的，密钥只支持 RSA。
+
+**请保留原文件和口令作为备份。** 密钥无法从服务取回。如果服务没了，又没有备份，就再也不能更新这个应用。添加之前，请先了解[这些密钥受到怎样的保护](security.md#android-应用密钥的保护弱于-git-密钥)。
+
+如果文件打不开，多半是格式较旧。请用较新版本 Java 里的 `keytool` 转换，Android Studio 也自带它。`keytool` 会询问口令：
 
 ```bash
-npx agentkeystay android release.p12
+keytool -importkeystore -srckeystore old.jks -destkeystore release.p12 -deststoretype pkcs12
 ```
 
-命令会询问文件口令、应用 ID 和构建这个应用的仓库。密钥放进服务后无法取回，所以**请保留原文件和口令作为备份**。如果服务没了，又没有备份，就再也不能更新这个应用。只支持 RSA 密钥。
+每把密钥只签署自己的应用，并且只接受你为它选择的那个仓库。点**编辑**可以换仓库或更换密钥。同一个仓库可以构建多个应用，用 `weather-v1.4.0` 和 `radar-v2.1.0` 这样的标签区分各自的版本。
 
-管理页的**密钥**里可以查看两种密钥的指纹、用途和最近使用时间。它只展示信息：添加和更换需要 Cloudflare 授权，所以只能用上面的命令。服务同时只能保存一个应用的密钥，添加另一个会替换它。
+0.1.2 及更早的版本用 `npx agentkeystay android` 把一个应用的密钥放进 Cloudflare 的变量里。这把密钥仍然可用。想在网页上管理它，请点应用旁边的**编辑**，重新添加一次它的密钥库文件，然后在终端里移除旧密钥：
+
+```bash
+npx agentkeystay android --remove
+```
 
 然后在版本标签触发的工作流里加上签名任务：
 
@@ -356,7 +366,7 @@ npx skills remove agentkeystay -g        # 移除
 | --- | --- | --- |
 | `setup` | 创建服务。passkey 全部丢失时加上 `--recover` | 你 |
 | `upgrade` | 用 `npx agentkeystay@latest upgrade` 把服务和这台电脑更新到最新版本。`--local` 只更新这台电脑 | 你 |
-| `android` | 把 Android 应用的密钥放进服务 | 你 |
+| `android` | 加上 `--remove`，从 Cloudflare 的变量中移除 Android 应用的密钥，0.1.2 及更早的版本把它放在那里 | 你 |
 | `pair` | 配对这台电脑并启用签名，用 `--global` 对所有仓库生效，或写上文件夹名 | 你 |
 | `unpair` | 结束这台电脑的权限，恢复 Git 设置 | 你 |
 | `request` | 在临时环境里申请签名，需要时加上 `--push`、`--workflow` 和 `--handoff` | Agent |

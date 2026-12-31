@@ -1,13 +1,13 @@
 // The setup command against a stand-in for Cloudflare that runs the uploaded service.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createPublicKey, verify, webcrypto } from "node:crypto";
+import { createPublicKey, generateKeyPairSync, verify, webcrypto } from "node:crypto";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, before, beforeEach, mock, test } from "node:test";
-import { android, keysIn, readKeystore } from "../cli/android.ts";
+import { android } from "../cli/android.ts";
 import { setup, upgrade, type Release } from "../cli/setup.ts";
 import { openTerminal, type Terminal } from "../cli/terminal.ts";
 import { useLanguage } from "../cli/text.ts";
@@ -55,7 +55,6 @@ async function run(answers: string[], options: Parameters<typeof setup>[0] = {},
   const terminal: Terminal = {
     say: (line) => void (text += line + "\n"),
     ask: async (question, fallback = "") => next(question) || fallback,
-    askHidden: async (question) => ((text += question + "\n"), PASSWORD),
     askUnless: (question, other) => ((text += question + "\n"), Promise.race([other, visited!.then((typed) => typed ?? new Promise<string>(() => {}))])),
     browse: (url) => void (visited = browser(cloud.visit(url))),
     pause: async () => {},
@@ -67,8 +66,6 @@ async function run(answers: string[], options: Parameters<typeof setup>[0] = {},
   assert.equal(cloud.state.access, false, "the access is always given back");
   return { text, problem, unused: left, link: /https:\/\/\S+\/setup#[\w-]{43}/.exec(text)?.[0] };
 }
-/** The password that every keystore here has. */
-const PASSWORD = "a pass word;$1";
 const create = ["1", "Lin Example", "lin@example.com", "y"];
 
 async function post(origin: string, path: string, body: object, cookie = "") {
@@ -406,71 +403,34 @@ test("an upgrade needs a service of the same age or older", async (t) => {
   assert.equal(cloud.state.uploads, 2);
 });
 
-/** Makes a keystore the way keytool does. The key itself is invented by OpenSSL. */
-function keystore(folder: string, name: string, key = ["-newkey", "rsa:2048"], ...more: string[]): string {
-  const [pem, path] = [join(folder, name + ".pem"), join(folder, name)];
-  const openssl = (...args: string[]) => {
-    const { status, stderr } = spawnSync("openssl", args, { encoding: "utf8" });
-    assert.equal(status, 0, stderr);
-  };
-  openssl("req", "-x509", ...key, "-nodes", "-keyout", pem, "-out", pem + ".crt", "-days", "9999", "-subj", "/O=Lin/CN=Weather");
-  openssl("pkcs12", "-export", "-inkey", pem, "-in", pem + ".crt", "-out", path, "-passout", "pass:" + PASSWORD, ...more);
-  return path;
-}
-
-test("the key of an app moves from its keystore into the service", async (t) => {
-  const folder = await mkdtemp(join(tmpdir(), "aks-android-"));
-  t.after(() => rm(folder, { recursive: true, force: true }));
+test("the old key of an app is taken out of the variables, and nothing else", async () => {
   const { cookie } = await register((await run(create)).link!, authenticator({ origin: free }));
   const kept = structuredClone(cloud.state.bindings!);
-  const path = keystore(folder, "release.p12");
-  const add = (answers: string[], ...files: string[]) => run(answers, {}, (options, terminal, all) => android(files, options, terminal, all));
-
-  const done = await add(["weather", "com.example.weather", "weather-app", "lin/weather-app", "y"], path);
-  assert.deepEqual([done.problem, done.unused], [null, []]);
-  const [{ key, certificate }] = readKeystore(path, PASSWORD) as [ReturnType<typeof readKeystore>[number]];
-  assert.ok(done.text.includes(certificate.fingerprint256) && done.text.includes("O=Lin, CN=Weather"));
-  assert.match(done.text, /not an application ID[^]*look like OWNER\/NAME[^]*\[2\/2\] Add the key[^]*Key ready[^]*Access to Cloudflare ended[^]*can sign com\.example\.weather/);
-  assert.ok(!done.text.includes(PASSWORD) && !done.text.includes("PRIVATE"));
-  assert.deepEqual(cloud.state.bindings!.filter(({ name }) => !name.startsWith("ANDROID_")).sort(byName), kept.sort(byName), "everything else stays");
-  assert.deepEqual([binding("ANDROID_APP").text, binding("ANDROID_REPOSITORY").text], ["com.example.weather", "lin/weather-app"]);
-  assert.equal(binding("ANDROID_CERTIFICATE").text, certificate.raw.toString("base64url"));
-  const { type, algorithm, usages, key_base64: pkcs8 } = binding("ANDROID_SIGNING_KEY");
-  assert.deepEqual([type, algorithm, usages], ["secret_key", { name: "RSASSA-PKCS1-v1_5", hash: "SHA-512" }, ["sign"]]);
-  assert.equal(pkcs8, key.export({ type: "pkcs8", format: "der" }).toString("base64"));
-  assert.match(await (await cloud.handle(free + "/manage/keys", { headers: { Cookie: cookie } })).text(), new RegExp(`com\\.example\\.weather[^]*${certificate.fingerprint256}`));
-
-  // A second key replaces the first only after a clear question.
-  const other = keystore(folder, "other.p12", ["-newkey", "rsa:3072"], "-legacy");
-  // Each key gets its own certificate, in whatever order a file holds them.
-  const read = (name: string) => readFile(join(folder, name), "utf8");
-  const [one, two] = [await read("release.p12.pem.crt"), await read("other.p12.pem.crt")];
-  const pairs = keysIn([one, two, await read("other.p12.pem"), await read("release.p12.pem")].join("\n"));
-  assert.deepEqual(pairs.map((pair) => pair.certificate.toString().trim()), [two.trim(), one.trim()]);
-  assert.deepEqual(keysIn([one, await read("other.p12.pem")].join("\n")), []);
-  const before = structuredClone(cloud.state.bindings);
-  assert.match((await add(["com.example.other", "lin/other", "n"], other)).problem!, /Nothing was changed/);
-  assert.deepEqual(cloud.state.bindings, before);
-  const replaced = await add(["com.example.other", "lin/other", "y"], other);
-  assert.match(replaced.text, /already has a key for an app\. Replace it\?/);
-  assert.deepEqual([binding("ANDROID_APP").text, cloud.state.bindings!.length], ["com.example.other", kept.length + 4]);
-  assert.notEqual(binding("ANDROID_SIGNING_KEY").key_base64, pkcs8);
-});
-
-test("a keystore that cannot be used is explained before access is needed", async (t) => {
-  const folder = await mkdtemp(join(tmpdir(), "aks-android-"));
-  t.after(() => rm(folder, { recursive: true, force: true }));
+  const remove = (answers: string[], over: object = { remove: true }, ...rest: string[]) => run(answers, {}, (options, terminal, all) => android(rest, { ...options, ...over }, terminal, all));
   cloud.state.calls = [];
-  const add = async (...files: string[]) => (await run([], {}, (options, terminal, all) => android(files, options, terminal, all))).problem!;
-  assert.match(await add(), /Add the file with the key/);
-  assert.match(await add("a", "b"), /Add the file with the key/);
-  assert.match(await add(join(folder, "missing.p12")), /cannot be read: .*missing\.p12/);
-  await writeFile(join(folder, "old.jks"), Buffer.from("feedfeed00000002", "hex"));
-  assert.match(await add(join(folder, "old.jks")), /password is wrong, or it is an older JKS file/);
-  assert.throws(() => readKeystore(keystore(folder, "release.p12"), "wrong"), /password is wrong/);
-  assert.match(await add(keystore(folder, "curve.p12", ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256"])), /Only RSA keys/);
-  assert.match(await add(keystore(folder, "certificate.p12", undefined, "-nokeys")), /no key with a certificate/);
-  assert.deepEqual(cloud.state.calls, []);
+  for (const wrong of [await remove([], {}), await remove([], {}, "release.p12"), await remove([], undefined, "release.p12")]) assert.match(wrong.problem!, /added on the management page now/);
+  assert.deepEqual(cloud.state.calls, [], "this is said before access is needed");
+  assert.match((await remove([])).problem!, /no key of an app/);
+
+  // As version 0.1.2 put it there.
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const plain = { ANDROID_APP: "com.example.weather", ANDROID_REPOSITORY: "lin/weather-app", ANDROID_CERTIFICATE: "MAMCAQE" };
+  cloud.state.bindings!.push(...Object.entries(plain).map(([name, text]) => ({ type: "plain_text", name, text })), {
+    type: "secret_key", name: "ANDROID_SIGNING_KEY", format: "pkcs8", algorithm: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-512" }, usages: ["sign"],
+    key_base64: privateKey.export({ type: "pkcs8", format: "der" }).toString("base64"),
+  });
+  assert.equal((await runUpgrade()).problem, null, "an upgrade keeps it");
+  const page = async () => (await cloud.handle(free + "/manage/keys", { headers: { Cookie: cookie } })).text();
+  assert.match(await page(), /com\.example\.weather[^]*npx agentkeystay android --remove</);
+  const before = structuredClone(cloud.state.bindings);
+  assert.match((await remove(["n"])).problem!, /Nothing was changed/);
+  assert.deepEqual(cloud.state.bindings, before);
+
+  const done = await remove(["y"]);
+  assert.deepEqual([done.problem, done.unused], [null, []]);
+  assert.match(done.text, /\[2\/2\] Remove the old key[^]*Old key removed[^]*Access to Cloudflare ended[^]*no longer have a key/);
+  assert.deepEqual(cloud.state.bindings!.sort(byName), kept.sort(byName), "everything else stays");
+  assert.doesNotMatch(await page(), /com\.example\.weather/);
 });
 
 test("the program on a paired computer is replaced without access to Cloudflare", async (t) => {
@@ -487,18 +447,15 @@ test("the program on a paired computer is replaced without access to Cloudflare"
   assert.equal(await readFile(installed, "utf8"), await readFile(program, "utf8"));
 });
 
-test("a hidden answer never reaches the screen", async () => {
+test("a question offers its usual answer, and Ctrl+C ends everything", async () => {
   const [input, output] = [Object.assign(new PassThrough(), { isTTY: true }), Object.assign(new PassThrough(), { isTTY: true })];
   let screen = "";
   output.on("data", (chunk) => (screen += chunk));
   const terminal = openTerminal(input, output);
-  const hidden = terminal.askHidden("Token");
-  input.write(TOKEN + "\r");
-  assert.equal(await hidden, TOKEN);
   const next = terminal.ask("Name", "Lin");
   input.write("\x1b[A\r"); // The arrow key that brings back earlier input.
   assert.equal(await next, "Lin");
-  assert.ok(!screen.includes("ttt") && screen.includes("Token: ") && screen.includes("Name [Lin]: "), screen);
+  assert.ok(screen.includes("Name [Lin]: "), screen);
   const cancelled = terminal.ask("Name");
   input.write("\x03");
   await assert.rejects(cancelled, /Cancelled/);

@@ -307,7 +307,9 @@ test("a connection that breaks is tried again with the same request", async (t) 
     let text = "";
     req.on("data", (chunk) => (text += chunk)).on("end", () => {
       seen.push(`${req.method} ${req.url} ${text}`);
-      if (seen.length % 3) return void res.destroy();
+      if (seen.length === 1) return void res.destroy();
+      // Cloudflare's own page when it had to stop the service, for example because of the time limit of the free plan.
+      if (seen.length === 2) return void res.writeHead(503, { "Content-Type": "text/html" }).end("<!doctype html><title>Worker exceeded resource limits</title>");
       res.writeHead(200, { "Content-Type": "application/json" }).end('{"id":"x"}');
     });
   });

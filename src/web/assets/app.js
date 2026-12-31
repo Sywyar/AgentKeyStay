@@ -39,6 +39,9 @@ const messages = {
   unexpected_app: text.githubUnexpected,
   github_unavailable: text.githubDown,
   not_configured: text.notConfigured,
+  invalid_key: text.invalidKey,
+  app_exists: text.appExists,
+  old_key_left: text.oldKeyLeft,
 };
 
 async function post(url, body = {}) {
@@ -295,6 +298,69 @@ function rename(button) {
   };
 }
 
+/** Adds the key of an Android app or changes one. The keystore is opened here, and only the chosen key is sent. */
+function editApp(button) {
+  const dialog = $("#app-key");
+  const form = $("form", dialog);
+  const { app, repository, file, password, key } = form.elements;
+  const { id, repository: name, repositoryId } = JSON.parse(button.dataset.app);
+  const place = (input) => input.closest("label");
+  const clear = () => {
+    form.reset();
+    key.replaceChildren();
+    $("[data-extra]", repository)?.remove();
+    $(".status", dialog).textContent = "";
+  };
+  clear();
+  $("h2", dialog).textContent = id ?? $("h2", dialog).dataset.title;
+  app.value = id ?? "";
+  place(app).hidden = !!id;
+  if (id) {
+    const known = [...repository.options].find((one) => (repositoryId ? one.value === String(repositoryId) : one.text.toLowerCase() === name.toLowerCase()));
+    if (known) known.selected = true;
+    else if (repositoryId) {
+      const extra = new Option(name, repositoryId, true, true); // The app on GitHub cannot reach it any more.
+      extra.dataset.extra = "";
+      repository.append(extra);
+    }
+  }
+  const before = repository.value;
+  file.required = !repositoryId; // Otherwise the service keeps the key it has.
+  const offer = () => {
+    place(password).hidden = !file.required && !file.files.length;
+    password.required = file.files.length > 0;
+    key.replaceChildren();
+    place(key).hidden = true;
+  };
+  file.onchange = password.oninput = offer;
+  offer();
+  dialog.onclose = clear;
+  $("[data-dismiss]", dialog).onclick = () => dialog.close();
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (!file.files.length && repository.value === before) return dialog.close();
+    run(event.submitter, text.working, async () => {
+      const target = { app: app.value, repository: repository.selectedOptions[0].text, repositoryId: repository.value };
+      if (!file.files.length) return void (await confirm({ kind: "android.move", ...target }));
+      const { openKeystore } = await import(text.opener);
+      const found = await openKeystore(new Uint8Array(await file.files[0].arrayBuffer()), password.value).catch(({ message }) => {
+        throw new Problem(text.keystore[message] ?? text.failed);
+      });
+      if (found.length > 1 && !key.options.length) {
+        key.append(...found.map((one, i) => new Option(one.name, i)));
+        place(key).hidden = false;
+        return text.chooseKey;
+      }
+      const chosen = found[Number(key.value)];
+      const certificate = base64url(chosen.certificate);
+      // The service encrypts it first, so that what waits for the passkey is of no use to anyone.
+      const { iv, body } = await post("/api/android/seal", { app: target.app, certificate, key: base64url(chosen.key) });
+      await confirm({ kind: id ? "android.replace" : "android.add", ...target, certificate, iv, key: body });
+    });
+  };
+  dialog.showModal();
+}
+
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (!button) return;
@@ -322,6 +388,8 @@ document.addEventListener("click", async (event) => {
     run(button, text.working, join);
   } else if ("rename" in button.dataset) {
     rename(button);
+  } else if ("app" in button.dataset) {
+    editApp(button);
   } else if ("connect" in button.dataset) {
     const { code = "", state = "" } = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
     run(button, text.working, async () => {

@@ -12,7 +12,7 @@ An agent should be able to produce signed commits for a task you allowed, and no
 
 | Part | Why it matters |
 | --- | --- |
-| Your Cloudflare account | It runs the service and holds the key. Anyone who can deploy code to the Worker can sign anything |
+| Your Cloudflare account | It runs the service and holds the keys. Anyone who can deploy code to the Worker can sign anything, and can read the keys of Android apps |
 | Your GitHub account | Anyone who can add a signing key to it can sign as you without AgentKeyStay |
 | Your passkeys and the devices or accounts that hold them | They approve requests and change rules |
 | Your paired computers | They can sign on ordinary branches and use handoffs without asking |
@@ -24,7 +24,7 @@ Agents, temporary environments, repository contents and the network are not trus
 
 | Threat | Protection |
 | --- | --- |
-| An agent tries to copy the key | The key is never sent to a client. Cloudflare gives the Worker a key object that can sign but cannot be exported |
+| An agent tries to copy the key | No key is ever sent to a client. For Git, Cloudflare gives the Worker a key object that can sign but cannot be exported |
 | A grant is stolen | It works only for the repositories and branches you approved, until it expires or is revoked. Each commit must follow commits that GitHub knows for that repository or that the service signed for it |
 | An agent opens the approval page | Every approval needs a new passkey check with a fingerprint, face or device PIN. There is no password or remembered approval |
 | A request changes after you read it | The passkey signs a challenge tied to the exact content on the page. A changed request needs a new approval |
@@ -32,10 +32,11 @@ Agents, temporary environments, repository contents and the network are not trus
 | A repository names a service of its own, to pass on requests or to read handoffs | An address from Git settings counts only if this computer has used that service before. The program shows approval links only for the service that it asked |
 | A repository brings a program that is called like ours or like Git | `git keystay` starts the installed program by its full path, and on Windows programs are not taken from the current folder |
 | A tag that was signed for one repository is used in another | The service remembers for which repository it signed a tag, and signs Android packages only for tags of the same one |
-| A workflow asks to sign an Android package | GitHub has to confirm the run. It must belong to the one repository you chose and to a tag that the service has signed, and the service reads the app and its version from the package itself |
+| A workflow asks to sign an Android package | GitHub has to confirm the run. It must belong to the repository you chose for the app and to a tag that the service has signed, and the service reads the app and its version from the package itself |
 | A fake approval page | The browser only offers a passkey on the address where it was registered |
-| Records are written straight into the database | Grants, computers, passkeys and rules carry an authentication code made with a secret that only the Worker has. Invalid records are rejected and reported |
-| Someone reads the database | Handoffs are encrypted with a secret that only the Worker has. Each text is tied to its repository, name, version, author and time, so it cannot be changed or moved |
+| Records are written straight into the database | Grants, computers, passkeys, rules and the keys of Android apps carry an authentication code made with a secret that only the Worker has. Invalid records are rejected and reported |
+| Someone reads the database | Handoffs and the keys of Android apps are encrypted with AES-256-GCM and a secret that only the Worker has. Each text is tied to its repository, name, version, author and time, and each key to its app and certificate, so they cannot be changed or moved |
+| Someone uses your open management page to change the key of an Android app | Adding, replacing and removing a key, or choosing another repository for it, needs a new passkey check |
 | Someone else gets hold of the link for adding a device | A passkey made with it does nothing until you confirm it on the device that shows the link, with your own passkey and the same code on both. The link takes one answer and ends after 10 minutes |
 | `setup` or `upgrade` gets access to your Cloudflare account | You approve a short list of permissions in the browser. Cloudflare sends its answer straight to your computer, where it only works together with a value that the program keeps to itself. The project never gets it. The access ends with the command, or at the latest after an hour |
 | A stranger claims a new deployment | Registering the first passkey needs the one-time setup link |
@@ -49,6 +50,12 @@ The service receives the commit object: file tree ID, parents, author and messag
 ### A package is not checked against its source
 
 For an Android package, the service knows which commit the workflow ran on, and which app and version the package contains. It cannot know whether the build changed anything else. A compromised build tool or action could put other code into the package before it is signed. Pin the actions and tools you use, and do not make this rule automatic if you want to look at a run first.
+
+### The keys of Android apps are protected less than the Git key
+
+You bring the key of an app yourself, and add it in the browser. A Worker cannot create a key object that nobody can export, so this key is stored encrypted, and the Worker decrypts it to sign. The secret for this is in the variables of the Worker, and not in the database. Someone who only gets the database cannot use the keys. Someone who can deploy code to the Worker can read them, and could also change the page that opens your keystore file. Nobody can read the Git key, even then.
+
+If that is too much for an app, do not add its key, and keep signing its packages yourself.
 
 ### Pushing is controlled by GitHub
 
@@ -90,7 +97,7 @@ The program shows approval links only for your own service. But an agent writes 
 
 ### Database write access can still cause harm
 
-Someone who can write to the database cannot make up a grant or change what one covers. They could delete records, block signing, or restore an earlier copy of a record, such as a grant that was revoked but has not expired, or an older handoff. The names of handoffs, their repositories, who saved them and when are visible in the database. Deleting the rules returns every repository to the defaults, which may be looser than what you chose. The pause switch on the management page is also stored there. If you suspect the database, open the Worker's settings in Cloudflare and change the variable `SIGNING` to `off` instead.
+Someone who can write to the database cannot make up a grant or change what one covers. They could delete records, block signing, or restore an earlier copy of a record, such as a grant that was revoked but has not expired, an older handoff, or the key of an app that you removed. The names of handoffs, their repositories, who saved them and when are visible in the database. Deleting the rules returns every repository to the defaults, which may be looser than what you chose. The pause switch on the management page is also stored there. If you suspect the database, open the Worker's settings in Cloudflare and change the variable `SIGNING` to `off` instead.
 
 ### Anyone who knows the address can send a request
 
@@ -136,7 +143,7 @@ Run `npx agentkeystay setup --recover` on a trusted computer. After you approve 
 
 The key cannot be exported, so the usual reasons to replace it are a deleted Worker or a compromised Cloudflare account. Deploy a new key, add its public key to GitHub, then remove the old public key. GitHub keeps commits it has [already verified](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#persistent-commit-signature-verification) as Verified, including any that an attacker pushed. Look for commits you do not recognize.
 
-The key of an Android app is different: phones accept updates only from the same key. Keep its keystore file, and add it to the new service with `npx agentkeystay android`.
+The key of an Android app is different: phones accept updates only from the same key. Keep its keystore file, and add it to the new service on the management page, under **Keys**. If someone else could deploy code to the Worker, treat the keys of your apps as copied. With Play App Signing, Google can [reset your upload key](https://support.google.com/googleplay/android-developer/answer/9842756).
 
 ## What is stored
 
@@ -147,6 +154,7 @@ The key of an Android app is different: phones accept updates only from the same
 | Computer names and passkey public keys | Fingerprints or face data, which never leave your device |
 | Digests of access tokens | The access tokens themselves |
 | The GitHub App's private key, encrypted with a separate secret | GitHub installation tokens |
+| The keys and certificates of Android apps, the keys encrypted with the same separate secret, until you remove them | The keystore files and their passwords |
 | Handoffs, encrypted with the same separate secret, until you delete them or they reach your limits | Passwords and keys in handoffs, as far as the service recognizes them |
 | Rules, and the push address of each device with notifications | Other commit messages, which are processed for signing and then discarded |
 

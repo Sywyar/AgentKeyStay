@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { createHash, randomBytes, X509Certificate } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { available, launch } from "./browser/chromium.mjs";
 import { authorize } from "../cli/authorize.ts";
@@ -324,6 +328,91 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   assert.equal(await page.run("location.pathname"), "/");
   await page.click("[data-intent]");
   await page.until("location.pathname === '/manage/log' && document.querySelectorAll('.log li').length > 8");
+  assert.deepEqual(page.errors.filter((e: string) => !/status of 4\d\d/.test(e)), []);
+});
+
+test("the key of an app is added, moved, replaced and removed on the keys page", options, async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "aks-browser-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const openssl = (...args: string[]) => {
+    const { status, stderr } = spawnSync("openssl", args, { encoding: "utf8", cwd: folder });
+    assert.equal(status, 0, stderr);
+  };
+  const password = "a pass word;$1";
+  const make = (name: string, ...more: string[]) => openssl("pkcs12", "-export", "-inkey", name + ".pem", "-in", name + ".crt", "-name", name, "-out", name + ".p12", "-passout", "pass:" + password, ...more);
+  for (const name of ["first", "second"]) {
+    openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", name + ".pem", "-out", name + ".crt", "-days", "9999", "-subj", "/CN=" + name);
+    make(name);
+  }
+  openssl("pkcs12", "-export", "-legacy", "-inkey", "first.pem", "-in", "first.crt", "-out", "old.p12", "-passout", "pass:" + password);
+  const fingerprint = async (name: string) => new X509Certificate(await readFile(join(folder, name + ".crt"))).fingerprint256;
+
+  await page.open(service.origin + "/manage/keys");
+  const field = (name: string) => `document.querySelector("#app-key [name='${name}']")`;
+  const fill = (name: string, value: string) => page.run(`(() => { const field = ${field(name)}; field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  const choose = async (name: string) => {
+    const { result } = await page.cdp("Runtime.evaluate", { expression: field("file") });
+    await page.cdp("DOM.setFileInputFiles", { files: [join(folder, name)], objectId: result.objectId });
+  };
+  const select = (name: string) => page.run(`[...${field("repository")}.options].find((one) => one.text === ${JSON.stringify(name)}).selected = true`);
+  const save = () => page.click("#app-key .primary");
+  const says = (part: string) => page.until(`document.querySelector("#app-key .status").innerText.includes(${JSON.stringify(part)})`);
+  const row = "[...document.querySelectorAll('.row')].find((one) => one.innerText.includes('com.example.app'))";
+  const shows = (part: string) => page.until(`document.readyState === "complete" && !document.querySelector("#app-key").open && ${row}?.innerText.includes(${JSON.stringify(part)})`);
+  const records = async () => (await service.db.prepare("SELECT body FROM records WHERE kind = 'app'").all<{ body: string }>()).results.map((one) => JSON.parse(one.body));
+  // Everything that this page sends.
+  const watch = () => page.run(`(() => { const send = fetch; window.fetch = (url, options) => { sessionStorage.sent = (sessionStorage.sent ?? "") + url + (options?.body ?? ""); return send(url, options); }; })()`);
+
+  await watch();
+  await page.click("[data-app='{}']");
+  assert.equal(await page.run("document.querySelector('#app-key h2').innerText"), "Add an app");
+  await fill("app", "weather");
+  await select("lin/weather-app");
+  await choose("old.p12");
+  await fill("password", password);
+  assert.equal(await page.run(`${field("app")}.checkValidity()`), false, "this is not an application ID");
+  await fill("app", "com.example.app");
+  await save();
+  await says("older format");
+  await choose("first.p12");
+  await fill("password", "wrong");
+  await save();
+  await says("password is wrong");
+  assert.equal(await page.run("sessionStorage.sent ?? ''"), "", "nothing was sent so far");
+  await fill("password", password);
+  await passkey.verified(false);
+  await save();
+  await says("nothing changed");
+  assert.deepEqual(await records(), []);
+  await passkey.verified(true);
+  await save();
+  await shows(await fingerprint("first"));
+  const [added] = await records();
+  assert.equal(added.repository, "lin/weather-app");
+  const sent = await page.run("sessionStorage.sent");
+  assert.ok(sent.includes("/api/android/seal") && !sent.includes(password), "the password stays in the browser");
+
+  // Only the repository: the key stays as it is, and no file is needed.
+  await page.click("[data-app*='com.example.app']");
+  assert.deepEqual(await page.run(`[document.querySelector("#app-key h2").innerText, ${field("repository")}.selectedOptions[0].text, ${field("app")}.closest("label").hidden, ${field("password")}.closest("label").hidden, ${field("password")}.value]`), ["com.example.app", "lin/weather-app", true, true, ""]);
+  await select("lin/a-new-project");
+  await save();
+  await shows("lin/a-new-project");
+  assert.equal((await records())[0].key, added.key);
+
+  // Another key, in the same place.
+  await page.click("[data-app*='com.example.app']");
+  await choose("second.p12");
+  await page.until(`!${field("password")}.closest("label").hidden`);
+  await fill("password", password);
+  await save();
+  await shows(await fingerprint("second"));
+  assert.equal((await records()).length, 1);
+
+  await page.click("[data-intent*='android.remove']");
+  await page.click("#ask [value=yes]");
+  await page.until("document.readyState === 'complete' && !!document.querySelector(\"[data-app='{}']\") && !document.querySelector(\"[data-app*='com.example.app']\")");
+  assert.deepEqual(await records(), []);
   assert.deepEqual(page.errors.filter((e: string) => !/status of 4\d\d/.test(e)), []);
 });
 

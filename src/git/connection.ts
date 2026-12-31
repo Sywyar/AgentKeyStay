@@ -77,6 +77,7 @@ async function fetchApp(code: string): Promise<{ app: Omit<Connection, "iv" | "k
 export const connect: Change = {
   kind: "github.connect",
   fields: ["code", "state"],
+  withoutSession: true, // Only a signed-in owner has seen the state.
   async prepare({ code, state }, env) {
     await requireState(env, state!);
     if (!/^[\w-]{8,200}$/.test(code!)) throw new Refused(400, "invalid_code");
