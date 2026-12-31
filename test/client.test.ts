@@ -142,6 +142,54 @@ test("mistakes are explained and nothing is committed", async () => {
   await ok("switch", "-q", "fix/login");
 });
 
+test("commits by other people stay as they are, and the owner's are never left unsigned", async () => {
+  const head = await ok("rev-parse", "HEAD");
+  const [asked, signed] = [await count("request"), await count("signature")];
+  const as = (name: string, email = "eve@example.com", role = "") => (role ? [role] : ["AUTHOR", "COMMITTER"]).reduce<Record<string, string>>(
+    (all, one) => ({ ...all, [`GIT_${one}_NAME`]: name, [`GIT_${one}_EMAIL`]: email }), {});
+  const made = async (args: string[], extra: Record<string, string>) => {
+    const { code, err } = await run("git", args, extra);
+    assert.equal(code, 0, err);
+    return ok("cat-file", "commit", "HEAD");
+  };
+  // Not even the default branch asks, and the service hears nothing about it.
+  await ok("switch", "-q", "main");
+  const main = await ok("rev-parse", "HEAD");
+  const eve = as("Eve");
+  assert.doesNotMatch(await made(["commit", "--allow-empty", "-m", "x"], eve), /gpgsig/);
+  assert.match(await made(["commit", "--allow-empty", "--amend", "-m", "author Lin Example <lin@example.com>"], eve), /^committer Eve <eve@example\.com> [^\n]+\n\nauthor Lin/m);
+  assert.equal((await made(["merge", "--no-ff", "-m", "Merge", "fix/login"], eve)).match(/^parent /gm)?.length, 2);
+  assert.match((await run("git", ["tag", "-s", "v1", "-m", "v1"], eve)).err, /Only commits can be signed this way/);
+  await ok("reset", "-q", "--hard", main);
+  await ok("switch", "-q", "fix/login");
+  assert.deepEqual([await count("request"), await count("signature")], [asked, signed]);
+
+  // One part that matches is enough, in whatever case. Git then stops instead of leaving the signature out.
+  for (const extra of [as("Eve", "eve@example.com", "AUTHOR"), as("Eve", "eve@example.com", "COMMITTER"), as("LIN example"), as("Eve", "LIN@example.com")]) {
+    const { code, err } = await run("git", ["commit", "--allow-empty", "-m", "x"], extra);
+    assert.notEqual(code, 0, JSON.stringify(extra));
+    assert.match(err, /Only commits by Lin Example <lin@example\.com> are signed/);
+    assert.equal(await ok("rev-parse", "HEAD"), head);
+  }
+
+  // A commit that cannot be read is not taken for someone else's.
+  const [file, chosen] = [join(home, "payload"), join(home, "chosen.pub")];
+  await writeFile(chosen, (await ok("config", "user.signingKey")).replace(/^key::/, "") + "\n");
+  await writeFile(file, `tree ${"0".repeat(40)}\nauthor Eve <eve@example.com> 1 +0000\n\nx\n`);
+  const direct = await run(join(home, "config", "agentkeystay", "bin", "git-sign"), ["-Y", "sign", "-n", "git", "-f", chosen, file]);
+  assert.notEqual(direct.code, 0);
+  assert.ok(!existsSync(file + ".sig"));
+
+  // Other people can have a key of their own.
+  const key = join(home, "eve");
+  assert.equal((await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key])).code, 0);
+  const own = ["-c", "user.signingKey=" + key];
+  assert.match(await made([...own, "commit", "--allow-empty", "-m", "x"], eve), /^gpgsig -----BEGIN SSH SIGNATURE-----$/m);
+  assert.equal((await run("git", [...own, "tag", "-s", "eve", "-m", "x"], eve)).code, 0);
+  await ok("tag", "-d", "eve");
+  await ok("reset", "-q", "--hard", head);
+});
+
 test("a merge cannot bring in unsigned local commits", async () => {
   const tree = await ok("rev-parse", "side^{tree}");
   const unsigned = await ok("commit-tree", tree, "-p", "side", "-m", "Unsigned");

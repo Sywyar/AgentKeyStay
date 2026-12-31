@@ -188,6 +188,17 @@ test("unpairing ends the access and restores the settings that were there before
     assert.equal(await ended, 0, text);
   };
   await pairing("--global");
+  // It now applies to every repository, but someone else's commits need neither GitHub nor the service.
+  const other = join(desk.place, "other");
+  await desk.git("init", "-q", other);
+  const commit = (...identity: string[]) => desk.git("-C", other, ...identity, "commit", "--allow-empty", "-m", "x");
+  assert.equal((await commit("-c", "user.name=Eve", "-c", "user.email=eve@example.com")).code, 0);
+  assert.doesNotMatch((await desk.git("-C", other, "cat-file", "commit", "HEAD")).out, /gpgsig/);
+  assert.match((await commit()).err, /no remote|not a GitHub address/i);
+  // The advice is for the same place as the pairing.
+  await desk.git("config", "--local", "user.email", "eve@example.com");
+  assert.match((await desk.cli("pair", "--server", service.origin, "--global")).out, /git config --global user\.email 'lin@example\.com'/);
+  await desk.git("config", "--local", "--unset", "user.email");
   // Here as well, and twice: what the first run wrote is not what was there before.
   for (let i = 0; i < 2; i++) assert.equal((await desk.cli("pair", "--server", service.origin)).code, 0);
   await desk.git("switch", "-q", "-c", "desk/one");

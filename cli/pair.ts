@@ -34,7 +34,7 @@ export async function pair(options: { server?: string; name?: string; global?: b
   const server = signer ? { url, token, ...signer } : await newPairing(url, options.name ?? hostname());
   connect(server, !!options.global);
   console.log(text.pair.done(!!options.global));
-  explainIdentity(server);
+  explainIdentity(server, !!options.global);
 }
 
 /** Ends the access of this computer and puts the Git settings back, even when the service is gone. */

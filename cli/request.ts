@@ -113,7 +113,7 @@ export async function request(names: string[], options: Options): Promise<void> 
       ...Object.fromEntries(Object.entries(unset).filter(([name]) => !gitText("config", name))),
     });
     console.log(text.request.ready(branch, repository, Math.max(1, Math.round(left.get(target)! / 60)), push));
-    explainIdentity(ready);
+    explainIdentity(ready, false);
   }
   console.log(text.request.finish);
 }

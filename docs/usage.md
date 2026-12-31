@@ -8,7 +8,7 @@ English · [简体中文](zh-CN/usage.md)
 npx agentkeystay pair --server https://keys.example.com
 ```
 
-The command prints a link and a pairing code. Open the link, check that the page shows the same code, and approve with your passkey. This sets up signing for the current repository. To use it in another repository, run the same command there. The computer is already paired, so nothing has to be approved. Add `--global` to use it for all repositories on this computer. Your name and email in Git are not changed. If they differ from the ones chosen during setup, the command tells you how to set them.
+The command prints a link and a pairing code. Open the link, check that the page shows the same code, and approve with your passkey. This sets up signing for the current repository. To use it in another repository, run the same command there. The computer is already paired, so nothing has to be approved. Add `--global` to use it for all repositories on this computer. Commits by other people [stay as they are](#daily-work). Your name and email in Git are not changed. If they differ from the ones chosen during setup, the command tells you how to set them.
 
 A paired computer can sign on ordinary branches without asking you. Pair only computers you control, and remove one as soon as you stop using it. On the computer itself, run:
 
@@ -35,6 +35,8 @@ git push
 A new commit must follow a commit that is already on a branch of the repository on GitHub, or one that AgentKeyStay signed for the same repository in the last 30 days. If you have local commits made another way, push them first. The same applies to local commits that a merge brings in.
 
 The author and committer must both be you, with the name and email chosen during setup. To record that an agent helped, add a `Co-authored-by` line to the message.
+
+Commits in which neither of them is you are left alone. Git creates them without this signature, nobody is asked, and the service does not hear about them. This way, repositories where you use another name and email keep working. If the name or the email of either one is yours, the commit is signed or not created.
 
 If signing fails, Git does not create the commit. Your staged changes stay where they are, and you can run the same command again.
 

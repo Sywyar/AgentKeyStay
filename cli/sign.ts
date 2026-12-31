@@ -103,16 +103,34 @@ export function findServer(): Server {
   return server;
 }
 
-async function sign(args: string[]): Promise<void> {
+/** Whether one of the people in a commit or tag is the owner. One matching part is enough, and so is a header that cannot be read. */
+function namesOwner(header: string, isCommit: boolean, { name, email }: Server): boolean {
+  const people = [...header.matchAll(/^(?:author|committer|tagger) (.*)<(.*)> \d+ [+-]\d{4}$/gm)];
+  const same = (one: string, other: string) => one.trim().toLowerCase() === other.trim().toLowerCase();
+  return people.length !== (isCommit ? 2 : 1) || people.some(([, one, address]) => same(one!, name) || same(address!, email));
+}
+
+const sshKeygen = (args: string[]) => spawnSync("ssh-keygen", args, { stdio: "inherit", windowsHide: true }).status ?? 1;
+
+async function sign(args: string[]): Promise<number> {
   const file = args.at(-1)!;
+  const save = (signature: string) => writeFileSync(file + ".sig", signature, { flag: "wx" });
   const payload = readFileSync(file);
-  if (!payload.subarray(0, 5).equals(Buffer.from("tree "))) throw new Problem(text.sign.onlyCommits);
+  const [header = "", ...rest] = payload.toString().split("\n\n");
+  const isCommit = header.startsWith("tree ");
   const server = findServer();
   const publicKey = parseKeyLine(server.publicKey);
   const chosen = parseKeyLine(readFileSync(args[args.indexOf("-f") + 1]!, "utf8"));
-  if (!publicKey || !chosen || !Buffer.from(publicKey).equals(chosen)) throw new Problem(text.sign.otherKey);
+  const ours = !!publicKey && !!chosen && Buffer.from(publicKey).equals(chosen);
+  if (!namesOwner(header, isCommit, server)) {
+    // Someone else's key signs as it would without this program.
+    if (!ours) return sshKeygen(args);
+    // Git's settings cannot depend on who commits. An empty signature makes Git create the commit without one.
+    if (isCommit) return save(""), 0;
+  }
+  if (!isCommit) throw new Problem(text.sign.onlyCommits);
+  if (!ours) throw new Problem(text.sign.otherKey);
 
-  const [header = "", ...rest] = payload.toString().split("\n\n");
   const parents = [...header.matchAll(/^parent (\w+)$/gm)].map(([, id]) => id!);
   const branch = currentBranch();
   const repository = currentRepository(branch);
@@ -131,12 +149,11 @@ async function sign(args: string[]): Promise<void> {
   const right = typeof answer.signature === "string" && (await verifyMessage(publicKey, payload, answer.signature)) &&
     (await objectId("commit", withSignature(payload, answer.signature))) === answer.commit;
   if (!right) throw new Problem(text.sign.wrongSignature);
-  writeFileSync(file + ".sig", answer.signature, { flag: "wx" });
+  save(answer.signature);
+  return 0;
 }
 
 /** Everything except signing stays with ssh-keygen and needs no network. */
 export async function actAsSshKeygen(args: string[]): Promise<number> {
-  if (args[1] !== "sign") return spawnSync("ssh-keygen", args, { stdio: "inherit", windowsHide: true }).status ?? 1;
-  await sign(args);
-  return 0;
+  return args[1] === "sign" ? sign(args) : sshKeygen(args);
 }

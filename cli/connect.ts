@@ -97,7 +97,8 @@ export function disconnect(url: string): void {
 }
 
 /** Only the owner's name and email are signed, and changing them is up to the person at the computer. */
-export function explainIdentity({ name, email }: Server): void {
+export function explainIdentity({ name, email }: Server, everywhere: boolean): void {
+  const command = `git config ${everywhere ? "--global " : ""}user`;
   if (gitText("config", "user.name") !== name || gitText("config", "user.email") !== email)
-    console.log(`${text.pair.otherIdentity({ name, email })}\n  git config user.name ${quote(name)}\n  git config user.email ${quote(email)}`);
+    console.log(`${text.pair.otherIdentity({ name, email })}\n  ${command}.name ${quote(name)}\n  ${command}.email ${quote(email)}`);
 }
