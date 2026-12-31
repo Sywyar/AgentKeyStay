@@ -38,15 +38,29 @@ function read(address: string, state: string): Answer | null {
   return code ? { code } : { error: values.get("error") ?? "" };
 }
 
+/** A browser closes only a tab that has not shown another page before. In any other one, no countdown appears. */
+const CLOSE = `if (history.length === 1) {
+  const line = document.querySelector("p"), end = Date.now() + 5000;
+  const tick = () => {
+    const left = Math.ceil((end - Date.now()) / 1000);
+    line.textContent = left > 0 ? line.dataset.template.replace("{n}", left) : "";
+    if (left > 0) setTimeout(tick, 200);
+    else window.close();
+  };
+  tick();
+}`;
+
 const page = (title: string) => `<!doctype html>
 <html lang="${text.lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>AgentKeyStay</title>
 <style>
 :root { color-scheme: light dark; }
 body { margin: 0; min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 24px; font: 600 22px/1.5 system-ui, sans-serif; background: light-dark(#fff, #131210); color: light-dark(#1b1a17, #f2f0eb); text-align: center; }
 svg { width: 72px; }
+p { margin: 0; font-size: 17px; font-weight: 400; }
+p:empty { display: none; }
 </style>
 <svg viewBox="0 0 64 64" aria-hidden="true"><path fill="#e3a92a" d="M21 5h22l13 13v35a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6V18z"/><path fill="#1b1a17" d="M32 19a9 9 0 0 0-4.6 16.7L25 48h14l-2.4-12.3A9 9 0 0 0 32 19z"/></svg>
-<main>${title}</main></html>`;
+<main>${title}</main><p data-template="${text.cloudflare.closing}"></p><script>${CLOSE}</script></html>`;
 
 /** Waits on this computer for the browser to come back. Other programs and pages do not know the state. */
 async function listen(state: string): Promise<{ server: Server; address: string; answer: Promise<Answer> }> {
@@ -56,7 +70,7 @@ async function listen(state: string): Promise<{ server: Server; address: string;
     const got = url.startsWith("/callback?") ? read("http://127.0.0.1" + url, state) : null;
     response.writeHead(got ? 200 : 404, {
       "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", Connection: "close",
-      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${createHash("sha256").update(CLOSE).digest("base64")}'; frame-ancestors 'none'`,
     });
     // Only then the program goes on, because at its end it closes every connection.
     response.end(got ? page("code" in got ? text.cloudflare.approvedPage : text.cloudflare.deniedPage) : "", () => got && found(got));

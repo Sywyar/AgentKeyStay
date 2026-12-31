@@ -452,7 +452,7 @@ if (decided) history.replaceState(null, "");
 if (decided && end && history.length === 1 && !matchMedia("(display-mode: standalone)").matches) {
   const [line, stay] = end.children;
   const calm = line.textContent;
-  const at = Date.now() + 30_000;
+  const at = Date.now() + 15_000;
   const stop = () => {
     clearInterval(timer);
     line.textContent = calm;

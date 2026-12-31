@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { available, launch } from "./browser/chromium.mjs";
+import { authorize } from "../cli/authorize.ts";
+import type { Terminal } from "../cli/terminal.ts";
+import { useLanguage } from "../cli/text.ts";
 import { start } from "../scripts/dev.mjs";
 import { unlimited } from "./helpers/site.ts";
 
@@ -421,6 +424,37 @@ test("a page closes itself after a decision, unless someone wants to keep it", o
   await kept.until("document.readyState === 'complete' && !!document.querySelector('[data-close]')");
   assert.equal(await kept.run("document.querySelector('[data-close] button').hidden"), true);
   assert.deepEqual(kept.errors, []);
+});
+
+test("the page after the approval at Cloudflare closes itself where the browser allows it", options, async () => {
+  useLanguage("en");
+  const arrive = async (before?: string) => {
+    let address = "";
+    let tab: typeof page | undefined;
+    const terminal = {
+      say() {},
+      browse: (url: string) => void (address = url),
+      askUnless: async <T>(_: string, other: Promise<T>) => {
+        const { searchParams } = new URL(address);
+        const back = `${searchParams.get("redirect_uri")}?error=access_denied&state=${searchParams.get("state")}`;
+        tab = await browser.page(before ?? back);
+        if (before) {
+          await tab.until("document.readyState === 'complete'");
+          await tab.cdp("Page.navigate", { url: back });
+        }
+        return other;
+      },
+    } as unknown as Terminal;
+    await assert.rejects(authorize(terminal), /You did not approve|你没有同意/);
+    return tab!;
+  };
+  const [first, second] = await Promise.all([arrive(), arrive(service.origin + "/")]);
+  assert.match(await first.until("document.querySelector('p')?.textContent"), /^Closing in [1-5] s$/);
+  await second.until("document.querySelector('main')?.textContent.startsWith('Not approved')");
+  for (const end = Date.now() + 8000; !(await first.closed()); await new Promise((done) => setTimeout(done, 100))) assert.ok(Date.now() < end, "the page did not close");
+  assert.equal(await second.closed(), false);
+  assert.equal(await second.run("document.querySelector('p').textContent"), "", "nothing is promised that the browser refuses");
+  assert.deepEqual([first.errors, second.errors], [[], []]);
 });
 
 test("taking back an approval while signed out asks for the passkey first", options, async () => {

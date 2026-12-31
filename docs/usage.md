@@ -116,7 +116,7 @@ The approval page shows:
 
 **Before you approve, check three things:** the link in your conversation starts with the address of your service, the pairing code is the same, and the page asks for what you want done. If one of them is wrong, or you did not start the task, reject the request. An agent that was misled could show you the link and the code of someone else, so the code alone is not enough.
 
-After your decision the page closes itself in 30 seconds. Any click on it, such as **Keep open**, stops the countdown. A browser closes only tabs that have not shown another page before. Any other tab stays open, and you can close it yourself.
+After your decision the page closes itself in 15 seconds. Any click on it, such as **Keep open**, stops the countdown. A browser closes only tabs that have not shown another page before. Any other tab stays open, and you can close it yourself.
 
 Changed your mind? Choose **Undo approval** on the same page. The grant ends at once, but commits that were already signed stay signed. The page of a newly paired computer has **Undo pairing** in the same place.
 

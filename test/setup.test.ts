@@ -248,7 +248,7 @@ test("access is asked for in the browser, for this run only and for no more than
   assert.match(asked.client_id!, /^[0-9a-f]{32}$/);
   assert.deepEqual([asked.response_type, asked.code_challenge_method], ["code", "S256"]);
   for (const one of [asked.state, asked.code_challenge]) assert.match(one!, /^[\w-]{43}$/);
-  assert.match(page, /Approved\. Continue in the terminal\./);
+  assert.match(page, /Approved\. You can close this page now\./);
   await run([]);
   const again = Object.fromEntries(cloud.state.asked!);
   assert.notEqual(again.state, asked.state);
@@ -307,7 +307,7 @@ test("the setup speaks Chinese as well", async () => {
   const done = await run(create);
   assert.equal(done.problem, null);
   assert.match(done.text, /\[1\/2\] 授权访问 Cloudflare[^]*\[2\/2\] 创建服务[^]*Cloudflare 授权已撤销[^]*完成。/);
-  assert.match(page, /lang="zh-CN"[^]*已授权，请回到命令行/);
+  assert.match(page, /lang="zh-CN"[^]*已授权，现在可以关闭此页面了/);
   // Only names and addresses stay in English.
   const rest = done.text.replace(/https:\S+|Lin's Account|Lin Example|lin@example\.com|[\w.-]+\.(dev|com)/g, "");
   assert.deepEqual([...new Set(rest.match(/[A-Za-z]{3,}/g))].sort(), ["Cloudflare", "GitHub", "Worker", "agentkeystay", "passkey"]);
