@@ -1,4 +1,4 @@
-import { RULES, type AccessRequest, type Action, type Device, type Grant, type LogEvent, type Mode, type Modes, type Passkey, type PushSubscriptionRecord, type Rules, type Settings } from "../core/types.ts";
+import { MODES, type AccessRequest, type Action, type Device, type Grant, type LogEvent, type Mode, type Modes, type Passkey, type PushSubscriptionRecord, type Rules, type Settings } from "../core/types.ts";
 import { listed } from "../core/events.ts";
 import { subjectsOf, summary } from "../core/grants.ts";
 import { modeOf, ownModes } from "../core/rules.ts";
@@ -107,14 +107,16 @@ ${status}
 }
 
 const actionOrder: Action[] = ["branch", "default_branch", "temporary", "workflow", "initial", "tag"];
-const modeOrder = ["auto", "ask", "never"] as const;
 
-/** All modes are shown. The ones that an action does not allow cannot be chosen. The script fills in what applies to a selection. */
+/** What follows from "auto", in a few words. It appears as soon as that is chosen. */
+const risk = (action: Action, t: Text) => t.manage.risks[action] && html`<span class="chip chip-flag risk">${t.manage.risks[action]}</span>`;
+
+/** The script fills in what applies to a selection. */
 function ruleForm(title: Html, modes: Modes | null, page: "all" | "some", t: Text, all: Modes): Html {
   const m = t.manage;
   return html`<section class="repo" data-rules="${JSON.stringify(all)}" data-for="${page}">${title}<div class="panel">${actionOrder.map((action) =>
-    html`<fieldset class="rule" data-action="${action}"${modes ? "" : html` disabled`}><legend>${m.actions[action]}${page === "some" && html`<span class="chip" data-mixed hidden>${m.mixed}</span>`}</legend>
-<div class="choices">${modeOrder.map((mode) => html`<label><input type="radio" name="${action}" value="${mode}"${modes?.[action] === mode ? html` checked` : ""}${RULES[action].choices.includes(mode) ? "" : html` disabled`}><span>${m.modes[mode]}</span></label>`)}</div></fieldset>`)}</div>
+    html`<fieldset class="rule" data-action="${action}"${modes ? "" : html` disabled`}><legend><span>${m.actions[action]}</span>${page === "some" && html`<span class="chip" data-mixed hidden>${m.mixed}</span>`}${risk(action, t)}</legend>
+<div class="choices">${MODES.map((mode) => html`<label><input type="radio" name="${action}" value="${mode}"${modes?.[action] === mode ? html` checked` : ""}><span>${m.modes[mode]}</span></label>`)}</div></fieldset>`)}</div>
 <div class="actions"><button class="button primary" data-save data-go="/manage/rules" hidden>${m.save}</button>${page === "some" && html`<button class="button plain" data-follow data-go="/manage/rules" hidden>${m.followAll}</button>`}</div>${status}</section>`;
 }
 
@@ -141,7 +143,7 @@ export function rulesPage(page: ManageContext, d: Dashboard): Html {
   }
   return managePage(page, "rules", html`${scopes("all", t)}${ruleForm(html`<h2 class="section">${m.everywhere}</h2>`, all, "all", t, all)}
 ${groups.size > 0 && html`<section><h2 class="section">${m.ownRules}</h2><ul class="rows">${[...groups.values()].map(({ ids, names, modes }) => html`<li>${icon("repository")}<div><b>${names.slice(0, 4).join(", ")}${names.length > 4 && ` +${names.length - 4}`}</b>
-<p class="modes">${actionOrder.filter((action) => modes[action]).map((action) => html`<span>${m.actions[action]} ${modeChip(modes[action]!, t)}</span>`)}</p></div><a class="button plain" href="/manage/repositories?r=${ids.join(".")}">${m.change}</a></li>`)}</ul></section>`}`);
+<p class="modes">${actionOrder.filter((action) => modes[action]).map((action) => html`<span>${m.actions[action]} ${modeChip(modes[action]!, t)}${modes[action] === "auto" && risk(action, t)}</span>`)}</p></div><a class="button plain" href="/manage/repositories?r=${ids.join(".")}">${m.change}</a></li>`)}</ul></section>`}`);
 }
 
 /** One set of rules for any number of repositories. The list is null when GitHub did not answer. */

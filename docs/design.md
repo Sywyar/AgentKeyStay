@@ -43,7 +43,7 @@ Brass comes from old hotel keys and their tags. It stands apart from the blue th
 
 - A waiting request is never green or blue, so that it does not look safe already.
 - The approve button is ink, so that the brand colour does not invite a click. Sensitive requests have a wax red button.
-- Pale red is only for warnings that matter. Labels that appear every time are plain.
+- Pale red is only for warnings that matter. Labels that appear every time are plain. A rule that becomes risky when it is automatic gets a label of a few words as soon as you choose that, not a dialog.
 - The style sheet names colours after their purpose, such as `--waiting` and `--risk`.
 
 The page follows the system's light or dark setting. Text has a contrast of at least 4.5:1, which a test checks.

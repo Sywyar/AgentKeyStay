@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
-import { RULES, type Action } from "../src/core/types.ts";
+import { DEFAULTS, type Action } from "../src/core/types.ts";
 import type { Authenticator } from "./helpers/authenticator.ts";
 import { digestOf, newToken, seconds, startSite, type Site } from "./helpers/site.ts";
 
@@ -197,7 +197,7 @@ test("one check changes the rules for all repositories or for several", async ()
   site.accepted(await setRules(many, { branch: "ask" }));
   assert.equal(Object.keys((await site.inspect("dashboard")).rules.repositories).length, 1001);
   for (const wrong of [[], many.concat(app), "1", null, undefined, [{ id: "1" }], [{ id: 1, name: "lin/app" }], [{ id: "x", name: "lin/app" }], [{ id: "1", name: "<b>" }], [null]]) site.refused(await setRules(wrong, { branch: "ask" }), 400, "invalid_input");
-  for (const wrong of [{}, undefined, "ask", [], { branch: "ask", tag: "auto" }]) site.refused(await setRules([app], wrong), 400, "invalid_rule");
+  for (const wrong of [{}, undefined, "ask", [], { branch: "ask", tag: "always" }]) site.refused(await setRules([app], wrong), 400, "invalid_rule");
   site.refused(await setRules("all", null), 400, "invalid_rule");
 });
 
@@ -215,13 +215,10 @@ test("rules that changed after they were shown are not overwritten", async () =>
   assert.deepEqual((await site.inspect("dashboard")).rules.modes, { branch: "never" });
 });
 
-test("a rule outside the allowed choices is refused", async () => {
+test("a rule that does not exist is refused", async () => {
   await site.ask();
-  for (const action of Object.keys(RULES) as Action[]) {
-    const auto = action === "branch" || action === "default_branch";
-    const answer = await setRule(action, "auto");
-    if (auto) site.accepted(answer);
-    else site.refused(answer, 400, "invalid_rule");
+  for (const action of Object.keys(DEFAULTS) as Action[]) {
+    for (const mode of ["auto", "never", "ask"]) site.accepted(await setRule(action, mode));
     site.refused(await setRule(action, "always"), 400, "invalid_rule");
   }
   for (const action of ["anything", "constructor", "__proto__"]) site.refused(await setRules([app], JSON.parse(`{"${action}":"ask"}`)), 400, "invalid_rule");
@@ -239,6 +236,28 @@ test("an environment that is not paired always uses the rule for temporary ones"
   }
   site.accepted(await setRule("temporary", "never"));
   site.refused((await site.ask()).answer, 403, "refused_by_rule");
+});
+
+test("what is automatic for a paired computer stays a question for others until that is opened too", async () => {
+  const { token } = await site.pair(key);
+  await site.ask();
+  const kinds = { workflow: { permissions: ["sign", "push", "workflow"] }, tag: { type: "git.tag", tag: "v1" }, initial: { type: "git.initial" } };
+  const outcome = async (over: Record<string, unknown>, options = {}) => site.accepted((await site.ask(over, options)).answer, 201).status;
+  for (const [action, over] of Object.entries(kinds)) {
+    assert.equal(await outcome(over, { token }), "pending", action);
+    site.accepted(await setRule(action, "auto"));
+    assert.equal(await outcome(over, { token }), "approved", action);
+    assert.equal(await outcome(over), "pending", action);
+  }
+  site.accepted(await setRule("temporary", "auto"));
+  for (const over of [{}, ...Object.values(kinds)]) assert.equal(await outcome(over), "approved");
+  // The rule for the branch still counts, and so does each of the others.
+  assert.equal(await outcome({ branch: "main" }), "pending");
+  site.accepted(await setRule("tag", "ask"));
+  assert.equal(await outcome(kinds.tag), "pending");
+  assert.equal(await outcome({ repository: "lin/other" }), "pending");
+  const { events } = await site.inspect("dashboard");
+  assert.ok(events.some(({ kind, detail }: { kind: string; detail: Record<string, unknown> }) => kind === "request.approved" && detail.auto && detail.action === "temporary"));
 });
 
 test("pausing needs a session and stops everything, resuming needs a passkey", async () => {

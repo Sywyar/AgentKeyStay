@@ -106,7 +106,18 @@ A request expires after 15 minutes. The agent keeps its changes and can ask agai
 | Version tag | Every time |
 | Push that changes workflow files | Every time |
 
-Under **Rules** on the management page, you can make the default branch automatic or make any action stricter. Temporary environments and the last three rows can never be automatic. If several rules cover a request, the strictest one applies.
+Under **Rules** on the management page, you can set every action to automatic, ask or never. If several rules cover a request, the strictest one applies.
+
+Four actions show a red label when you make them automatic, because nobody checks them any more:
+
+| Action | Label | What it means |
+| --- | --- | --- |
+| Temporary environments | Open to anyone | Requests without pairing are not tied to a computer. Anyone who knows the address of your service gets a grant for the branches that are automatic, also with push access |
+| Workflow changes | Can reach secrets | A changed workflow runs with the secrets of the repository |
+| First commit | No history to check | The service signs a commit that follows nothing it knows |
+| Version tags | Can start releases | A tag may publish a release in your project |
+
+The last three count for paired computers. A temporary environment also needs its own rule to be automatic.
 
 - **All repositories** covers every repository, including those you add later. To be asked less often, set the default branch to automatic here.
 - **Choose** lists the repositories that the GitHub App can access. Select any number of them and set their rules together. What you set here counts more than the rules for all repositories, until you choose **Follow all repositories**.

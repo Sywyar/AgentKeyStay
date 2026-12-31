@@ -54,7 +54,7 @@ Approval is a web page, so there is no app to install. It shows what the agent w
 | The default branch, or a temporary cloud environment | Once per task, then any number of commits |
 | Version tags, workflow changes, the first commit of an empty repository | Every time |
 
-You can make the default branch automatic, or make any rule stricter, for all repositories at once or for the ones you select. Pairing a computer and changing a rule always need your passkey.
+You can set each of these to automatic, ask or never, for all repositories at once or for the ones you select. A short label shows what you give up when you make a sensitive one automatic. Pairing a computer and changing a rule always need your passkey.
 
 If you are away from the computer, your browser can notify you that a request is waiting. Notifications work in Chrome, Edge, Firefox and Safari, and on iPhone and iPad after you add the page to your Home Screen.
 

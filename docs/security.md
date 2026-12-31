@@ -46,11 +46,15 @@ A Git signature also does not contain a repository or branch name. The service r
 
 For this reason, **the approval rule for the default branch is a safeguard for signing, not a lock on the branch.** Use GitHub rulesets to require pull requests or restrict who can push. For private repositories, they need a paid GitHub plan.
 
-Workflow files are stricter. GitHub refuses to let an app change them without the Workflows permission, and the service only requests that permission after you approve.
+Workflow files are stricter. GitHub refuses to let an app change them without the Workflows permission, and the service only requests that permission after you or your rule for workflow changes approved it.
 
 ### A paired computer is trusted for ordinary branches
 
-Malware on a paired computer can sign on ordinary branches of the repositories you allowed, and get push tokens for them, until you remove the computer. It still needs your passkey to sign on the default branch, unless you made that automatic, and for tags and rule changes.
+Malware on a paired computer can sign on ordinary branches of the repositories you allowed, and get push tokens for them, until you remove the computer. It still needs your passkey to change rules, and for the default branch, workflow files and tags unless you made those automatic.
+
+### Automatic rules remove your check
+
+A rule set to automatic approves without you, and the log is where you find out. The rule for temporary environments matters most. A request without pairing proves nothing about its sender, so when that rule is automatic, **anyone who knows the address of your service can sign, and push, in every repository it covers**, wherever the rule for the branch is automatic as well. An address is not a secret: the certificate of your own domain is listed in public logs. Pair the computer instead, or make this automatic only for a repository where it does no harm.
 
 ### Passkeys differ in how often they ask
 

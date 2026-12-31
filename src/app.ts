@@ -4,6 +4,7 @@ import { reportInvalid } from "./api/push.ts";
 import { isPaired, loadDashboard, loadOutcome, loadPairing, loadRequest, loadSession, needsSetup } from "./api/views.ts";
 import { cleanup } from "./core/cleanup.ts";
 import { siteOrigin } from "./core/passkeys.ts";
+import { loadRules } from "./core/rules.ts";
 import { loadSettings, switchedOff } from "./core/settings.ts";
 import type { Env, Language } from "./core/types.ts";
 import { isConnected, listRepositories, loadGitHub } from "./git/connection.ts";
@@ -70,7 +71,8 @@ async function show(req: Request, env: Env, url: URL, lang: Language): Promise<R
   }
   if (kind === "p" && id) {
     const [found, session, paired] = await Promise.all([loadPairing(env, id), loadSession(env, req), isPaired(env, id)]);
-    return page(pairingPage(at, found, session !== null, paired), found ? 200 : 404);
+    const rules = session && (await loadRules(env)).rules;
+    return page(pairingPage(at, found, rules, paired), found ? 200 : 404);
   }
   if (path === "/setup") return page(setupPage(at, await needsSetup(env)));
   if (path === "/github") return page(finishGitHubPage(at));
@@ -82,7 +84,7 @@ async function show(req: Request, env: Env, url: URL, lang: Language): Promise<R
     if (session) return redirect("/manage");
     // Only a page of this site may follow the sign-in.
     const next = url.searchParams.get("next") ?? "";
-    return page(signInPage(at, await needsSetup(env), /^\/(manage(\/[a-z]+)?|r\/[\w-]{22})$/.test(next) ? next : "/manage"));
+    return page(signInPage(at, await needsSetup(env), /^\/(manage(\/[a-z]+)?|[rp]\/[\w-]{22})$/.test(next) ? next : "/manage"));
   }
   const section = /^\/manage(?:\/([a-z]+))?$/.exec(path);
   const name = section && (section[1] ?? "");

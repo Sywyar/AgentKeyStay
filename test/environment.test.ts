@@ -355,3 +355,15 @@ test("a wrong tag from the service is not added", async (t) => {
   answer = { object, content: real };
   assert.equal((await cloud.cli("tag", "v2.0.0")).code, 0);
 });
+
+test("nobody is asked for what the owner made automatic", async () => {
+  await confirm({ kind: "rule.set", repositories: "all", modes: { default_branch: "auto", temporary: "auto", workflow: "auto", tag: "auto" } });
+  const cloud = await elsewhere("open", sandbox);
+  const ready = await cloud.cli("request", "--server", service.origin, "--repo", "lin/a-new-project", "--branch", "main", "--workflow");
+  assert.match(ready.out, /^Ready for 60 min/, ready.err);
+  assert.equal((await cloud.git("commit", "--allow-empty", "-m", "Without a question")).code, 0);
+  assert.deepEqual(access((await signIn(cloud)).password), { contents: "write", workflows: "write" });
+  const { code, out, err } = await cloud.cli("tag", "v4.0.0", "--commit", "HEAD~1");
+  assert.equal(code, 0, err);
+  assert.match(out, /^Published v4\.0\.0 on /);
+});

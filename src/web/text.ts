@@ -136,6 +136,7 @@ const zh = {
     selectAll: "全选",
     chosen: "已选 {n} 个仓库",
     mixed: "各不相同",
+    risks: { temporary: "对任何人开放", workflow: "能取得仓库机密", initial: "没有历史可核对", tag: "可能触发发布" } as Partial<Record<Action, string>>,
     actions: {
       branch: "普通分支",
       default_branch: "默认分支",
@@ -417,6 +418,7 @@ const en: Text = {
     selectAll: "Select all",
     chosen: "{n} selected",
     mixed: "Mixed",
+    risks: { temporary: "Open to anyone", workflow: "Can reach secrets", initial: "No history to check", tag: "Can start releases" } as Partial<Record<Action, string>>,
     actions: {
       branch: "Ordinary branches",
       default_branch: "Default branch",

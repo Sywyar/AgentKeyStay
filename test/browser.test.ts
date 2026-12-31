@@ -87,6 +87,12 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   assert.equal(pairing.status, 201);
   await page.open(pairing.body.url);
   assert.ok((await page.text()).includes(pairing.body.code));
+  // The rules are the owner's business. Someone else can sign in and comes back to this page.
+  assert.equal(await page.run("document.querySelectorAll('.lines .mode').length"), 5);
+  const seen = await (await fetch(pairing.body.url)).text();
+  assert.doesNotMatch(seen, /class="mode/);
+  const back = /href="(\/\?next=[^"]+)"/.exec(seen)![1]!;
+  assert.ok((await (await fetch(service.origin + back)).text()).includes(`data-go="${new URL(pairing.body.url).pathname}"`));
   await page.run("document.getElementById('device-name').value = 'Study desktop'");
   await page.click("[data-intent]");
   await page.until("document.querySelector('.tag.done h1')?.innerText.startsWith('Paired')");
@@ -152,6 +158,15 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   const hidden = (selector: string) => page.run(`document.querySelector("${selector}").hidden`);
   const saved = (text: string) => page.until(`document.readyState === 'complete' && location.pathname === '/manage/rules' && document.querySelector('main').innerText.includes('${text}')`);
   assert.equal(await hidden("[data-save]"), true);
+  // What a sensitive rule means shows up next to it as soon as it is chosen, and nothing else asks.
+  const labels = () => page.run("[...document.querySelectorAll('.risk')].filter((one) => one.checkVisibility()).map((one) => one.innerText)");
+  assert.deepEqual(await labels(), []);
+  await choose("temporary", "auto");
+  await choose("tag", "auto");
+  assert.deepEqual(await labels(), ["Open to anyone", "Can start releases"]);
+  assert.equal(await page.run("document.querySelector('#ask').open"), false);
+  await choose("temporary", "ask");
+  assert.deepEqual(await labels(), ["Can start releases"]);
   await choose("default_branch", "auto");
   await choose("tag", "never");
   await page.click("[data-save]");

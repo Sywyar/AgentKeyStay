@@ -113,7 +113,7 @@ main:focus { outline: none; }
 /* Parts that show something instead of describing it. An outline means that it can be pressed, a filled shape is a label. */
 .chip { display: inline-block; font-size: 15px; line-height: 1.6; color: var(--soft); background: var(--tint); border-radius: 7px; padding: 0 8px; font-weight: 400; }
 b:has(+ .chip) { margin-right: 8px; }
-legend .chip { margin-left: 8px; }
+legend > span:first-child { margin-right: 8px; }
 .chip-flag { background: var(--flag); color: var(--flag-ink); }
 .alert { background: var(--flag); color: var(--flag-ink); border-radius: 10px; padding: 12px 14px; }
 .alert a { color: inherit; font-weight: 600; }
@@ -129,7 +129,7 @@ legend .chip { margin-left: 8px; }
 .lines.form > :last-child dd { text-align: left; margin-top: 4px; }
 .mode { background: var(--done); color: var(--on-dark); border-radius: 8px; padding: 4px 12px; }
 .mode.ask { background: var(--waiting); color: var(--on-waiting); }
-.mode.never { background: var(--flag); color: var(--flag-ink); }
+.mode.never { background: var(--tint); color: var(--ink); }
 [role="switch"] { appearance: none; flex: none; width: 50px; height: 28px; margin: 0; border-radius: 14px; background: var(--edge); cursor: pointer; position: relative; transition: background 0.15s; }
 [role="switch"]::before { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
 [role="switch"]:checked { background: var(--done); }
@@ -278,6 +278,7 @@ progress::-moz-progress-bar { background: var(--ink); }
 .rule { border: 0; border-top: 1px solid var(--line); padding: 12px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
 .rule legend { float: left; padding: 0; flex: 1 1 11em; }
 .rule:disabled .choices { opacity: 0.5; }
+.rule:not(:has([value="auto"]:checked)) .risk { display: none; }
 .repo > .actions { margin-top: 16px; }
 .scopes { display: inline-flex; max-width: 100%; margin-top: 16px; border: 1.5px solid var(--edge); border-radius: 12px; overflow: hidden; }
 .scopes a { padding: 10px 20px; color: var(--ink); text-decoration: none; }
@@ -305,7 +306,6 @@ progress::-moz-progress-bar { background: var(--ink); }
 .choices input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
 .choices span { display: flex; align-items: center; min-height: 41px; padding: 0 16px; font-size: 15px; }
 .choices input:checked + span { background: var(--ink); color: var(--ground); font-weight: 600; }
-.choices input:disabled + span { background: var(--field); color: var(--soft); text-decoration: line-through; opacity: 0.55; cursor: not-allowed; }
 .choices input:focus-visible + span { outline: 3px solid var(--link); outline-offset: -3px; }
 
 .preview { margin: 20px 0 0; }

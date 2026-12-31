@@ -199,14 +199,16 @@ export type Intent =
   | { kind: "signing.resume" }
   | { kind: "module"; change: string; input: Record<string, string> };
 
-/** Defaults and the loosest mode each action may be given. */
-export const RULES: Record<Action, { default: Mode; choices: Mode[] }> = {
-  branch: { default: "auto", choices: ["auto", "ask", "never"] },
-  default_branch: { default: "ask", choices: ["auto", "ask", "never"] },
-  temporary: { default: "ask", choices: ["ask", "never"] },
-  initial: { default: "ask", choices: ["ask", "never"] },
-  workflow: { default: "ask", choices: ["ask", "never"] },
-  tag: { default: "ask", choices: ["ask", "never"] },
+export const MODES: readonly Mode[] = ["auto", "ask", "never"];
+
+/** What applies until the owner chooses something else. Any action can be given any mode. */
+export const DEFAULTS: Record<Action, Mode> = {
+  branch: "auto",
+  default_branch: "ask",
+  temporary: "ask",
+  initial: "ask",
+  workflow: "ask",
+  tag: "ask",
 };
 
 export const LIMITS = {

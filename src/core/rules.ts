@@ -1,26 +1,26 @@
 import { Refused } from "./errors.ts";
 import { listed } from "./events.ts";
 import { commit, open, store, type Broken, type Sealed } from "./records.ts";
-import { RULES, type Action, type Env, type Mode, type Modes, type RuleChange, type Rules, type Subject } from "./types.ts";
+import { DEFAULTS, MODES, type Action, type Env, type Mode, type Modes, type RuleChange, type Rules, type Subject } from "./types.ts";
 
-export const isAction = (value: unknown): value is Action => typeof value === "string" && Object.hasOwn(RULES, value);
+export const isAction = (value: unknown): value is Action => typeof value === "string" && Object.hasOwn(DEFAULTS, value);
 
-export const allows = (action: Action, mode: unknown): mode is Mode => RULES[action].choices.includes(mode as Mode);
+const isMode = (value: unknown): value is Mode => MODES.includes(value as Mode);
 
 /** What was chosen for this repository only. */
 export const ownModes = (rules: Rules, repositoryId: number | string): Modes =>
   Object.hasOwn(rules.repositories, repositoryId) ? rules.repositories[repositoryId]!.modes : {};
 
 export function modeOf(rules: Rules, action: Action, repositoryId: number | string): Mode {
-  const mode = ownModes(rules, repositoryId)[action] ?? rules.modes[action] ?? RULES[action].default;
-  return allows(action, mode) ? mode : "ask";
+  const mode = ownModes(rules, repositoryId)[action] ?? rules.modes[action] ?? DEFAULTS[action];
+  return isMode(mode) ? mode : "ask";
 }
 
 /** An invalid record becomes "ask" everywhere: the default could be looser than what the owner chose. */
 export async function loadRules(env: Env): Promise<{ found: Sealed<Rules> | Broken | null; rules: Rules }> {
   const found = await open<Rules>(env, "rules", "main");
   if (found && "value" in found) return { found, rules: found.value };
-  const modes: Modes = found ? Object.fromEntries(Object.keys(RULES).map((action) => [action, "ask"])) : {};
+  const modes: Modes = found ? Object.fromEntries(Object.keys(DEFAULTS).map((action) => [action, "ask"])) : {};
   return { found, rules: { id: "main", modes, repositories: {} } };
 }
 
@@ -37,7 +37,7 @@ export function readRuleChange({ repositories, modes }: Record<string, unknown>)
   const some = all ? [] : repositories.map(({ id, name }: { id: string; name: string }) => ({ id, name }));
   if (modes === null && !all) return { repositories: some, modes };
   const chosen = Object.entries(typeof modes === "object" && modes !== null ? modes : {});
-  if (!chosen.length || !chosen.every(([action, mode]) => isAction(action) && allows(action, mode))) throw new Refused(400, "invalid_rule");
+  if (!chosen.length || !chosen.every(([action, mode]) => isAction(action) && isMode(mode))) throw new Refused(400, "invalid_rule");
   return { repositories: all ? "all" : some, modes: Object.fromEntries(chosen) as Modes };
 }
 
@@ -57,9 +57,9 @@ export function describeRuleChange({ repositories, modes }: RuleChange): Record<
   return modes ? Object.entries(modes).map(([action, mode]) => ({ ...where, action, mode })) : [{ ...where, mode: "follow" }];
 }
 
-/** An environment that is not paired never gets an action that a rule could make automatic. */
+/** For branches, an environment that is not paired has a rule of its own. */
 export const restrict = (action: Action, paired: boolean): Action =>
-  !paired && RULES[action].choices.includes("auto") ? "temporary" : action;
+  !paired && (action === "branch" || action === "default_branch") ? "temporary" : action;
 
 /**
  * Every rule that a request falls under. A workflow change or a temporary environment does not get

@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { canonical, decode, digest, encode, equal, isDigest, plainText, randomCode, randomId, tokenDigest } from "../src/core/encoding.ts";
 import { restrict, modeOf } from "../src/core/rules.ts";
-import { RULES, type Action, type Rules } from "../src/core/types.ts";
+import { DEFAULTS, type Action, type Rules } from "../src/core/types.ts";
 
 test("base64url has one spelling per value", () => {
   for (const size of [0, 1, 2, 3, 32]) {
@@ -42,20 +42,18 @@ test("untrusted text becomes one plain line", () => {
   assert.throws(() => plainText({ toString: () => "x" }, 5), { code: "invalid_input" });
 });
 
-test("rules only widen where the table allows it", () => {
+test("every action can have every mode, and anything else means asking", () => {
   const rules = (modes: Rules["modes"]): Rules => ({ id: "main", modes, repositories: { 2: { name: "lin/other", modes: { branch: "ask", tag: "never" } } } });
   const own = (action: Action) => modeOf(rules({ branch: "auto", tag: "ask", workflow: "never" }), action, 2);
   // What was set for one repository counts more, and the rest follows the rules for all.
   assert.deepEqual((["branch", "tag", "workflow", "default_branch"] as const).map(own), ["ask", "never", "never", "ask"]);
   for (const id of ["constructor", "__proto__"]) assert.equal(modeOf(rules({}), "branch", id), "auto");
-  for (const action of Object.keys(RULES) as Action[]) {
-    const auto = action === "branch" || action === "default_branch";
+  for (const action of Object.keys(DEFAULTS) as Action[]) {
     assert.equal(modeOf(rules({}), action, 1), action === "branch" ? "auto" : "ask");
-    assert.equal(modeOf(rules({ [action]: "auto" }), action, 1), auto ? "auto" : "ask", action);
-    assert.equal(modeOf(rules({ [action]: "never" }), action, 1), "never");
+    for (const mode of ["auto", "ask", "never"] as const) assert.equal(modeOf(rules({ [action]: mode }), action, 1), mode);
     assert.equal(modeOf(rules({ [action]: "anything" as never }), action, 1), "ask");
     assert.equal(restrict(action, true), action);
-    assert.equal(restrict(action, false), auto ? "temporary" : action);
+    assert.equal(restrict(action, false), action === "branch" || action === "default_branch" ? "temporary" : action);
   }
 });
 

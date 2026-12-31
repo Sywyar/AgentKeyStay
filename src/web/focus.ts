@@ -1,5 +1,6 @@
 import { subjectsOf } from "../core/grants.ts";
-import type { AccessRequest, Language, Pairing } from "../core/types.ts";
+import { modeOf } from "../core/rules.ts";
+import type { AccessRequest, Language, Pairing, Rules } from "../core/types.ts";
 import { html, type Html } from "./html.ts";
 import { icon, type Icon } from "./icons.ts";
 import { asset, focusPage, line, modeChip, status, tag, type Page, type Tone } from "./layout.ts";
@@ -109,7 +110,8 @@ ${status}
 <p class="waits" data-expires="${r.expiresAt}" data-template="${q.waits}">${fill(q.waits, { time: "15:00" })}</p>`));
 }
 
-export function pairingPage(page: Page, p: Pairing | null, signedIn: boolean, paired: boolean): Html {
+/** Without a session there are no rules to show: anyone can start a pairing and open its page. */
+export function pairingPage(page: Page, p: Pairing | null, rules: Rules | null, paired: boolean): Html {
   const t = texts[page.lang];
   const q = t.pairing;
   const { actions } = t.manage;
@@ -117,7 +119,7 @@ export function pairingPage(page: Page, p: Pairing | null, signedIn: boolean, pa
   if (p.status === "approved" || p.status === "rejected") {
     const title = p.status === "rejected" ? t.request.rejected : paired ? q.approved : q.removed;
     return focusPage(page, title, tag(paired ? "done" : "closed", html`<h1>${title}</h1>`,
-      html`${paired && undo(q.undo, `/api/devices/${p.id}/remove`, signedIn)}
+      html`${paired && undo(q.undo, `/api/devices/${p.id}/remove`, rules !== null)}
 ${status}
 ${closing(t)}`));
   }
@@ -126,7 +128,7 @@ ${closing(t)}`));
     html`<label class="field">${q.name}<input id="device-name" name="name" value="${p.name}" maxlength="60" autocomplete="off"></label>
 <dl class="facts">${fact("computer", q.system, p.system)}</dl>
 <h2>${q.after}</h2>
-<dl class="lines">${line(actions.branch!, modeChip("auto", t))}${(["default_branch", "tag", "workflow"] as const).map((action) => line(actions[action]!, modeChip("ask", t)))}</dl>
+${rules ? html`<dl class="lines">${(["branch", "default_branch", "workflow", "initial", "tag"] as const).map((action) => line(actions[action]!, modeChip(modeOf(rules, action, ""), t)))}</dl>` : html`<p><a href="/?next=/p/${p.id}">${t.request.signInToSee}</a></p>`}
 <div class="actions" data-needs-passkey>
 <button class="button primary" data-intent="${intent({ kind: "device.pair", pairingId: p.id })}" data-name-from="device-name">${q.approve}</button>
 <button class="button plain" data-post="/api/pairings/${p.id}/reject">${t.request.reject}</button></div>
