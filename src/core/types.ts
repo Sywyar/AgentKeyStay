@@ -37,9 +37,9 @@ export type Env = {
 export type Mode = "auto" | "ask" | "never";
 
 /** Rule keys. */
-export type Action = "branch" | "default_branch" | "temporary" | "initial" | "workflow" | "tag" | "package";
+export type Action = "branch" | "default_branch" | "temporary" | "initial" | "workflow" | "tag" | "package" | "handoff";
 
-export type Permission = "sign" | "push" | "workflow" | "tag" | "package";
+export type Permission = "sign" | "push" | "workflow" | "tag" | "package" | "handoff";
 
 /** One build of an Android app, read from the package itself. */
 export type AppBuild = {
@@ -55,6 +55,7 @@ export type Subject = {
   repository: string; // owner/name
   repositoryId: number;
   private: boolean;
+  /** Empty for a handoff, which belongs to the repository. */
   branch: string;
   defaultBranch: boolean;
   /** Latest commit of the branch on GitHub, null for a new branch or an empty repository. */
@@ -68,7 +69,7 @@ export type Subject = {
   headTitle?: string;
 };
 
-export type RequestType = "git.branch" | "git.initial" | "git.tag" | "android.package";
+export type RequestType = "git.branch" | "git.initial" | "git.tag" | "android.package" | "handoff";
 export type RequestStatus = "pending" | "approved" | "rejected" | "expired";
 
 export type AccessRequest = {
@@ -165,6 +166,22 @@ export type Settings = {
   pausedAt?: number;
   /** Requests from environments that are not paired send notifications too. Off unless the owner wants it. */
   notifyUnpaired?: boolean;
+  /** What the owner chose instead of the defaults. */
+  handoff?: Partial<HandoffLimits>;
+};
+
+/** The handoff of a repository that is used without a name. */
+export const MAIN_HANDOFF = "main";
+
+export type HandoffLimits = {
+  /** How many handoffs one repository can have. */
+  count: number;
+  /** How many versions to keep of each. */
+  versions: number;
+  /** Days without use until a handoff is deleted, 0 for never. */
+  days: number;
+  /** The largest size in KB. */
+  size: number;
 };
 
 export type PushSubscriptionRecord = {
@@ -188,6 +205,8 @@ export type EventKind =
   | "commit.signed"
   | "tag.signed"
   | "package.signed"
+  | "handoff.saved"
+  | "handoff.removed"
   | "token.issued" // detail.access is read, push or workflow
   | "github.connected"
   | "github.disconnected"
@@ -232,6 +251,7 @@ export const DEFAULTS: Record<Action, Mode> = {
   workflow: "ask",
   tag: "ask",
   package: "ask",
+  handoff: "auto",
 };
 
 export const LIMITS = {

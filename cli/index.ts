@@ -5,6 +5,7 @@ import { android } from "./android.ts";
 import { apk } from "./apk.ts";
 import { replaceProgram } from "./connect.ts";
 import { credential } from "./credential.ts";
+import { handoff } from "./handoff.ts";
 import { pair, unpair } from "./pair.ts";
 import { end, request } from "./request.ts";
 import { Problem, ServiceError } from "./service.ts";
@@ -38,13 +39,18 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   pair: (args) => pair(parseArgs({ args, options: { server: value, name: value, global: flag } }).values),
   unpair: (args) => unpair(parseArgs({ args, options: { server: value } }).values),
   async request(args) {
-    const options = { server: value, repo: value, branch: value, hours: value, reason: value, name: value, push: flag, workflow: flag };
+    const options = { server: value, repo: value, branch: value, hours: value, reason: value, name: value, push: flag, workflow: flag, handoff: flag };
     const { positionals, values } = parseArgs({ args, allowPositionals: true, options });
     await request(positionals, values);
   },
   async tag(args) {
     const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { commit: value, reason: value } });
     await tag(positionals, values);
+  },
+  async handoff(args) {
+    // The name of the handoff comes first. "--name" would be easy to mistake for it, so there is none.
+    const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { save: value, version: value, versions: flag, server: value, repo: value, as: value } });
+    await handoff(positionals, values);
   },
   async apk(args) {
     const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { server: value } });

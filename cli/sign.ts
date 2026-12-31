@@ -10,12 +10,13 @@ import { text } from "./text.ts";
 
 type Place = { server: Server; repository: string };
 export type BranchTarget = Place & { type: "git.branch" | "git.initial"; branch: string };
-export type Target = BranchTarget | (Place & { type: "git.tag"; tag: string; commit: string });
+export type Target = BranchTarget | (Place & { type: "git.tag"; tag: string; commit: string }) | (Place & { type: "handoff" });
 
 /** Server, repository, branch or tag, and type. A tag on another commit is another request. */
 export const keyOf = (target: Target) => {
   const { server, repository, type } = target;
-  return [server.url, repository.toLowerCase(), ...(type === "git.tag" ? [target.tag, type, target.commit] : [target.branch, type])];
+  const which = type === "git.tag" ? [target.tag, type, target.commit] : type === "handoff" ? ["", type] : [target.branch, type];
+  return [server.url, repository.toLowerCase(), ...which];
 };
 
 /** What a commit asks for by itself. After "request --push", the push that follows needs access as well. */
@@ -50,14 +51,16 @@ export async function ask(targets: Target[], permissions: string[], reason: stri
  */
 export async function approval(targets: Target[], ticket: Ticket): Promise<Ticket> {
   const { server, type } = targets[0]!;
+  const again = type === "git.tag" || type === "handoff" ? text.again : text.sign.again;
   const path = "/v1/requests/" + ticket.id;
   let { status } = await call(server.url, path, ticket.token);
   const needed = targets.map((target) => target.type === "git.tag"
     ? text.tag.needed(target.tag, target.commit.slice(0, 7), target.repository)
+    : target.type === "handoff" ? text.handoff.needed(target.repository)
     : text.sign.needed(target.branch, target.repository, ticket.permissions.includes("push")));
   const link = `${needed.join("\n")}\n${text.link(ticket.url, ticket.code)}`;
   if (status === "pending") {
-    if (!process.stdout.isTTY) throw new Problem(link + (type === "git.tag" ? text.tag.again : text.sign.again));
+    if (!process.stdout.isTTY) throw new Problem(link + again);
     process.stdout.write(`AgentKeyStay: ${link}${text.waiting}\n`);
     status = await decision(server.url, path, ticket.token);
   }
@@ -71,7 +74,7 @@ export async function approval(targets: Target[], ticket: Ticket): Promise<Ticke
 }
 
 /** Uses the grant for this target if there is one that allows enough, and asks for one otherwise. */
-export async function withGrant<T>(target: Target, permissions: string[], reason: string, use: (ticket: Ticket) => Promise<T>): Promise<T> {
+export async function withGrant<T>(target: Target, permissions: string[], reason: string, use: (ticket: Ticket) => Promise<T>, duration?: number): Promise<T> {
   let ticket = loadTicket(keyOf(target));
   if (ticket && permissions.every((one) => ticket!.permissions?.includes(one)))
     try {
@@ -80,8 +83,8 @@ export async function withGrant<T>(target: Target, permissions: string[], reason
       if (!(error instanceof ServiceError) || !(over.has(error.code) || error.code === "grant_used")) throw error;
       dropTicket(keyOf(target));
     }
-  if (target.type !== "git.tag") permissions = [...new Set([...usual(), ...permissions])];
-  ticket = await ask([target], permissions, reason);
+  if (target.type === "git.branch" || target.type === "git.initial") permissions = [...new Set([...usual(), ...permissions])];
+  ticket = await ask([target], permissions, reason, duration);
   return use(ticket.waiting ? await approval([target], ticket) : ticket);
 }
 

@@ -1,6 +1,6 @@
 // The owner's private GitHub App: creating it, keeping its key and showing what it can reach.
-import { canonical, decode, encode, equal, now, random, utf8 } from "../core/encoding.ts";
-import { commit, event, keyed, open, read, Refused, remove, retry, siteOrigin, store } from "../core/index.ts";
+import { encode, equal, now, random } from "../core/encoding.ts";
+import { commit, event, keyed, lock, open, read, Refused, remove, retry, siteOrigin, store, unlock, vaultKey } from "../core/index.ts";
 import type { Change, Env } from "../core/types.ts";
 import { appToken, github, importAppKey, type Reply } from "./github.ts";
 import { signer } from "./signer.ts";
@@ -18,15 +18,8 @@ type Connection = {
   createdAt: number;
 };
 
-async function vault(env: Env): Promise<CryptoKey> {
-  const raw = decode(env.VAULT_KEY);
-  if (raw?.length !== 32) throw new Refused(503, "not_configured");
-  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
-}
-
 // Ties the encrypted key to the app it belongs to.
-const cipher = (iv: Uint8Array, { appId, clientId, slug, owner }: Omit<Connection, "iv" | "key">) =>
-  ({ name: "AES-GCM", iv, additionalData: utf8(canonical(["agentkeystay/github/v1", appId, clientId, slug, owner.id])) });
+const about = ({ appId, clientId, slug, owner }: Omit<Connection, "iv" | "key">) => ["agentkeystay/github/v1", appId, clientId, slug, owner.id];
 
 export const isConnected = async (env: Env): Promise<boolean> => (await read(env, "connection", "main")) !== null;
 
@@ -40,10 +33,9 @@ export async function loadApp(env: Env): Promise<{ app: Connection; token: strin
   if (!connection) throw new Refused(503, "github_not_connected");
   const app = connection.value;
   if (recent?.connection === connection.mac && recent.expiresAt > now() + 60) return { app, token: recent.token };
-  const key = await vault(env);
-  const pem = await crypto.subtle.decrypt(cipher(decode(app.iv)!, app), key, decode(app.key)!).catch(() => null);
+  const pem = await unlock(env, about(app), { iv: app.iv, body: app.key });
   if (!pem) throw new Refused(503, "github_not_connected"); // VAULT_KEY was replaced.
-  recent = { connection: connection.mac, ...(await appToken(app.clientId, new TextDecoder().decode(pem))) };
+  recent = { connection: connection.mac, ...(await appToken(app.clientId, pem)) };
   return { app, token: recent.token };
 }
 
@@ -90,14 +82,13 @@ export const connect: Change = {
     if (!/^[\w-]{8,200}$/.test(code!)) throw new Refused(400, "invalid_code");
     const found = await open<Connection>(env, "connection", "main");
     if (found && "value" in found) throw new Refused(409, "already_connected");
-    const key = await vault(env);
+    await vaultKey(env); // The code works only once, so what is needed later has to be there.
     return {
       content: null,
       async apply() {
         const { app, pem } = await fetchApp(code!);
-        const iv = random(12);
-        const sealed = new Uint8Array(await crypto.subtle.encrypt(cipher(iv, app), key, utf8(pem)));
-        const value: Connection = { ...app, iv: encode(iv), key: encode(sealed) };
+        const { iv, body } = await lock(env, about(app), pem);
+        const value: Connection = { ...app, iv, key: body };
         const done = await commit(env, [store(env, "connection", "main", found, value), event(env, "github.connected", { name: app.owner.login })]);
         if (!done) throw new Refused(409, "already_connected");
       },

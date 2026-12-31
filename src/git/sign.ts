@@ -1,5 +1,5 @@
 import { concat, digest, encode, now, sha256 } from "../core/encoding.ts";
-import { authenticateGrant, find, insert, read, recordSignature, recordToken, Refused, retry, subjectsOf, type Sealed } from "../core/index.ts";
+import { authenticateGrant, find, insert, isIn, read, recordSignature, recordUse, Refused, retry, subjectsOf, type Sealed } from "../core/index.ts";
 import { LIMITS, type Env, type Grant, type Subject } from "../core/types.ts";
 import { objectId, readCommit, tagObject, withSignature } from "./object.ts";
 import { branchWith, close, openRepository, readFacts, rest, withRepository, type Access, type Repository } from "./repository.ts";
@@ -16,9 +16,6 @@ async function signBytes({ privateKey, publicKey }: Signer, bytes: Uint8Array): 
   if (!signature) throw new Refused(503, "not_configured");
   return signature;
 }
-
-/** The client says where it is working. This stops a mix-up, not a client that lies. */
-const isIn = (subject: Subject, repository: unknown) => typeof repository === "string" && repository.toLowerCase() === subject.repository.toLowerCase();
 
 /** The new commit must continue the history of this repository. */
 async function requireParent(env: Env, grant: Grant, subject: Subject, parents: string[]): Promise<void> {
@@ -73,7 +70,7 @@ export async function issueToken(env: Env, token: string | null, input: Record<s
   const repository = await openRepository(env, subject.repository, access, subject.repositoryId);
   try {
     // The grant could have ended while GitHub was answering.
-    await retry(async () => (await recordToken(env, await authenticateGrant(env, token), { access, repository: subject.repository, branch: subject.branch })) || null);
+    await retry(async () => (await recordUse(env, await authenticateGrant(env, token), "token.issued", { access, repository: subject.repository, branch: subject.branch })) || null);
   } catch (error) {
     await close(repository);
     throw error;

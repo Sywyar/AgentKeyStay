@@ -50,12 +50,29 @@ Every commit must be signed. If signing or verification fails, stop and find the
 - Give the pull request a title in the same form as a commit. It says what the pull request achieves as a whole.
 - Keep each pull request to one topic and explain why the change is needed.
 - Add tests. For security checks, include a test showing that the invalid case is refused.
-- Update the documents that the change affects, and the [changelog](CHANGELOG.md) if users will notice it. User documents exist in English and Chinese. If you can write only one, say so and a maintainer will help with the other.
+- Update the documents that the change affects, as listed [below](#documents-to-keep-up-to-date).
 - Report only checks that you ran. Leave the others open and say why.
 - A change to the database is a new file in `migrations/`. The previous release has to keep working with it, because an upgrade changes the database first. Never edit a file that was released.
 - Never include real tokens, keys, database IDs or private repository names, even in tests.
 
 Rebase your branch on the latest `master` before review, and do not merge `master` into it. Maintainers merge with a merge commit titled `chore(merge): 合并<主题>分支`.
+
+## Documents to keep up to date
+
+A change is finished when these say the same as the code:
+
+| When you change | Update |
+| --- | --- |
+| Anything that users will notice | [CHANGELOG.md](CHANGELOG.md) |
+| A command or an option | The help in `cli/text.ts`, and [Usage](docs/usage.md) with its list of commands and the text for agents |
+| A rule, a default or a limit | [Usage](docs/usage.md), and the table in the [README](README.md) |
+| What is protected, trusted or stored | [Security model](docs/security.md) |
+| A type of request, a table, a format or a folder | [Architecture](docs/architecture.md) |
+| Installation, upgrade or removal | [Getting started](docs/getting-started.md) |
+| Colours, layout or words in the interface | [Design guide](docs/design.md), and the samples in `scripts/samples.ts` |
+| Commits, tests or the way we work | This file |
+
+The README, everything in `docs/` and all interface text exist in English and Chinese, and both change together. If you can write only one, say so and a maintainer will help with the other.
 
 ## Build and test
 

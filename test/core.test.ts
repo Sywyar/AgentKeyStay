@@ -49,7 +49,7 @@ test("every action can have every mode, and anything else means asking", () => {
   assert.deepEqual((["branch", "tag", "workflow", "default_branch"] as const).map(own), ["ask", "never", "never", "ask"]);
   for (const id of ["constructor", "__proto__"]) assert.equal(modeOf(rules({}), "branch", id), "auto");
   for (const action of Object.keys(DEFAULTS) as Action[]) {
-    assert.equal(modeOf(rules({}), action, 1), action === "branch" ? "auto" : "ask");
+    assert.equal(modeOf(rules({}), action, 1), action === "branch" || action === "handoff" ? "auto" : "ask");
     for (const mode of ["auto", "ask", "never"] as const) assert.equal(modeOf(rules({ [action]: mode }), action, 1), mode);
     assert.equal(modeOf(rules({ [action]: "anything" as never }), action, 1), "ask");
     assert.equal(restrict(action, true), action);

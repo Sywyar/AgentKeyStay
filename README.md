@@ -12,6 +12,7 @@ AgentKeyStay signs Git commits and tags for your coding agents. The private key 
 - **You decide what is automatic.** Set rules for all repositories or for some of them, and approve the rest with Windows Hello, Touch ID, Face ID, your phone or a security key.
 - **It works wherever the agent runs,** on your computer or in a cloud sandbox.
 - **Git stays Git.** Agents run `git commit` as usual.
+- **Work can change hands.** An agent leaves its progress for the next one, even in another tool or on another computer.
 - **You host it.** One small service in your own account. The authors of this project never see your data.
 
 ## Why not just give the agent a key?
@@ -50,7 +51,7 @@ Approval is a web page, so there is no app to install. It shows what the agent w
 
 | Situation | Default |
 | --- | --- |
-| A computer you have paired, working on an ordinary branch | Automatic, recorded in the log |
+| A computer you have paired, working on an ordinary branch or using a handoff | Automatic, recorded in the log |
 | The default branch, or a temporary cloud environment | Once per task, then any number of commits |
 | Version tags, Android packages, workflow changes, the first commit of an empty repository | Every time |
 
@@ -92,6 +93,7 @@ The [security model](docs/security.md) explains each of these.
 | --- | --- |
 | Signatures | SSH signatures with an Ed25519 key, for commits and annotated tags |
 | Android | Packages of one app, built by GitHub Actions and signed with your RSA key, for Android 9 and later |
+| Handoffs | A main one for each repository and one for each task that needs it, encrypted, with their earlier versions |
 | Repositories | GitHub repositories owned by your personal account |
 | Owners | One person per deployment |
 | Browsers | Current Chrome, Edge, Firefox and Safari |
@@ -101,7 +103,7 @@ The [security model](docs/security.md) explains each of these.
 | Document | Contents |
 | --- | --- |
 | [Getting started](docs/getting-started.md) | Requirements, setup, updating and removal |
-| [Usage](docs/usage.md) | Pairing, daily work, approvals, Android packages, notifications and troubleshooting |
+| [Usage](docs/usage.md) | Pairing, daily work, approvals, handoffs, Android packages, notifications, all commands, instructions for your agents, upkeep and troubleshooting |
 | [Security model](docs/security.md) | What is protected, what is not, and what to do when something goes wrong |
 | [Architecture](docs/architecture.md) | Components, request flow, stored data and open questions |
 | [Design guide](docs/design.md) | Positioning, colours, wording and page rules |

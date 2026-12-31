@@ -7,12 +7,15 @@ import { cleanup } from "./core/cleanup.ts";
 import { siteOrigin } from "./core/passkeys.ts";
 import { loadRules } from "./core/rules.ts";
 import { loadSettings, switchedOff } from "./core/settings.ts";
-import type { Env, Language } from "./core/types.ts";
+import { MAIN_HANDOFF, type Env, type Language } from "./core/types.ts";
+import { handoff } from "./handoff/index.ts";
+import { listHandoffs, showHandoff, tidy } from "./handoff/store.ts";
 import { isConnected, listRepositories, loadGitHub } from "./git/connection.ts";
 import { git } from "./git/index.ts";
 import { createNotifier, vapidPublicKey } from "./push/index.ts";
 import { manifest, messagePage, pairingPage, requestPage, setupPage, signInPage } from "./web/focus.ts";
 import { finishGitHubPage, githubPage } from "./web/github.ts";
+import { handoffPage, handoffsPage } from "./web/handoff.ts";
 import type { Html } from "./web/html.ts";
 import { computersPage, logPage, overviewPage, repositoriesPage, rulesPage, settingsPage } from "./web/manage.ts";
 import { language, texts } from "./web/text.ts";
@@ -89,16 +92,22 @@ async function show(req: Request, env: Env, url: URL, lang: Language): Promise<R
   }
   const section = /^\/manage(?:\/([a-z]+))?$/.exec(path);
   const name = section && (section[1] ?? "");
-  if (name === null || !(name === "github" || name === "repositories" || Object.hasOwn(managePages, name))) return notFound();
+  if (name === null || !(name === "github" || name === "repositories" || name === "handoff" || Object.hasOwn(managePages, name))) return notFound();
   if (!session) return redirect("/?next=" + path);
   if (name === "github") return page(githubPage(at, await loadGitHub(env)), 200, toGitHub);
+  if (name === "handoff") {
+    const [id, version] = ["r", "v"].map((key) => /^\d{1,15}$/.exec(url.searchParams.get(key) ?? "")?.[0]);
+    if (!id) return page(handoffsPage(at, await listHandoffs(env)));
+    const found = await showHandoff(env, Number(id), url.searchParams.get("n") ?? MAIN_HANDOFF, version ? Number(version) : undefined);
+    return found ? page(handoffPage(at, found)) : redirect("/manage/handoff");
+  }
   const [dashboard, key, github] = await Promise.all([loadDashboard(env), vapidPublicKey(env), isConnected(env)]);
   const context = { ...at, now: Math.floor(Date.now() / 1000), off: switchedOff(env), pushKey: !!key, github, origin: siteOrigin(env), android: androidApp(env) };
   if (name === "repositories") return page(repositoriesPage(context, dashboard, github ? await listRepositories(env) : [], (url.searchParams.get("r") ?? "").split(".")));
   return page(managePages[name as keyof typeof managePages](context, dashboard));
 }
 
-const api = createApi(git, android);
+const api = createApi(git, android, handoff);
 
 export const app = {
   async fetch(req, env, ctx) {
@@ -129,5 +138,6 @@ export const app = {
   },
   async scheduled(_event, env) {
     await cleanup(env);
+    await tidy(env);
   },
 } satisfies ExportedHandler<Env>;

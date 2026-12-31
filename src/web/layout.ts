@@ -51,7 +51,7 @@ export function focusPage(page: Page, title: string, body: Html): Html {
 }
 
 export type Section = keyof Text["manage"]["nav"];
-const sections: Section[] = ["overview", "computers", "rules", "log", "settings"];
+const sections: Section[] = ["overview", "handoff", "computers", "rules", "log", "settings"];
 
 export function managePage(page: Page, current: Section, body: Html, title?: string): Html {
   const t = texts[page.lang];
@@ -78,6 +78,12 @@ export const time = (at: number) => {
   const iso = new Date(at * 1000).toISOString();
   return html`<time datetime="${iso}">${iso.slice(0, 16).replace("T", " ")} UTC</time>`;
 };
+
+/** A button that asks first, then posts. The question says what will happen. Only for changes that reduce access or delete something. */
+export const askButton = (label: string, url: string, question: string, kind = "plain", body?: object, next?: string) =>
+  html`<button class="button ${kind}" data-post="${url}" data-ask="${question}"${body && html` data-body="${JSON.stringify(body)}"`}${next && html` data-go="${next}"`}>${label}</button>`;
+
+export const messageSlot = (text: string) => html`<p class="slot">${text}</p>`;
 
 /** Where the script reports progress and problems. */
 export const status = html`<p class="status" role="status" aria-live="polite"></p>`;

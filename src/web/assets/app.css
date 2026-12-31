@@ -69,6 +69,7 @@ h1 { font-size: 26px; line-height: 1.25; font-weight: 700; text-wrap: balance; }
 h2 { font-size: 16px; line-height: 1.4; font-weight: 650; }
 a { color: var(--link); text-underline-offset: 3px; }
 code, .mono { font-family: var(--mono); font-size: 0.95em; }
+.option { white-space: nowrap; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
 main:focus { outline: none; }
@@ -195,6 +196,7 @@ input:not([type="radio"], [type="checkbox"]) {
   display: block; width: 100%; margin-top: 6px; font: 16px/1.4 var(--sans); color: var(--ink); background: var(--ground);
   border: 1.5px solid var(--edge); border-radius: 10px; min-height: 48px; padding: 10px 14px;
 }
+select { font: 600 16px/1.4 var(--sans); color: var(--ink); background-color: var(--ground); border: 1.5px solid var(--edge); border-radius: 10px; min-height: 44px; padding: 8px 12px; cursor: pointer; }
 .swap { margin-top: 22px; }
 .swap h2 { margin: 0 0 6px; }
 .panel > .swap { margin: 0; padding: 14px 18px 18px; border-top: 1px solid var(--line); }
@@ -239,6 +241,14 @@ label.row { cursor: pointer; }
 .tiles .todo { overflow: hidden; }
 .places { border-bottom: 1px solid var(--line); }
 .places > li { padding-inline: 0; }
+
+/* A handoff: the note itself, then its earlier versions. */
+.back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--soft); text-decoration: none; }
+.back::before { content: ""; width: 9px; height: 9px; border: solid currentColor; border-width: 0 0 2px 2px; transform: rotate(45deg); }
+.back:hover { color: var(--ink); text-decoration: underline; }
+.back + h1 + .name { margin-top: 8px; }
+.note pre { padding: 20px 18px 24px; border-top: 1px solid var(--line); font: 16px/1.7 var(--sans); white-space: pre-wrap; tab-size: 4; }
+.note .alert { margin: 0 18px 18px; }
 
 /* The rack: a rail with one hook for each live grant. */
 .hooks { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 30px 20px; margin-top: 12px; padding-top: 30px; border-top: 6px solid var(--ink); }

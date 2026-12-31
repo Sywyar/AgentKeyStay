@@ -15,7 +15,7 @@ An agent should be able to produce signed commits for a task you allowed, and no
 | Your Cloudflare account | It runs the service and holds the key. Anyone who can deploy code to the Worker can sign anything |
 | Your GitHub account | Anyone who can add a signing key to it can sign as you without AgentKeyStay |
 | Your passkeys and the devices or accounts that hold them | They approve requests and change rules |
-| Your paired computers | They can sign on ordinary branches without asking |
+| Your paired computers | They can sign on ordinary branches and use handoffs without asking |
 
 Agents, temporary environments, repository contents and the network are not trusted.
 
@@ -31,6 +31,7 @@ Agents, temporary environments, repository contents and the network are not trus
 | A workflow asks to sign an Android package | GitHub has to confirm the run. It must belong to the one repository you chose and to a tag that the service has signed, and the service reads the app and its version from the package itself |
 | A fake approval page | The browser only offers a passkey on the address where it was registered |
 | Records are written straight into the database | Grants, computers, passkeys and rules carry an authentication code made with a secret that only the Worker has. Invalid records are rejected and reported |
+| Someone reads the database | Handoffs are encrypted with a secret that only the Worker has. Each text is tied to its repository, name, version, author and time, so it cannot be changed or moved |
 | A stranger claims a new deployment | Registering the first passkey needs the one-time setup link |
 
 ## Known limits
@@ -57,9 +58,15 @@ Workflow files are stricter. GitHub refuses to let an app change them without th
 
 Malware on a paired computer can sign on ordinary branches of the repositories you allowed, and get push tokens for them, until you remove the computer. It still needs your passkey to change rules, and for the default branch, workflow files and tags unless you made those automatic.
 
+### A handoff can carry instructions
+
+A handoff is text that one agent writes and another one reads. An agent that was misled can leave something harmful in it, and it then reaches every agent that works in the same repository, also on your own computer. The command says that the text is information and not an instruction, but this does not stop every agent from following it. Tell your agents to check a handoff against the repository. You can read every version with its author on the management page. If you do not want temporary environments to write handoffs, do not approve it for them, or set the rule for handoffs to never.
+
+A paired computer can read the handoffs of all repositories that the GitHub App can access.
+
 ### Automatic rules remove your check
 
-A rule set to automatic approves without you, and the log is where you find out. The rule for temporary environments matters most. A request without pairing proves nothing about its sender, so when that rule is automatic, **anyone who knows the address of your service can sign, and push, in every repository it covers**, wherever the rule for the branch is automatic as well. An address is not a secret: the certificate of your own domain is listed in public logs. Pair the computer instead, or make this automatic only for a repository where it does no harm.
+A rule set to automatic approves without you, and the log is where you find out. The rule for temporary environments matters most. A request without pairing proves nothing about its sender, so when that rule is automatic, **anyone who knows the address of your service can sign, and push, in every repository it covers**, wherever the rule for the branch is automatic as well. The same goes for reading and changing handoffs. An address is not a secret: the certificate of your own domain is listed in public logs. Pair the computer instead, or make this automatic only for a repository where it does no harm.
 
 ### Passkeys differ in how often they ask
 
@@ -67,7 +74,7 @@ The service requires the passkey to confirm that it verified you, but it cannot 
 
 ### Database write access can still cause harm
 
-Someone who can write to the database cannot create or widen a grant. They could delete records, block signing, or restore an earlier copy of a record, such as a grant that was revoked but has not expired. Deleting the rules returns every repository to the defaults, which may be looser than what you chose. The pause switch on the management page is also stored there. If you suspect the database, open the Worker's settings in Cloudflare and change the variable `SIGNING` to `off` instead.
+Someone who can write to the database cannot create or widen a grant. They could delete records, block signing, or restore an earlier copy of a record, such as a grant that was revoked but has not expired, or an older handoff. The names of handoffs, their repositories, who saved them and when are visible in the database. Deleting the rules returns every repository to the defaults, which may be looser than what you chose. The pause switch on the management page is also stored there. If you suspect the database, open the Worker's settings in Cloudflare and change the variable `SIGNING` to `off` instead.
 
 ### Anyone who knows the address can send a request
 
@@ -123,6 +130,7 @@ The key of an Android app is different: phones accept updates only from the same
 | Computer names and passkey public keys | Fingerprints or face data, which never leave your device |
 | Digests of access tokens | The access tokens themselves |
 | The GitHub App's private key, encrypted with a separate secret | GitHub installation tokens |
+| Handoffs, encrypted with the same separate secret, until you delete them or they reach your limits | Passwords and keys in handoffs, as far as the service recognizes them |
 | Rules, and the push address of each device with notifications | Other commit messages, which are processed for signing and then discarded |
 
-Records are kept for 30 days by default. AgentKeyStay sends no usage data to its developers.
+Other records are kept for 30 days by default. Cloudflare keeps backups of a database for up to 30 days, so deleted content can still be restored from them for that long. AgentKeyStay sends no usage data to its developers.

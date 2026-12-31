@@ -123,7 +123,7 @@ test("every rule offers every mode, and the sensitive ones say what automatic me
     const forms = [...s[name]!().matchAll(/<fieldset class="rule" data-action="(\w+)"[^]*?<\/fieldset>/g)];
     for (const [form] of forms) assert.deepEqual([...form.matchAll(/ value="(\w+)"( checked)?>/g)].map(([, mode]) => mode), ["auto", "ask", "never"]);
     assert.deepEqual(forms.map(([form, action]) => [action, /risk">([^<]+)/.exec(form)?.[1] ?? null]), [["branch", null], ["default_branch", null],
-      ["temporary", "Open to anyone"], ["workflow", "Can reach secrets"], ["initial", "No history to check"], ["tag", "Can start releases"]]);
+      ["temporary", "Open to anyone"], ["workflow", "Can reach secrets"], ["initial", "No history to check"], ["tag", "Can start releases"], ["handoff", null]]);
   }
   // In the list of repositories with rules of their own, only what is automatic has the label.
   const own = /Own rules[^]*/.exec(s["rules-open"]!())![0];
@@ -134,7 +134,7 @@ test("every rule offers every mode, and the sensitive ones say what automatic me
 test("the pairing page shows the rules that apply, and only to the owner", () => {
   const s = samples("en");
   const modes = (body: string) => [...body.matchAll(/class="mode (\w+)"/g)].map(([, mode]) => mode);
-  assert.deepEqual(modes(s.pairing!()), ["auto", "ask", "ask", "ask", "ask"]);
+  assert.deepEqual(modes(s.pairing!()), ["auto", "ask", "ask", "ask", "ask", "auto"]);
   assert.deepEqual(modes(s["pairing-signed-out"]!()), []);
   assert.match(s["pairing-signed-out"]!(), /<a href="\/\?next=\/p\/[^"]+">Sign in to see it/);
 });

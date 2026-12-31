@@ -41,7 +41,7 @@ const branch: RequestKind = {
   type: "git.branch",
   async resolve(input, env) {
     const targets = readTargets(input);
-    const permissions = readPermissions(input.permissions, ["sign", "push", "workflow"]);
+    const permissions = readPermissions(input.permissions, ["sign", "push", "workflow", "handoff"]);
     const shared = openInstallation(env, targets[0]!.repository);
     const read = targets.map(({ repository: asked, branch: name }) => withRepository(env, asked, "read", undefined, async (repository): Promise<Subject> => {
       if (permissions.includes("workflow") && !repository.workflows) throw new Refused(403, "workflow_not_enabled");
@@ -69,7 +69,7 @@ const initial: RequestKind = {
   type: "git.initial",
   async resolve(input, env) {
     const name = readName(input.branch);
-    const permissions = readPermissions(input.permissions, ["sign", "push"]);
+    const permissions = readPermissions(input.permissions, ["sign", "push", "handoff"]);
     if (!permissions.includes("sign")) throw new Refused(400, "invalid_permissions");
     return withRepository(env, input.repository, "read", undefined, async (repository) => {
       const facts = await readFacts(repository, {});

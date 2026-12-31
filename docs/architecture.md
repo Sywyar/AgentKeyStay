@@ -23,7 +23,7 @@ flowchart LR
 | --- | --- |
 | Worker | Checks requests, applies rules, signs, and serves the approval and management pages |
 | Signing key | An Ed25519 key bound to the Worker as a non-extractable `CryptoKey`. The key of an Android app is kept the same way |
-| D1 database | Requests, grants, rules, paired computers, passkeys, push subscriptions and the log |
+| D1 database | Requests, grants, rules, paired computers, passkeys, push subscriptions, encrypted handoffs and the log |
 | Git helper | Part of the command line, connected through Git's `gpg.ssh.program` setting. Sends a commit to be signed and verifies the signature it gets back |
 | GitHub App | Lets the Worker read repositories and issue short-lived push tokens |
 
@@ -55,10 +55,11 @@ Types:
 
 | Type | Allows |
 | --- | --- |
-| `git.branch` | Signing on one branch, with optional push and workflow access. One request can name a branch in each of up to 10 repositories |
+| `git.branch` | Signing on one branch, with optional access to push, workflows and handoffs. One request can name a branch in each of up to 10 repositories |
 | `git.initial` | One commit without a parent in an empty repository |
 | `git.tag` | One signed tag on one commit that is already on GitHub |
 | `android.package` | One signature for one Android package |
+| `handoff` | Reading and saving all handoffs of one repository |
 
 ## Integrity of stored records
 
@@ -117,6 +118,14 @@ Android signs a digest that is made from the digests of every megabyte of the fi
 
 After the approval, the Worker builds the data to sign from the stored digest and its own certificate, and returns only the signature. The client checks it and puts it into the file as APK Signature Scheme v3. The entries of the file do not change.
 
+## Handoffs
+
+Each version is a row of its own, with the ID of the repository on GitHub, a name and a version number as its key. A renamed repository therefore keeps its handoffs. The main one has the name `main`. The text is encrypted with AES-GCM and the Worker secret that also protects the key of the GitHub App. Repository, name, version, author and time are part of the encryption, so a row that was changed or moved does not open.
+
+The client sends the number of the version that it has read last. The Worker refuses to save if there is a newer one. If two agents save at the same time, both get the same number, and the database accepts only one of them. Saving the same text again changes nothing, so a call can be repeated when its answer was lost.
+
+The client keeps the number of the last version it has read of each handoff inside the `.git` folder, separately for each worktree. Old versions are removed when a new one is saved and once a day.
+
 ## Layout
 
 | Path | Contents |
@@ -128,10 +137,11 @@ After the approval, the Worker builds the data to sign from the stored digest an
 | `src/web/` | Approval, management and setup pages |
 | `src/git/` | Git request types, commit and tag formats, GitHub App |
 | `src/android/` | Android packages: format, manifest and the identity of a workflow run |
-| `cli/` | The program that Git starts to sign and to push, and the commands `setup`, `upgrade`, `android`, `pair`, `unpair`, `request`, `tag`, `apk` and `end` |
+| `src/handoff/` | Handoffs: versions, encryption and limits |
+| `cli/` | The program that Git starts to sign and to push, and the commands `setup`, `upgrade`, `android`, `pair`, `unpair`, `request`, `tag`, `handoff`, `apk` and `end` |
 | `migrations/` | Database changes |
 
-`src/core/` must not depend on `src/git/` or `src/android/`. A test enforces this.
+`src/core/` must not depend on `src/git/`, `src/android/` or `src/handoff/`. A test enforces this.
 
 ## Open questions
 

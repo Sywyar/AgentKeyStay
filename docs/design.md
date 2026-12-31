@@ -101,6 +101,7 @@ Use one word for one thing:
 | Pause | 暂停 | Stop all signing |
 | Paired computer | 已配对的电脑 | A computer you trust for ordinary branches |
 | Temporary environment | 临时环境 | A place that is not paired, such as a cloud sandbox |
+| Handoff | 交接 | The text in which one agent leaves its progress for the next |
 
 Write both languages from the meaning. Do not translate word for word.
 

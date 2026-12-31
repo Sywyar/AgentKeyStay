@@ -11,7 +11,7 @@ import { approval, ask, keyOf, over, usual, type BranchTarget } from "./sign.ts"
 import { dropTicket, loadServer, loadTicket, loadTickets, type Server, type Ticket } from "./store.ts";
 import { text } from "./text.ts";
 
-type Options = { server?: string; repo?: string; branch?: string; hours?: string; reason?: string; name?: string; push?: boolean; workflow?: boolean };
+type Options = { server?: string; repo?: string; branch?: string; hours?: string; reason?: string; name?: string; push?: boolean; workflow?: boolean; handoff?: boolean };
 
 /** The seconds left for each target that has a grant which allows enough. */
 async function secondsLeft(targets: BranchTarget[], permissions: string[]): Promise<Map<BranchTarget, number>> {
@@ -60,7 +60,7 @@ export async function request(names: string[], options: Options): Promise<void> 
 
   // Changing workflow files is of no use without pushing them.
   const push = !!(options.push || options.workflow);
-  const permissions = ["sign", ...(push ? ["push"] : []), ...(options.workflow ? ["workflow"] : [])];
+  const permissions = ["sign", ...(push ? ["push"] : []), ...(options.workflow ? ["workflow"] : []), ...(options.handoff ? ["handoff"] : [])];
   const known = loadServer(url);
   const server: Server = known ?? { url, token: null, client: options.name ?? hostname(), name: "", email: "", publicKey: "" };
   const targets = new Map<string, BranchTarget>();

@@ -65,9 +65,10 @@ export const restrict = (action: Action, paired: boolean): Action =>
  * Every rule that a request falls under. A workflow change or a temporary environment does not get
  * around what the owner chose for the branch itself.
  */
-export function covering(action: Action, subject: Pick<Subject, "defaultBranch">, paired: boolean): Action[] {
+export function covering(action: Action, subject: Pick<Subject, "defaultBranch" | "permissions">, paired: boolean): Action[] {
   const actions = new Set<Action>([action]);
   if (!paired) actions.add("temporary");
+  if (subject.permissions.includes("handoff")) actions.add("handoff");
   if (action === "workflow" || action === "temporary") actions.add(subject.defaultBranch ? "default_branch" : "branch");
   return [...actions];
 }

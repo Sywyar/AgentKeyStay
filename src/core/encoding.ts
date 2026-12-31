@@ -15,7 +15,13 @@ export function concat(...parts: Uint8Array[]): Bytes {
   return all;
 }
 
-export function encode(bytes: Uint8Array): string {
+// Part of the Workers runtime and much faster for long content. Node 24 and TypeScript's library do not have it yet.
+type Base64 = { alphabet: "base64url"; omitPadding: true };
+const base64url: Base64 = { alphabet: "base64url", omitPadding: true };
+const { fromBase64 } = Uint8Array as { fromBase64?(text: string, options: Base64): Bytes };
+
+export function encode(bytes: Uint8Array & { toBase64?(options: Base64): string }): string {
+  if (bytes.toBase64) return bytes.toBase64(base64url);
   let text = "";
   for (const byte of bytes) text += String.fromCharCode(byte);
   return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -24,7 +30,7 @@ export function encode(bytes: Uint8Array): string {
 /** Strict base64url: no padding, no other characters, one spelling per value. */
 export function decode(text: unknown): Bytes | null {
   if (typeof text !== "string" || !/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) return null;
-  const bytes = Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const bytes = fromBase64?.(text, base64url) ?? Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   return encode(bytes) === text ? bytes : null;
 }
 

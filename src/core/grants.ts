@@ -4,10 +4,13 @@ import { event, listed } from "./events.ts";
 import { statusOf } from "./pairings.ts";
 import { commit, find, list, read, retry, unchanged, update, type Sealed, type Statements } from "./records.ts";
 import { requireSigning } from "./settings.ts";
-import type { AccessRequest, Device, Env, EventKind, Grant } from "./types.ts";
+import type { AccessRequest, Device, Env, EventKind, Grant, Subject } from "./types.ts";
 
 /** Everything that a request or grant is for. */
 export const subjectsOf = ({ subject, others = [] }: Pick<Grant, "subject" | "others">) => [subject, ...others];
+
+/** The client says where it is working. This stops a mix-up, not a client that lies. */
+export const isIn = (subject: Subject, repository: unknown) => typeof repository === "string" && repository.toLowerCase() === subject.repository.toLowerCase();
 
 /** The facts about a request or grant that the log shows. */
 export function summary(one: Pick<Grant, "subject" | "others" | "client">) {
@@ -62,9 +65,9 @@ export const recordSignature = (
   env: Env, grant: Sealed<Grant>, kind: "commit.signed" | "tag.signed" | "package.signed", detail: Detail, changes: (Statements | Promise<Statements>)[] = [],
 ): Promise<boolean> => use(env, grant, kind, detail, [update(env, grant, { ...grant.value, signed: grant.value.signed + 1 }), ...changes]);
 
-/** Logs that a push token was handed out. The same rules as for `recordSignature` apply. */
-export const recordToken = (env: Env, grant: Sealed<Grant>, detail: Detail): Promise<boolean> =>
-  use(env, grant, "token.issued", detail, [unchanged(env, grant)]);
+/** Logs what a grant was used for besides signing. The same rules as for `recordSignature` apply. */
+export const recordUse = (env: Env, grant: Sealed<Grant>, kind: "token.issued" | "handoff.saved", detail: Detail, changes: Statements = []): Promise<boolean> =>
+  use(env, grant, kind, detail, [unchanged(env, grant), changes]);
 
 const end = async (env: Env, grant: Sealed<Grant>, kind: "grant.ended" | "grant.revoked") =>
   grant.value.endedAt !== undefined ||

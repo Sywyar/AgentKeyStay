@@ -101,6 +101,7 @@
 | 暂停 | Pause | 停止全部签名 |
 | 已配对的电脑 | Paired computer | 你信任它在普通分支上签名的电脑 |
 | 临时环境 | Temporary environment | 没有配对的地方，例如云端沙箱 |
+| 交接 | Handoff | 一个 Agent 留给下一个 Agent 的进度文本 |
 
 两种语言都按意思来写，不要逐字翻译。
 

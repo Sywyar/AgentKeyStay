@@ -175,7 +175,7 @@ const nameFor = (button) => {
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (!button) return;
-  const { intent, post: url, done } = button.dataset;
+  const { intent, post: url, body, done } = button.dataset;
   if (intent) {
     if (!(await ask(button))) return;
     const name = nameFor(button);
@@ -187,7 +187,7 @@ document.addEventListener("click", async (event) => {
     if (!(await ask(button))) return;
     run(button, text.sending, async () => {
       if ("signIn" in button.dataset) await confirm({ kind: "sign_in" });
-      await post(url);
+      await post(url, body && JSON.parse(body));
       return done;
     });
   } else if ("setup" in button.dataset) {
@@ -211,17 +211,22 @@ document.addEventListener("click", async (event) => {
   }
 });
 
+// Switches and lists are saved at once. After a failure they show what is still in place.
+const saved = new Map($$("[data-choice]").map((list) => [list, list.value]));
 document.addEventListener("change", ({ target }) => {
-  const { switch: url } = target.dataset;
-  if (!url) return;
-  const on = target.checked;
-  const back = () => (target.checked = !on);
+  const { switch: url, choice, name } = target.dataset;
+  if (!url && !choice) return;
+  const back = () => {
+    if (url) target.checked = !target.checked;
+    else target.value = saved.get(target);
+  };
   if (busy) return back();
   run(target, text.sending, async () => {
-    await post(url, { on }).catch((error) => {
+    await (url ? post(url, { on: target.checked }) : post(choice, { name, value: Number(target.value) })).catch((error) => {
       back();
       throw error;
     });
+    saved.set(target, target.value);
     return "";
   });
 });

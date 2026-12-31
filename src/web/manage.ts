@@ -2,10 +2,11 @@ import { MODES, type AccessRequest, type Action, type Device, type Grant, type L
 import { listed } from "../core/events.ts";
 import { subjectsOf, summary } from "../core/grants.ts";
 import { modeOf, ownModes } from "../core/rules.ts";
+import { CHOICES, limitsOf } from "../handoff/store.ts";
 import { html, type Html } from "./html.ts";
 import { requestTone, source } from "./focus.ts";
 import { icon, type Icon } from "./icons.ts";
-import { managePage, modeChip, status, time, type Page } from "./layout.ts";
+import { askButton, managePage, messageSlot, modeChip, status, time, type Page } from "./layout.ts";
 import { duration, fill, texts, type Text } from "./text.ts";
 
 export type Dashboard = {
@@ -23,10 +24,6 @@ export type ManageContext = Page & { now: number; off: boolean; pushKey: boolean
 
 const intent = (value: object) => JSON.stringify(value);
 
-/** A button that asks first, then posts. The question says what will happen. Only for changes that reduce access. */
-const askButton = (label: string, url: string, question: string, kind = "plain") =>
-  html`<button class="button ${kind}" data-post="${url}" data-ask="${question}">${label}</button>`;
-
 function signingState(d: Dashboard, page: ManageContext, t: Text): Html | null {
   const m = t.manage;
   if (page.off) return html`<section class="banner risk"><h2>${m.off}</h2><code>SIGNING=off</code></section>`;
@@ -41,10 +38,10 @@ function rack(d: Dashboard, page: ManageContext, t: Text): Html {
 <ul class="hooks">${usable.map((g) => {
     const left = g.expiresAt - page.now;
     return html`<li class="tag small ${requestTone(g)}"><header>
-<h2>${listed(subjectsOf(g).map(({ repository }) => repository.split("/")[1] ?? repository))}</h2><p>${g.subject.tag ?? summary(g).branch}</p></header>
+<h2>${listed(subjectsOf(g).map(({ repository }) => repository.split("/")[1] ?? repository))}</h2><p>${g.subject.tag ?? (summary(g).branch || m.actions.handoff)}</p></header>
 <div class="tag-body"><p class="who">${icon(source(g))}${g.client}</p>
 <progress max="${g.expiresAt - g.createdAt}" value="${left}" aria-hidden="true"></progress>
-<p class="split"><span>${fill(m.left, { time: duration(left, page.lang) })}</span><span>${fill(m.signed, { n: g.signed })}</span></p>
+<p class="split"><span>${fill(m.left, { time: duration(left, page.lang) })}</span>${g.type !== "handoff" && html`<span>${fill(m.signed, { n: g.signed })}</span>`}</p>
 ${askButton(m.revoke, `/api/grants/${g.id}/revoke`, m.revokeAsk)}</div></li>`;
   })}
 ${usable.length === 0 && html`<li class="ghost"><p>${m.rackEmpty}</p></li>`}</ul></section>`;
@@ -58,6 +55,8 @@ function entry(e: LogEvent, t: Text): Html {
     d.all === true && t.manage.allRepositories,
     d.repository,
     d.tag ?? d.branch,
+    d.handoff,
+    typeof d.version === "number" && fill(t.handoff.version, { n: d.version }),
     typeof d.commit === "string" && d.commit.slice(0, 7),
     typeof d.action === "string" && t.manage.actions[d.action as Action],
     typeof d.access === "string" && t.manage.access[d.access as keyof Text["manage"]["access"]],
@@ -67,7 +66,7 @@ function entry(e: LogEvent, t: Text): Html {
 }
 
 const alarming = new Set(["record.invalid", "signing.paused"]);
-const log = (events: LogEvent[], t: Text) => events.length ? html`<ol class="log">${events.map((e) => entry(e, t))}</ol>` : html`<p class="slot">${t.manage.logEmpty}</p>`;
+const log = (events: LogEvent[], t: Text) => events.length ? html`<ol class="log">${events.map((e) => entry(e, t))}</ol>` : messageSlot(t.manage.logEmpty);
 
 /** How complete the service is. A tile that needs the owner says what to do. */
 function tiles(d: Dashboard, page: ManageContext, t: Text): Html {
@@ -87,7 +86,7 @@ export function overviewPage(page: ManageContext, d: Dashboard): Html {
   const m = t.manage;
   return managePage(page, "overview", html`${signingState(d, page, t)}
 ${!page.github && html`<section class="banner waiting"><h2>${m.noGitHub}</h2><a class="button light" href="/manage/github">${m.connectGitHub}</a></section>`}
-${d.pending.length > 0 && html`<section><h2 class="section">${m.pending}</h2><ul class="rows">${d.pending.map((r) => html`<li class="todo">${icon(source(r))}<div><b>${summary(r).repository}</b><p>${r.subject.tag ?? summary(r).branch} · ${r.client}</p></div><span class="mono">${r.subject.app?.version ?? r.code}</span><a class="button primary" href="/r/${r.id}">${m.open}</a></li>`)}</ul></section>`}
+${d.pending.length > 0 && html`<section><h2 class="section">${m.pending}</h2><ul class="rows">${d.pending.map((r) => html`<li class="todo">${icon(source(r))}<div><b>${summary(r).repository}</b><p>${r.subject.tag ?? (summary(r).branch || m.actions.handoff)} · ${r.client}</p></div><span class="mono">${r.subject.app?.version ?? r.code}</span><a class="button primary" href="/r/${r.id}">${m.open}</a></li>`)}</ul></section>`}
 ${rack(d, page, t)}
 ${status}
 ${tiles(d, page, t)}
@@ -106,9 +105,9 @@ ${status}
 <section><h2 class="section">${m.pairAnother}</h2><div class="panel"><div class="row"><code id="pair">npx agentkeystay pair --server ${page.origin}</code><button class="button plain" data-copy="pair">${t.client.copyCommand}</button></div></div></section>`);
 }
 
-const gitActions: Action[] = ["branch", "default_branch", "temporary", "workflow", "initial", "tag"];
+const always: Action[] = ["branch", "default_branch", "temporary", "workflow", "initial", "tag", "handoff"];
 /** The rule for packages appears with the app that it is for. */
-const actionsOn = (page: ManageContext): Action[] => (page.android ? [...gitActions, "package"] : gitActions);
+const actionsOn = (page: ManageContext): Action[] => (page.android ? [...always, "package"] : always);
 
 /** What follows from "auto", in a few words. It appears as soon as that is chosen. */
 const risk = (action: Action, t: Text) => t.manage.risks[action] && html`<span class="chip chip-flag risk">${t.manage.risks[action]}</span>`;
@@ -179,6 +178,17 @@ export function logPage(page: ManageContext, d: Dashboard): Html {
 /** A row that needs the owner has the same mark as a tile on the overview. */
 const row = (shape: Icon, body: Html, action: Html | false, todo = false) => html`<div class="row${todo ? " todo" : ""}">${icon(shape)}<div>${body}</div>${action}</div>`;
 
+/** What can be chosen for handoffs. It is saved at once. */
+function handoffSettings(settings: Settings, t: Text): Html {
+  const q = t.handoff;
+  const limits = limitsOf(settings);
+  const names = { count: (n: number) => fill(q.many, { n }), versions: (n: number) => fill(q.count, { n }), days: (n: number) => (n === 0 ? q.never : n === 365 ? q.year : fill(q.days, { n })), size: (n: number) => `${n} KB` };
+  const icons = { count: "note", versions: "commit", days: "clock", size: "release" } as const;
+  return html`<section><h2 class="section">${t.manage.nav.handoff}</h2><div class="panel">${(["count", "versions", "days", "size"] as const).map((name) =>
+    html`<label class="row">${icon(icons[name])}<span>${q.limits[name]}</span><select autocomplete="off" data-choice="/api/handoff/settings" data-name="${name}">${CHOICES[name].map((n) =>
+      html`<option value="${n}"${n === limits[name] ? " selected" : ""}>${names[name](n)}</option>`)}</select></label>`)}</div>${status}</section>`;
+}
+
 export function settingsPage(page: ManageContext, d: Dashboard): Html {
   const t = texts[page.lang];
   const m = t.manage;
@@ -202,6 +212,7 @@ ${row("bell", html`<b>${m.thisDevice}</b><p data-push-state>${page.pushKey ? m.p
 ${d.push.length > 0 && html`<ul class="rows">${d.push.map((s) => html`<li data-push-id="${s.id}">${icon("phone")}<div><b>${s.name}</b><p>${m.added} ${time(s.createdAt)}</p></div>
 <div class="actions">${testButton(html`data-post="/api/push/${s.id}/test"`)}<button class="button plain" data-post="/api/push/${s.id}/remove">${m.remove}</button></div></li>`)}</ul>
 <label class="row">${icon("cloud")}<span>${m.pushUnpaired}</span><input type="checkbox" role="switch" autocomplete="off" data-switch="/api/push/unpaired"${d.settings.notifyUnpaired ? " checked" : ""}></label>`}</div>${status}</section>
+${handoffSettings(d.settings, t)}
 <section><h2 class="section">${m.signing}</h2><div class="panel">${page.off ? row("sign", html`<b>${m.off}</b>`, html`<code>SIGNING=off</code>`, true)
     : paused ? row("sign", html`<b>${m.paused}</b>`, html`<button class="button primary" data-intent="${intent({ kind: "signing.resume" })}">${m.resume}</button>`, true)
     : row("sign", html`<b>${m.running}</b>`, askButton(m.pause, "/api/signing/pause", m.pauseAsk, "danger"))}</div>${status}</section>`);

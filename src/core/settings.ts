@@ -34,12 +34,17 @@ export async function setPaused(env: Env, paused: boolean): Promise<void> {
   });
 }
 
-export async function setNotifyUnpaired(env: Env, on: unknown): Promise<void> {
-  if (typeof on !== "boolean") throw new Refused(400, "invalid_setting");
+/** For settings that do not decide about access. */
+export async function changeSettings(env: Env, change: (settings: Settings) => Partial<Settings>): Promise<void> {
   await retry(async () => {
     const settings = await read<Settings>(env, "settings", "main");
     // Writing a new record here could undo a pause.
     if (!settings) throw new Refused(409, "conflict");
-    return (await commit(env, [update(env, settings, { ...settings.value, notifyUnpaired: on })])) || null;
+    return (await commit(env, [update(env, settings, { ...settings.value, ...change(settings.value) })])) || null;
   });
+}
+
+export async function setNotifyUnpaired(env: Env, on: unknown): Promise<void> {
+  if (typeof on !== "boolean") throw new Refused(400, "invalid_setting");
+  await changeSettings(env, () => ({ notifyUnpaired: on }));
 }

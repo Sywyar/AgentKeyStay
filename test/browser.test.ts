@@ -88,7 +88,7 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.open(pairing.body.url);
   assert.ok((await page.text()).includes(pairing.body.code));
   // The rules are the owner's business. Someone else can sign in and comes back to this page.
-  assert.equal(await page.run("document.querySelectorAll('.lines .mode').length"), 5);
+  assert.equal(await page.run("document.querySelectorAll('.lines .mode').length"), 6);
   const seen = await (await fetch(pairing.body.url)).text();
   assert.doesNotMatch(seen, /class="mode/);
   const back = /href="(\/\?next=[^"]+)"/.exec(seen)![1]!;
@@ -180,7 +180,7 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.run("(() => { const field = document.querySelector('[data-search]'); field.value = 'WEATHER'; field.dispatchEvent(new Event('input')); })()");
   await page.click("[data-all]");
   assert.match(await page.text(), /1 selected/);
-  assert.deepEqual(await checked(), { branch: "auto", default_branch: "auto", temporary: "ask", workflow: "ask", initial: "ask", tag: "never" });
+  assert.deepEqual(await checked(), { branch: "auto", default_branch: "auto", temporary: "ask", workflow: "ask", initial: "ask", tag: "never", handoff: "auto" });
   await choose("branch", "ask");
   await page.click("[data-save]");
   await saved("lin/weather-app");
@@ -241,6 +241,30 @@ test("setup, pairing, approval, rules, pause and revocation work in a real brows
   await page.click("[data-push-off]");
   await page.until(`document.readyState === "complete" && !document.querySelector("${box}")`);
   await page.cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+
+  // A choice in a list is saved at once. If that fails, the list shows what is still in place.
+  const list = "document.querySelector('[data-name=versions]')";
+  const pick = (value: number) => page.run(`{ ${list}.value = "${value}"; ${list}.dispatchEvent(new Event("change", { bubbles: true })); }`);
+  await page.open(service.origin + "/manage/settings");
+  await pick(200);
+  await page.until(`!${list}.ariaDisabled`);
+  await page.open(service.origin + "/manage/settings");
+  assert.equal(await page.run(`${list}.value`), "200");
+  await page.run("void (window.fetch = () => Promise.reject(new Error()))");
+  await pick(10);
+  await page.until(`${list}.closest('section').querySelector('.status.bad')?.innerText.length > 5`);
+  assert.equal(await page.run(`${list}.value`), "200");
+
+  // A handoff can be read here, and deleting it leads back to the list.
+  const note = await ask({ type: "handoff" });
+  assert.equal(note.body.status, "approved");
+  assert.equal((await call("/v1/handoff", { repository: "lin/weather-app", base: 0, text: "Next: the map" }, note.token)).status, 200);
+  await page.open(service.origin + "/manage/handoff");
+  await page.click(".rows a");
+  await page.until("document.querySelector('#note')?.innerText === 'Next: the map'");
+  await page.click("[data-post='/api/handoff/remove']");
+  await page.click("#ask [value=yes]");
+  await page.until("location.pathname === '/manage/handoff' && !location.search && !!document.querySelector('.slot')");
 
   // Pausing stops approval. Resuming needs the passkey.
   await page.open(service.origin + "/manage/settings");

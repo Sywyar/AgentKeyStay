@@ -19,12 +19,13 @@ const appBlock = ({ id, version, build }: AppBuild) => html`<p class="label">${i
 const fact = (shape: Icon, label: string, value: Html | string) => html`<div><dt title="${label}">${icon(shape)}<span class="sr">${label}</span></dt><dd>${value}</dd></div>`;
 
 export const requestTone = (r: Pick<AccessRequest, "type" | "subject">): Tone =>
-  r.type !== "git.branch" || r.subject.permissions.includes("workflow") ? "risk" : "waiting";
+  (r.type !== "git.branch" && r.type !== "handoff") || r.subject.permissions.includes("workflow") ? "risk" : "waiting";
 
 function requestTitle(r: AccessRequest, t: Text) {
   if (r.type === "android.package") return t.request.title.package;
   if (r.type === "git.tag") return t.request.title.tag;
   if (r.type === "git.initial") return t.request.title.initial;
+  if (r.type === "handoff") return t.request.title.handoff;
   if (r.subject.permissions.includes("workflow")) return t.request.title.workflow;
   return r.others ? t.request.title.several : t.request.title.branch;
 }
@@ -67,8 +68,8 @@ ${signed > 0 && fact("sign", q.powers.sign!, fill(t.manage.signed, { n: signed }
 ${sender(r, t)}
 ${fact("repository", q.repository, html`<b>${s.repository}</b> <span class="chip">${s.private ? q.private : q.public}</span>`)}
 ${s.tag ? fact("tag", q.tag, html`<b>${s.tag}</b>`) : null}
-${fact("branch", q.branch, html`<b>${s.branch}</b>${s.defaultBranch ? html` <span class="chip">${q.defaultBranch}</span>` : ""}`)}
-${fact("commit", s.tag ? q.pointsTo : q.latest, latest)}
+${s.branch !== "" && html`${fact("branch", q.branch, html`<b>${s.branch}</b>${s.defaultBranch ? html` <span class="chip">${q.defaultBranch}</span>` : ""}`)}
+${fact("commit", s.tag ? q.pointsTo : q.latest, latest)}`}
 ${fact("clock", q.lasts, duration(r.duration, lang))}
 ${signed > 0 && fact("sign", q.powers.sign!, fill(t.manage.signed, { n: signed }))}
 </dl>`;
@@ -79,14 +80,16 @@ type Power = [shape: Icon, label: string, state: "on" | "hot" | "off"];
 /** What the agent gets, and what it does not get. */
 function powers({ type, subject: { permissions } }: AccessRequest, t: Text): Html {
   const q = t.request;
-  const has = (p: "sign" | "push" | "workflow") => permissions.includes(p);
+  const has = (p: "sign" | "push" | "workflow" | "handoff") => permissions.includes(p);
   const list: Power[] = type === "android.package" ? [["sign", q.powers.package!, "on"], ["phone", q.update, "hot"]]
+    : type === "handoff" ? [["note", q.powers.handoff!, "on"]]
     : type === "git.tag" ? [["tag", q.powers.tag!, "on"], ["release", q.release, "hot"]]
     : [
         ["sign", type === "git.initial" ? q.signOnce : q.powers.sign!, has("sign") ? "on" : "off"],
         ["push", q.powers.push!, has("push") ? "on" : "off"],
         ["workflow", q.powers.workflow!, has("workflow") ? "hot" : "off"],
         ...(has("workflow") ? [["key", q.secrets, "hot"] satisfies Power] : []),
+        ...(has("handoff") ? [["note", q.powers.handoff!, "on"] satisfies Power] : []),
       ];
   return html`<h2>${type === "android.package" ? q.allows : q.can}</h2><ul class="powers">${list.map(([shape, label, state]) => html`<li class="${state}">${icon(shape)}${state === "off" ? html`<span class="sr">${q.cannot} </span><s>${label}</s>` : label}</li>`)}</ul>`;
 }
@@ -143,7 +146,7 @@ ${closing(t)}`));
     html`<label class="field">${q.name}<input id="device-name" name="name" value="${p.name}" maxlength="60" autocomplete="off"></label>
 <dl class="facts">${fact("computer", q.system, p.system)}</dl>
 <h2>${q.after}</h2>
-${rules ? html`<dl class="lines">${(["branch", "default_branch", "workflow", "initial", "tag"] as const).map((action) => line(actions[action]!, modeChip(modeOf(rules, action, ""), t)))}</dl>` : html`<p><a href="/?next=/p/${p.id}">${t.request.signInToSee}</a></p>`}
+${rules ? html`<dl class="lines">${(["branch", "default_branch", "workflow", "initial", "tag", "handoff"] as const).map((action) => line(actions[action]!, modeChip(modeOf(rules, action, ""), t)))}</dl>` : html`<p><a href="/?next=/p/${p.id}">${t.request.signInToSee}</a></p>`}
 <div class="actions" data-needs-passkey>
 <button class="button primary" data-intent="${intent({ kind: "device.pair", pairingId: p.id })}" data-name-from="device-name">${q.approve}</button>
 <button class="button plain" data-post="/api/pairings/${p.id}/reject">${t.request.reject}</button></div>
