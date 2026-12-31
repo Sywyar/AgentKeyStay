@@ -87,6 +87,16 @@ npm run dev        # the service with an empty database and invented GitHub answ
 
 Interface text and pages follow the [design guide](docs/design.md).
 
+## Releases
+
+Only the owner releases. Nobody publishes from a computer.
+
+1. Set the version in `package.json`, `package-lock.json` and the workflow example in both usage documents. Give the section in the [changelog](CHANGELOG.md) its version and the day of the release.
+2. Push this commit to `master` and wait for the tests.
+3. Run `git keystay tag vX.Y.Z` and approve it.
+
+The tag starts [release.yml](.github/workflows/release.yml). It checks the signature of the tag, tests, builds, publishes to npm and writes the release notes. The package carries a statement about its origin that npm shows next to the version.
+
 ## Using AI tools
 
 You may use coding agents. You are responsible for what you submit, so read and test it, and be ready to explain it.

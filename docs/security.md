@@ -16,7 +16,7 @@ An agent should be able to produce signed commits for a task you allowed, and no
 | Your GitHub account | Anyone who can add a signing key to it can sign as you without AgentKeyStay |
 | Your passkeys and the devices or accounts that hold them | They approve requests and change rules |
 | Your paired computers | They can sign on ordinary branches and use handoffs without asking |
-| The `agentkeystay` package on npm | It runs on your computers and deploys the service. Each release is only as trustworthy as its source, so update when you choose to, and name a version in workflows |
+| The `agentkeystay` package on npm | It runs on your computers and deploys the service. Each release is only as trustworthy as its source, so update when you choose to, and name a version in workflows. Since 0.1.2, npm shows the commit and the workflow that each version was built from |
 
 Agents, temporary environments, repository contents and the network are not trusted.
 
