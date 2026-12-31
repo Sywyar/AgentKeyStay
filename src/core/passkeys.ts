@@ -2,7 +2,7 @@ import { verifyRegistration } from "../webauthn/index.ts";
 import { digest, encode, equal, isDigest, now, plainText, random, randomId } from "./encoding.ts";
 import { Refused } from "./errors.ts";
 import { event } from "./events.ts";
-import { commit, failIf, insert, keyed, list, open, read, remove, store, type Broken, type Sealed } from "./records.ts";
+import { commit, failIf, insert, list, open, read, remove, store, type Broken, type Sealed } from "./records.ts";
 import { newSession, SIGNED_OUT, type NewSession } from "./sessions.ts";
 import { LIMITS, type Env, type Passkey, type Settings } from "./types.ts";
 
@@ -55,11 +55,11 @@ export async function startRegistration(env: Env, by: Pick<StoredRegistration, "
 
 /** What a browser needs to make a passkey. */
 export async function registrationOptions(env: Env, challenge: string) {
-  // Stable for the deployment, so that a passkey made again replaces the old one on the same device.
-  const user = (await keyed(env, "agentkeystay/user/v1")).subarray(0, 16);
   return {
     rp: { id: new URL(siteOrigin(env)).hostname, name: "AgentKeyStay" },
-    user: { id: encode(user), name: "Owner", displayName: "Owner" },
+    // A new one each time. A password manager keeps one passkey for each user ID and syncs it, so a passkey made on
+    // another device would replace the one that has to confirm it. The page puts in the name of the device.
+    user: { id: randomId(), name: "Owner", displayName: "Owner" },
     challenge,
     pubKeyCredParams: [-7, -8, -257].map((alg) => ({ type: "public-key", alg })),
     authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },

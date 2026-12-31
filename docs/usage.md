@@ -282,6 +282,8 @@ You can be signed in on as many phones and computers as you like. Each one uses 
 
 The link works for one device and ends after 10 minutes, or when you close the window. Until you confirm, the new passkey cannot do anything.
 
+Some password managers sync passkeys. Another device with the same account can then sign in without these steps, once the passkey has arrived there.
+
 **Add passkey**, in the same place, is for a security key or a password manager on the device in front of you.
 
 ## Management page

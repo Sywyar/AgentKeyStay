@@ -88,6 +88,8 @@ A new device has no passkey that could confirm anything, so two devices take par
 3. The signed-in page shows the pairing code. The owner confirms as described above, and the challenge covers the public key and the code. Only the session that asked for the link can do this.
 4. The passkey becomes valid. With its token, the new device gets a session, once.
 
+Every passkey gets a user ID of its own. Password managers keep one passkey for each user ID and sync it, so with a shared one, the new passkey would replace the one that has to confirm it.
+
 An answer to such a link has a type of its own, so it cannot be turned in where a signed-in owner registers a passkey.
 
 ## Notifications

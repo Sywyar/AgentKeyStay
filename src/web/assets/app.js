@@ -92,7 +92,7 @@ async function register({ registrationId, publicKey }, name, url = "/api/passkey
       publicKey: {
         ...publicKey,
         challenge: bytes(publicKey.challenge),
-        user: { ...publicKey.user, id: bytes(publicKey.user.id) },
+        user: { id: bytes(publicKey.user.id), name: name || publicKey.user.name, displayName: name || publicKey.user.displayName },
         excludeCredentials: publicKey.excludeCredentials.map((c) => ({ ...c, id: bytes(c.id) })),
       },
     }),

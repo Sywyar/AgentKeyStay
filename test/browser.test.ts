@@ -358,12 +358,22 @@ test("another device is added with a link and a code", options, async () => {
   await phone.click("[data-join]");
   await phone.until("document.querySelector('.status.bad')?.innerText.includes('You can sign in') && document.querySelector('[data-sign-in-instead]').checkVisibility()");
   const other = await browser.page("about:blank", true);
-  await other.authenticator();
+  const { stored } = await other.authenticator();
   await other.open(await page.run("document.querySelector('#invite-link').textContent"));
   await other.click("[data-join]");
   await page.until(shown("waiting"));
   await page.click("#invite [data-step=waiting] [data-dismiss]");
   await other.until("document.querySelector('[data-step=closed]').checkVisibility()");
+  // A password manager that syncs keeps one passkey for each user ID. Making another must not replace one that is in use.
+  await page.until("!document.querySelector('#invite').open");
+  await other.open(await begin());
+  await other.run("document.querySelector('#passkey-name').value = 'Tablet'");
+  await other.click("[data-join]");
+  await page.until(shown("waiting"));
+  assert.equal((await stored()).length, 2);
+  assert.equal(new Set((await stored()).map((one: { userHandle: string }) => one.userHandle)).size, 2);
+  await page.click("[data-accept]");
+  await other.until("location.pathname === '/manage'");
   for (const one of [phone, other, page]) assert.deepEqual(one.errors.filter((e: string) => !/status of 4\d\d/.test(e)), []);
 });
 

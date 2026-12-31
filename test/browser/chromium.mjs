@@ -82,7 +82,10 @@ export async function launch() {
       const { authenticatorId } = await cdp("WebAuthn.addVirtualAuthenticator", {
         options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, ...options },
       });
-      return { verified: (isUserVerified) => cdp("WebAuthn.setUserVerified", { authenticatorId, isUserVerified }) };
+      return {
+        verified: (isUserVerified) => cdp("WebAuthn.setUserVerified", { authenticatorId, isUserVerified }),
+        stored: async () => (await cdp("WebAuthn.getCredentials", { authenticatorId })).credentials,
+      };
     };
     const closed = async () => !(await send("Target.getTargets")).targetInfos.some((one) => one.targetId === targetId);
     return { cdp, closed, run, until, open, click, authenticator, errors, text: () => run("document.querySelector('main').innerText") };

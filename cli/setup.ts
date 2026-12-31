@@ -292,7 +292,7 @@ export const setup = (options: { name?: string; recover?: boolean }, terminal: T
       terminal.say(t.step(2, passkeys ? t.recoverTitle(origin) : t.continueTitle(origin)));
       if (passkeys) {
         if (!(await agreed(terminal, t.remove(passkeys)))) throw new Problem(t.unchanged);
-        await query(target, service.database, "DELETE FROM records WHERE kind IN ('passkey', 'session', 'intent')");
+        await query(target, service.database, "DELETE FROM records WHERE kind IN ('passkey', 'session', 'intent', 'invite')");
       }
       await publish(target, origin);
       await startCleanup(target, terminal);

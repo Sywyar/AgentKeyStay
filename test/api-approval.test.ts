@@ -28,7 +28,7 @@ test("the setup code registers one passkey, once", async () => {
 
   const [first, second] = [site.accepted(await begin(SETUP_CODE)), site.accepted(await begin(SETUP_CODE))];
   assert.deepEqual(first.publicKey.rp, { id: "keys.example.com", name: "AgentKeyStay" });
-  assert.equal(first.publicKey.user.id, second.publicKey.user.id);
+  assert.notEqual(first.publicKey.user.id, second.publicKey.user.id, "the second passkey would replace the first");
   assert.notEqual(first.publicKey.challenge, second.publicKey.challenge);
 
   // The window closes for a started registration too.

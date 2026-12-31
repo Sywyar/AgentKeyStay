@@ -179,13 +179,14 @@ test("recovery removes every passkey, ends sessions and keeps the rest", async (
   const { link } = await run(create);
   const old = authenticator({ origin: free });
   const { cookie } = await register(link!, old);
+  assert.equal((await cloud.handle(free + "/api/invites", { method: "POST", headers: { Cookie: cookie, Origin: free, "Content-Type": "application/json" }, body: "{}" })).status, 201);
   const kept = binding("SIGNING_KEY").key_base64;
   assert.match((await run(["n"], { recover: true })).problem!, /Nothing was changed/);
   assert.deepEqual([await stored("passkey"), await stored("session")], [1, 1]);
 
   const done = await run(["y"], { recover: true });
   assert.equal(done.problem, null);
-  assert.deepEqual([await stored("passkey"), await stored("session")], [0, 0]);
+  assert.deepEqual([await stored("passkey"), await stored("session"), await stored("invite")], [0, 0, 0]);
   assert.equal((await cloud.handle(free + "/manage", { headers: { Cookie: cookie } })).status, 303, "the old session is over");
   assert.equal((await register(link!, old)).status, 403, "the first link stays used");
   assert.equal((await register(done.link!, authenticator({ origin: free }))).status, 200);
