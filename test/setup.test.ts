@@ -432,7 +432,7 @@ test("the program on a paired computer is replaced without a token", async (t) =
 test("the token link asks for no more than the setup needs", () => {
   const { origin, searchParams } = new URL(NEW_TOKEN_PAGE);
   assert.equal(origin, "https://dash.cloudflare.com");
-  assert.deepEqual(JSON.parse(searchParams.get("permissionGroupKeys")!).map((one: { key: string; type: string }) => `${one.key}:${one.type}`), ["workers_scripts:edit", "d1:edit", "account_settings:read", "zone:read"]);
+  assert.deepEqual(JSON.parse(searchParams.get("permissionGroupKeys")!).map((one: { key: string; type: string }) => `${one.key}:${one.type}`), ["workers_scripts:edit", "d1:edit", "account_settings:read", "zone:read", "workers_routes:edit"]);
 });
 
 test("a hidden answer never reaches the screen", async () => {

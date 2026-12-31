@@ -7,6 +7,7 @@ const permissions = [
   { key: "d1", type: "edit" },
   { key: "account_settings", type: "read" },
   { key: "zone", type: "read" },
+  { key: "workers_routes", type: "edit" }, // To connect a domain of one's own.
 ];
 export const TOKENS_PAGE = "https://dash.cloudflare.com/profile/api-tokens";
 /** Opens Cloudflare's form for a new token with these permissions filled in. */
