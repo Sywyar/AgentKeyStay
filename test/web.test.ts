@@ -181,21 +181,26 @@ test("a new service shows one next step, and requests come before it", () => {
   assert.doesNotMatch(s["github-ready"]!(), /class="banner/);
 });
 
-test("the keys page shows what each key is for, and changes only those of apps", () => {
+test("the keys page has one row for each key, and changes only those of apps", () => {
   const s = samples("en");
-  for (const name of ["keys", "keys-old-app", "keys-no-app", "keys-new", "keys-none"]) assert.doesNotMatch(s[name]!().split(">Android</h2>")[0]!, /<main[^]*(data-post|data-intent|data-app|<input)/, name);
-  assert.match(s.keys!(), /lin@example\.com[^]*SHA256:[^]*Added as a Signing Key[^]*com\.example\.garden[^]*lin\/garden[^]*com\.example\.weather[^]*lin\/weather-app[^]*Your keystore files[^]*Another app/);
-  assert.equal(s.keys!().match(/android\.remove/g)!.length, 2);
+  const rows = (name: string) => s[name]!().split('<div class="row').slice(1).map((row) => row.split("</section>")[0]!);
+  const words = (row: string) => row.replace(/^[^>]*>/, "").replace(/<span class="sr"[^]*?<\/span>/, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  assert.deepEqual(rows("keys").map(words).map((row) => row.replace(/Last used .*? (?=Copy|Edit)/, "Last used – ")), [
+    "Lin Example Added to GitHub lin@example.com · Last used – Copy public key", "com.example.garden lin/garden Edit Remove", "com.example.weather lin/weather-app · Last used – Edit Remove", "Another app Add an app",
+  ]);
+  for (const name of ["keys", "keys-old-app", "keys-no-app", "keys-new", "keys-none"]) assert.doesNotMatch(s[name]!().split(">Android apps</h2>")[0]!, /<main[^]*(data-post|data-intent|data-app|<input)/, name);
   assert.match(s.keys!(), /pattern="\[A-Za-z\]\\w\*\(\\\.\[A-Za-z\]\\w\*\)\+"/);
-  // Only the terminal can remove the old key, and it stands out once it is no longer needed. The name is only given where it is not the usual one.
-  assert.doesNotMatch(s["keys-old-app"]!(), /android\.remove|class="row todo"/);
-  assert.match(s["keys-old-app"]!(), />npx agentkeystay android --remove --name team-keys</);
-  assert.match(s["keys-replaced-app"]!(), /class="row todo">[^]*?old key of com\.example\.weather[^]*>npx agentkeystay android --remove</);
+  // An old key in the variables is used like any other, but this page cannot remove it.
+  assert.deepEqual(rows("keys-old-app").slice(1).map((row) => words(row).replace(/Last used .*? (?=Edit)/, "Last used – ")), ["com.example.weather lin/weather-app · Last used – Edit", "Another app Add an app"]);
+  // Once it is only left over, the command for that is the next step. The name is only given where it is not the usual one.
+  const [old, ...others] = rows("keys-replaced-app").filter((row) => row.startsWith(' todo"'));
+  assert.equal(others.length, 0);
+  assert.equal(words(old!), "Remove the old key at Cloudflare npx agentkeystay android --remove --name team-keys Copy command");
   assert.equal(s["keys-replaced-app"]!().match(/android\.remove/g)!.length, 1);
   // Without a repository there is nothing to choose.
-  assert.match(s["keys-no-app"]!(), /No app yet[^]*data-app="[^"]*">Add</);
-  assert.match(s["keys-new"]!(), /data-app="[^"]*" disabled>Add</);
+  assert.match(s["keys-no-app"]!(), /No app yet[^]*data-app="[^"]*">Add an app</);
+  assert.match(s["keys-new"]!(), /data-app="[^"]*" disabled>Add an app</);
   assert.match(s["keys-new"]!(), /class="row todo">[^]*?<b>GitHub<\/b><p>Not connected/);
-  assert.doesNotMatch(s["keys-new"]!(), /Last used/);
+  assert.doesNotMatch(s["keys-new"]!(), /Last used|Added to GitHub/);
   assert.match(s["keys-none"]!(), /class="alert">The signing key is not set up/);
 });

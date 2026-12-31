@@ -9,8 +9,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rele
 ### Added
 
 - The overview of a new service leads from the first passkey through GitHub and the first computer to the first signed commit, and shows the next step when you come back from another tab or a terminal
-- A page with the keys of the service: what each one is for, its fingerprint, when it was last used, and who has a backup
-- The keys page adds, replaces and removes the keys of any number of Android apps, each for its own repository. The browser opens the keystore file, so its password never reaches the service, and every change needs a passkey
+- A page with the keys of the service: what each one signs, whether it is on GitHub, and when it was last used
+- The keys page adds, replaces and removes the keys of any number of Android apps, each for its own repository. The browser opens the keystore file, so its password never reaches the service. Every change needs a passkey, and the page asks before a different key takes the place of the one in use
 
 ### Changed
 

@@ -111,7 +111,7 @@ test("each app is signed with its own key, and only for its own repository", asy
   for (const { id, key: own } of more) await add(id, own);
   await publish("v1.4.1");
   await publish("v1.4.1", planted, "lin/garden");
-  const used = async () => ((await site.call("/manage/keys", { cookie })).body as string).split('class="row"').filter((row) => row.includes("Certificate SHA-256"))
+  const used = async () => ((await site.call("/manage/keys", { cookie })).body as string).split('class="row"').filter((row) => row.includes("data-app=\"{&quot;id"))
     .map((row) => [/<b>(.*?)<\/b>/.exec(row)![1], row.includes("Last used")]);
   await site.db.prepare("DELETE FROM events WHERE kind = 'package.signed'").run();
   assert.deepEqual(await used(), [["com.example.garden", false], ["com.example.pond", false], ["com.example.weather", false]]);

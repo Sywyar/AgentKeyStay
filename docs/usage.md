@@ -209,7 +209,7 @@ A handoff counts as used when an agent reads or saves it. All handoffs together 
 
 GitHub Actions can have the packages of your Android apps signed, without the keys in your repository secrets.
 
-First add the key of each app. On the management page, open **Keys**, choose **Add**, and enter the application ID, the repository that builds the app, the keystore file and its password. Your browser opens the file. The password and other keys in the file stay in your browser, and the service stores the key encrypted. The repository has to be one that the GitHub App can access, and the key has to be an RSA key.
+First add the key of each app. On the management page, open **Keys**, choose **Add an app**, and enter the application ID, the repository that builds the app, the keystore file and its password. Your browser opens the file. The password and other keys in the file stay in your browser, and the service stores the key encrypted. The repository has to be one that the GitHub App can access, and the key has to be an RSA key.
 
 **Keep the file and its password as your backup.** The service cannot give the key back. Without the file, you could never update the app if the service were lost. Read [how these keys are protected](security.md#the-keys-of-android-apps-are-protected-less-than-the-git-key) before you add one.
 
@@ -219,7 +219,7 @@ If the file cannot be opened, it probably has an older format. Convert it with `
 keytool -importkeystore -srckeystore old.jks -destkeystore release.p12 -deststoretype pkcs12
 ```
 
-Each key signs only its own app, and only for the repository that you chose for it. **Edit** changes the repository or replaces the key. Several apps can come from the same repository: tags such as `weather-v1.4.0` and `radar-v2.1.0` give each its own version.
+Each key signs only its own app, and only for the repository that you chose for it. **Edit** shows the fingerprint of the certificate, changes the repository or replaces the key. Phones accept updates only with the same key, so the page asks before it takes a different one. Several apps can come from the same repository: tags such as `weather-v1.4.0` and `radar-v2.1.0` give each its own version.
 
 Up to version 0.1.2, `npx agentkeystay android` put the key of one app into the variables at Cloudflare. That key keeps working. To manage it on the page, choose **Edit** next to the app and add its keystore file once more. Then remove the old key in a terminal:
 

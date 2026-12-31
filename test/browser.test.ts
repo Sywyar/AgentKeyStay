@@ -359,6 +359,7 @@ test("the key of an app is added, moved, replaced and removed on the keys page",
   const says = (part: string) => page.until(`document.querySelector("#app-key .status").innerText.includes(${JSON.stringify(part)})`);
   const row = "[...document.querySelectorAll('.row')].find((one) => one.innerText.includes('com.example.app'))";
   const shows = (part: string) => page.until(`document.readyState === "complete" && !document.querySelector("#app-key").open && ${row}?.innerText.includes(${JSON.stringify(part)})`);
+  const current = () => page.run(`(${row}).querySelector("[data-app]").dataset.app`).then((app: string) => JSON.parse(app).fingerprint);
   const records = async () => (await service.db.prepare("SELECT body FROM records WHERE kind = 'app'").all<{ body: string }>()).results.map((one) => JSON.parse(one.body));
   // Everything that this page sends.
   const watch = () => page.run(`(() => { const send = fetch; window.fetch = (url, options) => { sessionStorage.sent = (sessionStorage.sent ?? "") + url + (options?.body ?? ""); return send(url, options); }; })()`);
@@ -386,7 +387,8 @@ test("the key of an app is added, moved, replaced and removed on the keys page",
   assert.deepEqual(await records(), []);
   await passkey.verified(true);
   await save();
-  await shows(await fingerprint("first"));
+  await shows("lin/weather-app");
+  assert.equal(await current(), await fingerprint("first"));
   const [added] = await records();
   assert.equal(added.repository, "lin/weather-app");
   const sent = await page.run("sessionStorage.sent");
@@ -400,13 +402,24 @@ test("the key of an app is added, moved, replaced and removed on the keys page",
   await shows("lin/a-new-project");
   assert.equal((await records())[0].key, added.key);
 
-  // Another key, in the same place.
+  // Another key, in the same place. Phones would not accept it, so the owner is asked first.
   await page.click("[data-app*='com.example.app']");
+  assert.equal(await page.run("document.querySelector('#app-key [data-current] code').textContent"), await fingerprint("first"));
   await choose("second.p12");
   await page.until(`!${field("password")}.closest("label").hidden`);
   await fill("password", password);
   await save();
-  await shows(await fingerprint("second"));
+  await says("not the key that is used now");
+  assert.equal((await records())[0].key, added.key);
+  assert.equal(await page.run("document.querySelector('#app-key .primary').innerText"), "Replace anyway");
+  // It is asked again for another file, and not for the same key.
+  await choose("first.p12");
+  await page.until("document.querySelector('#app-key .primary').innerText === 'Save with passkey'");
+  await choose("second.p12");
+  await save();
+  await page.until("document.querySelector('#app-key .primary').innerText === 'Replace anyway'");
+  await save();
+  await page.until(`document.readyState === "complete" && !document.querySelector("#app-key").open && ${row}?.innerHTML.includes("${await fingerprint("second")}")`);
   assert.equal((await records()).length, 1);
 
   await page.click("[data-intent*='android.remove']");

@@ -23,7 +23,7 @@ async function pack(key: string, ...more: string[]): Promise<Uint8Array<ArrayBuf
 }
 const facts = async (name: string) => ({
   key: createPrivateKey(await readFile(join(folder, name + ".pem"), "utf8")).export({ type: "pkcs8", format: "der" }),
-  certificate: new X509Certificate(await readFile(join(folder, name + ".crt"), "utf8")).raw,
+  certificate: new X509Certificate(await readFile(join(folder, name + ".crt"), "utf8")),
 });
 
 before(async () => {
@@ -43,7 +43,7 @@ test("a key and its certificate come out of a keystore as they went in", async (
   for (const [what, options, name] of forms) {
     const entries = await openKeystore(await pack("weather", ...options), PASSWORD);
     assert.deepEqual(entries.map((one) => one.name), [name], what);
-    assert.deepEqual([Buffer.from(entries[0]!.key), Buffer.from(entries[0]!.certificate)], [own.key, own.certificate], what);
+    assert.deepEqual([Buffer.from(entries[0]!.key), Buffer.from(entries[0]!.certificate), entries[0]!.fingerprint], [own.key, own.certificate.raw, own.certificate.fingerprint256], what);
   }
 });
 

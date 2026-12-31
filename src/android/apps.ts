@@ -1,5 +1,5 @@
 // The Android apps that this service has keys for. Each key is encrypted in the database, and every change needs a passkey.
-import { decode, equal, now, sha256, type Bytes } from "../core/encoding.ts";
+import { decode, equal, now, type Bytes } from "../core/encoding.ts";
 import { commit, event, list, lock, open, read, Refused, remove, store, unlockKey, type Locked } from "../core/index.ts";
 import type { Change, Env } from "../core/types.ts";
 import { certificateModulus, keyModulus } from "./der.ts";
@@ -53,10 +53,6 @@ export async function loadApps(env: Env): Promise<App[]> {
 /** A repository keeps its number when it is renamed. */
 export const isFrom = (app: App, { repository, repositoryId }: { repository: string; repositoryId: number }): boolean =>
   app.repositoryId === null ? app.repository.toLowerCase() === repository.toLowerCase() : app.repositoryId === repositoryId;
-
-/** The fingerprint of a certificate, written as keytool and the Play Console do. */
-export const fingerprint = async (certificate: Bytes) =>
-  Array.from(await sha256(certificate), (byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join(":");
 
 const isAppId = (value: unknown): value is string => typeof value === "string" && value.length <= 200 && /^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/.test(value);
 

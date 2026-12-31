@@ -1,5 +1,5 @@
 // Reads DER, as far as keys, certificates and keystores need it. Used by the Worker and in the browser.
-import type { Bytes } from "../core/encoding.ts";
+import { sha256, type Bytes } from "../core/encoding.ts";
 
 export type Node = { tag: number; body: Bytes; all: Bytes };
 
@@ -43,3 +43,7 @@ export function certificateModulus(certificate: Bytes): Bytes {
   const publicKey = inside(content, inside(content, 0).tag === 0xa0 ? 6 : 5);
   return modulus(read(inside(publicKey, 1).body.subarray(1))[0]!, 0);
 }
+
+/** The fingerprint of a certificate, written as keytool and the Play Console do. */
+export const fingerprint = async (certificate: Bytes) =>
+  Array.from(await sha256(certificate), (byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join(":");

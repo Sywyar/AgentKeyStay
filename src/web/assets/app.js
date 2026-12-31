@@ -303,7 +303,10 @@ function editApp(button) {
   const dialog = $("#app-key");
   const form = $("form", dialog);
   const { app, repository, file, password, key } = form.elements;
-  const { id, repository: name, repositoryId } = JSON.parse(button.dataset.app);
+  const { id, repository: name, repositoryId, fingerprint } = JSON.parse(button.dataset.app);
+  const save = $(".primary", dialog);
+  const saveLabel = (save.dataset.label ??= save.textContent);
+  let accepted; // The fingerprint of another key that the owner wants to change to.
   const place = (input) => input.closest("label");
   const clear = () => {
     form.reset();
@@ -315,6 +318,9 @@ function editApp(button) {
   $("h2", dialog).textContent = id ?? $("h2", dialog).dataset.title;
   app.value = id ?? "";
   place(app).hidden = !!id;
+  $("[data-current]", dialog).hidden = !id;
+  // Long, so it may continue on the next line, but not within a byte.
+  $("[data-current] code", dialog).replaceChildren(...(fingerprint ?? "").split(/(?<=:)/).flatMap((byte) => [byte, document.createElement("wbr")]));
   if (id) {
     const known = [...repository.options].find((one) => (repositoryId ? one.value === String(repositoryId) : one.text.toLowerCase() === name.toLowerCase()));
     if (known) known.selected = true;
@@ -327,12 +333,18 @@ function editApp(button) {
   const before = repository.value;
   file.required = !repositoryId; // Otherwise the service keeps the key it has.
   const offer = () => {
-    place(password).hidden = !file.required && !file.files.length;
+    place(password).hidden = !file.files.length;
     password.required = file.files.length > 0;
     key.replaceChildren();
     place(key).hidden = true;
+    accept();
+  };
+  const accept = (other) => {
+    accepted = other;
+    save.textContent = other ? text.replaceAnyway : saveLabel;
   };
   file.onchange = password.oninput = offer;
+  key.onchange = () => accept();
   offer();
   dialog.onclose = clear;
   $("[data-dismiss]", dialog).onclick = () => dialog.close();
@@ -352,6 +364,10 @@ function editApp(button) {
         return text.chooseKey;
       }
       const chosen = found[Number(key.value)];
+      if (id && chosen.fingerprint !== fingerprint && chosen.fingerprint !== accepted) {
+        accept(chosen.fingerprint);
+        throw new Problem(text.otherKey);
+      }
       const certificate = base64url(chosen.certificate);
       // The service encrypts it first, so that what waits for the passkey is of no use to anyone.
       const { iv, body } = await post("/api/android/seal", { app: target.app, certificate, key: base64url(chosen.key) });

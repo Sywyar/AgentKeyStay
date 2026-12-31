@@ -1,5 +1,6 @@
 import { assets, version } from "virtual:assets";
-import { fingerprint as certificateFingerprint, loadApps, oldApp } from "./android/apps.ts";
+import { loadApps, oldApp } from "./android/apps.ts";
+import { fingerprint } from "./android/der.ts";
 import { android } from "./android/index.ts";
 import { createApi } from "./api/index.ts";
 import { reportInvalid } from "./api/push.ts";
@@ -15,7 +16,6 @@ import { listHandoffs, showHandoff, tidy } from "./handoff/store.ts";
 import { isConnected, listRepositories, loadGitHub } from "./git/connection.ts";
 import { git } from "./git/index.ts";
 import { signer } from "./git/signer.ts";
-import { fingerprint } from "./git/ssh.ts";
 import { createNotifier, vapidPublicKey } from "./push/index.ts";
 import { devicePage, manifest, messagePage, pairingPage, requestPage, setupPage, signInPage } from "./web/focus.ts";
 import { finishGitHubPage, githubPage } from "./web/github.ts";
@@ -64,9 +64,9 @@ async function loadKeys(env: Env): Promise<KeysView> {
   ]);
   return {
     github,
-    git: own && { fingerprint: await fingerprint(own.publicKey), usedAt },
+    git: own && { usedAt },
     android: await Promise.all(apps.map(async ({ id, repository, repositoryId, certificate }) =>
-      ({ id, repository, repositoryId, fingerprint: await certificateFingerprint(certificate), usedAt: packages.get(id) ?? null }))),
+      ({ id, repository, repositoryId, fingerprint: await fingerprint(certificate), usedAt: packages.get(id) ?? null }))),
     oldApp: old?.id ?? null,
     repositories: repositories ?? [],
     service: env.NAME,

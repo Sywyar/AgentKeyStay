@@ -82,7 +82,7 @@ export function samples(lang: Language): Record<string, () => string> {
     fingerprint: Array.from({ length: 32 }, (_, i) => (i * 37 + name.length * 11).toString(16).slice(-2).padStart(2, "0").toUpperCase()).join(":"),
   });
   const keys = (over: Partial<KeysView>) => keysPage(page("/manage/keys"), {
-    github: connected, git: { fingerprint: "SHA256:q0T1m9Xo4uVbR7sJ2kLwZc8NfYhD5gEaPi3rQxWtB6M", usedAt: now - 260 },
+    github: connected, git: { usedAt: now - 260 },
     android: [signed("garden", "garden", null, 4), signed("weather", "weather-app", now - 2e5)], oldApp: null, repositories, service: "agentkeystay", ...over });
   const pages = {
     "request": () => requestPage(page("/r/x"), base, false, true),
@@ -141,9 +141,9 @@ export function samples(lang: Language): Record<string, () => string> {
     "handoff-unreadable": () => handoffPage(page("/manage/handoff"), { shown: versions[0]!, text: null, versions }),
     "keys": () => keys({}),
     "keys-old-app": () => keys({ android: [signed("weather", "weather-app", now - 2e5, null)], oldApp: "com.example.weather", service: "team-keys" }),
-    "keys-replaced-app": () => keys({ oldApp: "com.example.weather" }),
+    "keys-replaced-app": () => keys({ oldApp: "com.example.weather", service: "team-keys" }),
     "keys-no-app": () => keys({ android: [] }),
-    "keys-new": () => keys({ github: unconnected, git: { fingerprint: "SHA256:q0T1m9Xo4uVbR7sJ2kLwZc8NfYhD5gEaPi3rQxWtB6M", usedAt: null }, android: [], repositories: [] }),
+    "keys-new": () => keys({ github: unconnected, git: { usedAt: null }, android: [], repositories: [] }),
     "keys-none": () => keys({ github: { ...unconnected, publicKey: null, signer: null }, git: null, android: [], repositories: [] }),
     "log": () => logPage(ctx("/manage/log"), full),
     "settings": () => settingsPage(ctx("/manage/settings"), full),

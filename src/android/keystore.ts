@@ -1,9 +1,9 @@
 // Opens a PKCS #12 keystore in the browser. Its password never leaves the page, and neither do keys that were not chosen.
 import type { Bytes } from "../core/encoding.ts";
 import { equal } from "../core/encoding.ts";
-import { certificateModulus, inside, keyModulus, read, type Node } from "./der.ts";
+import { certificateModulus, fingerprint, inside, keyModulus, read, type Node } from "./der.ts";
 
-export type Entry = { name: string; key: Bytes; certificate: Bytes };
+export type Entry = { name: string; key: Bytes; certificate: Bytes; fingerprint: string };
 /** format: another kind of file, or one with ciphers that browsers do not have. */
 export type Reason = "format" | "password" | "empty" | "not_rsa";
 
@@ -83,7 +83,7 @@ export async function openKeystore(file: Bytes, password: string): Promise<Entry
     return own ? [{ name: name || String(i + 1), key, certificate: own.certificate }] : [];
   });
   if (!entries.length) throw problem("empty");
-  return entries;
+  return Promise.all(entries.map(async (one) => ({ ...one, fingerprint: await fingerprint(one.certificate) })));
 }
 
 /** Nothing for keys and certificates of another kind. */
