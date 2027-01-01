@@ -10,6 +10,8 @@ npx agentkeystay pair --global --server https://keys.example.com
 
 请在不属于任何仓库的文件夹里运行，例如用户主目录。命令会显示一个链接和配对码。打开链接，确认它以你的服务地址开头，页面上的配对码也一致，再用 passkey 同意。之后这台电脑上的所有仓库都会启用签名，其他人的提交[不受影响](#日常使用)。命令不会改动 Git 里的姓名和邮箱，如果与部署时填写的不同，会告诉你怎样设置。
 
+也可以让 Agent 来做，例如对它说“把这台电脑和 AgentKeyStay 配对，地址是 https://keys.example.com”。它会运行命令，把链接和配对码给你。你用 passkey 同意之前，什么都不会配对。
+
 如果只想在部分仓库里使用，把 `--global` 换成它们所在的文件夹。以后可以随时再加，那时电脑已经配对，不需要重新同意：
 
 ```bash
@@ -322,7 +324,7 @@ GitHub App 需要能访问这个新仓库。如果还没有权限，在管理页
 
 ## 告诉你的 Agent
 
-签名由 Git 自动完成，需要你同意时，命令会告诉 Agent 怎么做。其余的由一个 [skill](../../skills/agentkeystay/SKILL.md) 来教：开始前查看交接、随时更新交接、处理审批和发布标签。用开源工具 [`skills`](https://github.com/vercel-labs/skills) 安装，支持 Claude Code、Codex、Cursor、Gemini CLI 等许多工具：
+签名由 Git 自动完成，需要你同意时，命令会告诉 Agent 怎么做。其余的由一个 [skill](../../skills/agentkeystay/SKILL.md) 来教：开始前查看交接、随时更新交接、处理审批、发布标签，以及在你要求时配对电脑。用开源工具 [`skills`](https://github.com/vercel-labs/skills) 安装，支持 Claude Code、Codex、Cursor、Gemini CLI 等许多工具：
 
 ```bash
 npx skills add Sywyar/AgentKeyStay -g    # 安装，对所有项目生效
@@ -331,6 +333,7 @@ npx skills remove agentkeystay -g        # 移除
 ```
 
 - Agent 会在合适的时候自己使用。你也可以点名，例如在 Claude Code 里输入 `/agentkeystay 保存进度`，在 Codex 里用 `$agentkeystay`。
+- 以你说的为准。想让 Agent 多做一些，或者多问一些，在对话里告诉它，或写进你个人的 `CLAUDE.md` 或 `AGENTS.md`。审批始终由你来做，想少被询问，就把[规则](#审批申请)设为自动。
 - 只会新增 skill 自己的文件夹，你的 `AGENTS.md`、`CLAUDE.md` 和其他文件都不会改动。
 - 不加 `-g` 则装进当前项目。如果云端环境或其他人也要用，把它提交到仓库。
 - 这个工具会向它的开发者发送匿名使用数据，设置 `DISABLE_TELEMETRY=1` 可以关闭。

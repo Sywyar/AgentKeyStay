@@ -4,6 +4,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rele
 
 ## [Unreleased]
 
+### Changed
+
+- The skill lets an agent pair a computer when you ask it to. Nothing is paired until you approve with your passkey, and an environment that will be thrown away still gets a grant for one task
+- What you tell an agent counts more than the skill, so it can take over what it otherwise leaves to you. Approvals still need your passkey
+
 ## [0.2.0] - 2027-01-01
 
 ### Added

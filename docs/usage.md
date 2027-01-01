@@ -10,6 +10,8 @@ npx agentkeystay pair --global --server https://keys.example.com
 
 Run this in a folder that is not a repository, such as your home folder. The command prints a link and a pairing code. Open the link, check that it starts with the address of your service and that the page shows the same code, and approve with your passkey. This sets up signing for all repositories on this computer. Commits by other people [stay as they are](#daily-work). Your name and email in Git are not changed. If they differ from the ones chosen during setup, the command tells you how to set them.
 
+You can also ask your agent to do this, for example with "Pair this computer with AgentKeyStay at https://keys.example.com". It runs the command and shows you the link and the code. Nothing is paired until you approve with your passkey.
+
 To use it for some repositories only, name their folders instead of `--global`. More can follow at any time. The computer is already paired by then, so nothing has to be approved:
 
 ```bash
@@ -322,7 +324,7 @@ Sign in with your passkey to:
 
 ## Tell your agents
 
-Git signs by itself, and a command that needs you tells the agent what to do. For the rest, there is a [skill](../skills/agentkeystay/SKILL.md). It teaches an agent to read the handoff before it starts, to keep it up to date, to handle approvals, and to publish tags. The open source tool [`skills`](https://github.com/vercel-labs/skills) installs it for Claude Code, Codex, Cursor, Gemini CLI and many others:
+Git signs by itself, and a command that needs you tells the agent what to do. For the rest, there is a [skill](../skills/agentkeystay/SKILL.md). It teaches an agent to read the handoff before it starts, to keep it up to date, to handle approvals, to publish tags, and to pair a computer when you ask for it. The open source tool [`skills`](https://github.com/vercel-labs/skills) installs it for Claude Code, Codex, Cursor, Gemini CLI and many others:
 
 ```bash
 npx skills add Sywyar/AgentKeyStay -g    # install it for all your projects
@@ -331,6 +333,7 @@ npx skills remove agentkeystay -g        # remove it
 ```
 
 - Agents use the skill when it fits. You can also name it, for example with `/agentkeystay save the progress` in Claude Code or `$agentkeystay` in Codex.
+- What you say counts more than the skill. If your agents should do more by themselves, or ask more often, tell them so in the conversation, or in your personal `CLAUDE.md` or `AGENTS.md`. Approving stays with you. To be asked less often, set the [rules](#approve-a-request) to automatic.
 - Only the folder of the skill is added. Your `AGENTS.md`, `CLAUDE.md` and other files stay as they are.
 - Without `-g`, the skill goes into the current project. Commit it there if cloud environments or other people should have it too.
 - The tool sends anonymous usage data to its developers. Set `DISABLE_TELEMETRY=1` to turn that off.
